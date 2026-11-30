@@ -1,0 +1,366 @@
+import {
+    ApiError,
+    readApiError,
+    type ApiErrorDetails
+} from './apiError'
+
+// ============================================================
+// HTTP client contracts
+// ============================================================
+
+export type HttpMethod =
+    | 'GET'
+    | 'POST'
+    | 'PUT'
+    | 'PATCH'
+    | 'DELETE'
+
+export type ApiErrorFactory =
+    (details: ApiErrorDetails) => ApiError
+
+export interface ApiRequestOptions {
+
+    headers?: HeadersInit
+
+    signal?: AbortSignal
+
+    cache?: RequestCache
+
+    fallbackMessage?: string
+
+    errorFactory?: ApiErrorFactory
+}
+
+type ResponseMode =
+    | 'json'
+    | 'nullable-json'
+    | 'void'
+
+// ============================================================
+// Shared HTTP client
+// ============================================================
+
+export class ApiClient {
+
+    constructor(
+        private readonly baseUrl: string = ''
+    ) {}
+
+    // ========================================================
+    // Centralized header construction
+    // ========================================================
+
+    private buildHeaders(
+        options: ApiRequestOptions,
+        hasBody: boolean
+    ): Headers {
+
+        const headers = new Headers(options.headers)
+
+        if (!headers.has('Accept')) {
+
+            headers.set(
+                'Accept',
+                'application/json, application/problem+json'
+            )
+        }
+
+        if (
+            hasBody &&
+            !headers.has('Content-Type')
+        ) {
+
+            headers.set(
+                'Content-Type',
+                'application/json'
+            )
+        }
+
+        return headers
+    }
+
+    // ========================================================
+    // Centralized error construction
+    // ========================================================
+
+    private async buildError(
+        response: Response,
+        options: ApiRequestOptions
+    ): Promise<ApiError> {
+
+        const details = await readApiError(
+            response,
+            options.fallbackMessage
+        )
+
+        if (options.errorFactory) {
+
+            return options.errorFactory(details)
+        }
+
+        return new ApiError(
+            details.message,
+            details.status,
+            details.code,
+            details.retryable,
+            details.movementId
+        )
+    }
+
+    // ========================================================
+    // Centralized HTTP execution
+    // ========================================================
+
+    private async request<T>(
+        method: HttpMethod,
+        path: string,
+        responseMode: ResponseMode,
+        body?: unknown,
+        options: ApiRequestOptions = {}
+    ): Promise<T> {
+
+        const hasBody = body !== undefined
+
+        const request: RequestInit = {
+
+            method,
+
+            headers: this.buildHeaders(
+                options,
+                hasBody
+            ),
+
+            signal: options.signal,
+
+            credentials: 'same-origin'
+        }
+
+        if (method === 'GET') {
+
+            request.cache =
+                options.cache ?? 'no-store'
+        }
+
+        if (hasBody) {
+
+            request.body =
+                JSON.stringify(body)
+        }
+
+        const response = await fetch(
+            `${this.baseUrl}${path}`,
+            request
+        )
+
+        if (!response.ok) {
+
+            throw await this.buildError(
+                response,
+                options
+            )
+        }
+
+        // Successful operations that do not return data.
+
+        if (responseMode === 'void') {
+
+            return undefined as T
+        }
+
+        // Endpoints that legitimately return no content.
+
+        if (
+            responseMode === 'nullable-json' &&
+            response.status === 204
+        ) {
+
+            return null as T
+        }
+
+        // A JSON response was expected but not returned.
+
+        if (response.status === 204) {
+
+            throw new ApiError(
+                'The server returned no content when JSON was expected',
+                response.status,
+                'UNEXPECTED_EMPTY_RESPONSE'
+            )
+        }
+
+        return (await response.json()) as T
+    }
+
+    // ========================================================
+    // GET
+    // ========================================================
+
+    get<T>(
+        path: string,
+        options: ApiRequestOptions = {}
+    ): Promise<T> {
+
+        return this.request<T>(
+            'GET',
+            path,
+            'json',
+            undefined,
+            options
+        )
+    }
+
+    // ========================================================
+    // GET with legitimate 204 response
+    // ========================================================
+
+    getNullable<T>(
+        path: string,
+        options: ApiRequestOptions = {}
+    ): Promise<T | null> {
+
+        return this.request<T | null>(
+            'GET',
+            path,
+            'nullable-json',
+            undefined,
+            options
+        )
+    }
+
+    // ========================================================
+    // POST
+    // ========================================================
+
+    post<T>(
+        path: string,
+        body?: unknown,
+        options: ApiRequestOptions = {}
+    ): Promise<T> {
+
+        return this.request<T>(
+            'POST',
+            path,
+            'json',
+            body,
+            options
+        )
+    }
+
+    // ========================================================
+    // POST without response content
+    // ========================================================
+
+    postVoid(
+        path: string,
+        body?: unknown,
+        options: ApiRequestOptions = {}
+    ): Promise<void> {
+
+        return this.request<void>(
+            'POST',
+            path,
+            'void',
+            body,
+            options
+        )
+    }
+
+    // ========================================================
+    // PUT
+    // ========================================================
+
+    put<T>(
+        path: string,
+        body?: unknown,
+        options: ApiRequestOptions = {}
+    ): Promise<T> {
+
+        return this.request<T>(
+            'PUT',
+            path,
+            'json',
+            body,
+            options
+        )
+    }
+
+    // ========================================================
+    // PUT without response content
+    // ========================================================
+
+    putVoid(
+        path: string,
+        body?: unknown,
+        options: ApiRequestOptions = {}
+    ): Promise<void> {
+
+        return this.request<void>(
+            'PUT',
+            path,
+            'void',
+            body,
+            options
+        )
+    }
+
+    // ========================================================
+    // PATCH
+    // ========================================================
+
+    patch<T>(
+        path: string,
+        body?: unknown,
+        options: ApiRequestOptions = {}
+    ): Promise<T> {
+
+        return this.request<T>(
+            'PATCH',
+            path,
+            'json',
+            body,
+            options
+        )
+    }
+
+    // ========================================================
+    // DELETE
+    // ========================================================
+
+    delete<T>(
+        path: string,
+        options: ApiRequestOptions = {}
+    ): Promise<T> {
+
+        return this.request<T>(
+            'DELETE',
+            path,
+            'json',
+            undefined,
+            options
+        )
+    }
+
+    // ========================================================
+    // DELETE without response content
+    // ========================================================
+
+    deleteVoid(
+        path: string,
+        options: ApiRequestOptions = {}
+    ): Promise<void> {
+
+        return this.request<void>(
+            'DELETE',
+            path,
+            'void',
+            undefined,
+            options
+        )
+    }
+}
+
+// ============================================================
+// Shared application client instance
+// ============================================================
+
+export const apiClient = new ApiClient()

@@ -2,6 +2,8 @@
 <script lang="ts">
     import { onMount } from 'svelte'
 
+    import { getEquipment } from '../../lib/api/equipment'
+
     import {
         getMovementEquipment,
         type MovementEquipmentAssignment
@@ -15,12 +17,7 @@
     import LoadingWorkspace
         from '../loading/LoadingWorkspace.svelte'
 
-    interface Equipment {
-        id: string
-        name: string
-        category: string
-        vin: string | null
-    }
+    type Equipment = Awaited<ReturnType<typeof getEquipment>>[number]
 
     interface LoadingOption {
         equipment: Equipment
@@ -48,22 +45,16 @@
     )
 
     async function loadOptions(): Promise<void> {
+
         loading = true
         error = null
 
         try {
-            const [assignments, response] = await Promise.all([
+
+            const [assignments, equipment] = await Promise.all([
                 getMovementEquipment(movementId),
-                fetch('/api/equipment')
+                getEquipment()
             ])
-
-            if (!response.ok) {
-                throw new Error(
-                    'Unable to retrieve fleet equipment'
-                )
-            }
-
-            const equipment = await response.json() as Equipment[]
 
             const equipmentById = new Map(
                 equipment.map(item => [item.id, item])
@@ -80,9 +71,11 @@
 
             const results = await Promise.all(
                 assignedIds.map(async equipmentId => {
+
                     const item = equipmentById.get(equipmentId)
 
                     if (!item) {
+
                         throw new Error(
                             `Assigned equipment not found: ${equipmentId}`
                         )
@@ -103,11 +96,13 @@
             if (!options.some(
                 option => option.space.id === selectedSpaceId
             )) {
+
                 selectedSpaceId = ''
                 viewingWorkspace = false
             }
 
         } catch (err) {
+
             error = err instanceof Error
                 ? err.message
                 : 'Unable to load movement cargo spaces'
@@ -115,7 +110,9 @@
             options = []
             selectedSpaceId = ''
             viewingWorkspace = false
+
         } finally {
+
             loading = false
         }
     }

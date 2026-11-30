@@ -1,3 +1,13 @@
+import { apiClient } from './apiClient'
+
+import {
+    ApiError,
+    type ApiErrorDetails
+} from './apiError'
+
+// ============================================================
+// Movement contracts
+// ============================================================
 
 export type MovementStatus =
     | 'PLANNED'
@@ -26,51 +36,224 @@ export interface MovementCreationRequest {
     plannedArrival: string
 }
 
-export async function getMovements(): Promise<Movement[]> {
-    const response = await fetch('/api/movements')
-
-    if (!response.ok) {
-        throw new Error(
-            `Unable to retrieve movements: HTTP ${response.status}`
-        )
-    }
-
-    return response.json()
+export interface DispatchExecutionRequest {
+    expectedAuthorizationId: string
+    expectedOperationalRevision: number
 }
 
-export async function getMovement(id: string): Promise<Movement> {
-    const response = await fetch(
-        `/api/movements/${encodeURIComponent(id)}`
+export type MovementTransitionAction =
+    | 'start'
+    | 'complete'
+    | 'cancel'
+
+// ============================================================
+// Specialized movement error
+// ============================================================
+
+export class MovementApiError extends ApiError {
+
+    constructor(
+        message: string,
+        status: number,
+        code: string | null = null,
+        retryable: boolean = false,
+        movementId: string | null = null
+    ) {
+
+        super(
+            message,
+            status,
+            code,
+            retryable,
+            movementId
+        )
+
+        this.name = 'MovementApiError'
+    }
+}
+
+function movementErrorFactory(
+    details: ApiErrorDetails
+): MovementApiError {
+
+    return new MovementApiError(
+        details.message,
+        details.status,
+        details.code,
+        details.retryable,
+        details.movementId
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Unable to retrieve movement: HTTP ${response.status}`
-        )
-    }
-
-    return response.json()
 }
 
-export async function createMovement(
+// ============================================================
+// Movement URL helper
+// ============================================================
+
+function movementUrl(
+    movementId: string
+): string {
+
+    return `/api/movements/${encodeURIComponent(movementId)}`
+}
+
+// ============================================================
+// Retrieve movements
+// ============================================================
+
+export function getMovements(): Promise<Movement[]> {
+
+    return apiClient.get<Movement[]>(
+        '/api/movements',
+        {
+            fallbackMessage: 'Unable to retrieve movements',
+            errorFactory: movementErrorFactory
+        }
+    )
+}
+
+// ============================================================
+// Retrieve individual movement
+// ============================================================
+
+export function getMovement(
+    id: string
+): Promise<Movement> {
+
+    return apiClient.get<Movement>(
+        movementUrl(id),
+        {
+            fallbackMessage: 'Unable to retrieve movement',
+            errorFactory: movementErrorFactory
+        }
+    )
+}
+
+// ============================================================
+// Create movement
+// ============================================================
+
+export function createMovement(
     request: MovementCreationRequest
 ): Promise<Movement> {
-    const response = await fetch('/api/movements', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(request)
-    })
 
-    if (!response.ok) {
-        const problem = await response.json().catch(() => null)
+    return apiClient.post<Movement>(
+        '/api/movements',
+        request,
+        {
+            fallbackMessage: 'Unable to create movement',
+            errorFactory: movementErrorFactory
+        }
+    )
+}
+
+// ============================================================
+// Execute explicitly authorized dispatch
+// ============================================================
+
+export async function dispatchMovement(
+    id: string,
+    request: DispatchExecutionRequest
+): Promise<Movement> {
+
+    if (!id.trim()) {
 
         throw new Error(
-            problem?.detail ??
-            `Unable to create movement: HTTP ${response.status}`
+            'Movement ID is required'
         )
     }
 
-    return response.json()
+    if (!request.expectedAuthorizationId.trim()) {
+
+        throw new Error(
+            'Expected dispatch authorization ID is required'
+        )
+    }
+
+    if (
+        !Number.isSafeInteger(
+            request.expectedOperationalRevision
+        ) ||
+        request.expectedOperationalRevision < 0
+    ) {
+
+        throw new Error(
+            'Expected operational revision must be a nonnegative safe integer'
+        )
+    }
+
+    return apiClient.post<Movement>(
+        `${movementUrl(id)}/dispatch`,
+        {
+            expectedAuthorizationId:
+            request.expectedAuthorizationId,
+
+            expectedOperationalRevision:
+            request.expectedOperationalRevision
+        },
+        {
+            fallbackMessage: 'Unable to dispatch movement',
+            errorFactory: movementErrorFactory
+        }
+    )
+}
+
+// ============================================================
+// Non-dispatch lifecycle transitions
+// ============================================================
+
+function transitionMovement(
+    id: string,
+    action: MovementTransitionAction
+): Promise<Movement> {
+
+    return apiClient.post<Movement>(
+        `${movementUrl(id)}/${action}`,
+        undefined,
+        {
+            fallbackMessage: `Unable to ${action} movement`,
+            errorFactory: movementErrorFactory
+        }
+    )
+}
+
+// ============================================================
+// Start dispatched movement
+// ============================================================
+
+export function startMovement(
+    id: string
+): Promise<Movement> {
+
+    return transitionMovement(
+        id,
+        'start'
+    )
+}
+
+// ============================================================
+// Complete in-transit movement
+// ============================================================
+
+export function completeMovement(
+    id: string
+): Promise<Movement> {
+
+    return transitionMovement(
+        id,
+        'complete'
+    )
+}
+
+// ============================================================
+// Cancel movement
+// ============================================================
+
+export function cancelMovement(
+    id: string
+): Promise<Movement> {
+
+    return transitionMovement(
+        id,
+        'cancel'
+    )
 }

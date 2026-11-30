@@ -49,6 +49,8 @@ class MovementQualityVerificationServiceTest {
 
     private final UUID reviewerId = UUID.randomUUID();
 
+    private static final long EXPECTED_REVISION = 5L;
+
     @BeforeEach
     void setUp() {
 
@@ -154,6 +156,9 @@ class MovementQualityVerificationServiceTest {
 
         order.verify(movementRepository)
                 .findByIdForUpdate(movementId);
+
+        order.verify(movementRepository)
+                .findOperationalRevision(movementId);
 
         order.verify(manifestRepository)
                 .findById(manifestId);
@@ -349,6 +354,7 @@ class MovementQualityVerificationServiceTest {
                         movementId,
                         manifestId,
                         null,
+                        EXPECTED_REVISION,
                         true, true, true,
                         true, true, true,
                         null
@@ -439,6 +445,9 @@ class MovementQualityVerificationServiceTest {
 
         when(movementRepository.findByIdForUpdate(movementId))
                 .thenReturn(Optional.of(movement));
+
+        when(movementRepository.findOperationalRevision(movementId))
+                .thenReturn(Optional.of(EXPECTED_REVISION));
     }
 
     private void configureManifest() {
@@ -489,6 +498,7 @@ class MovementQualityVerificationServiceTest {
                 movementId,
                 manifestId,
                 reviewerId,
+                EXPECTED_REVISION,
                 checks[0],
                 checks[1],
                 checks[2],
@@ -496,6 +506,126 @@ class MovementQualityVerificationServiceTest {
                 checks[4],
                 checks[5],
                 remarks
+        );
+    }
+
+    @Test
+    void rejectsChangedOperationalRevision() {
+
+        configureMovement();
+
+        when(movementRepository.findOperationalRevision(movementId))
+                .thenReturn(Optional.of(EXPECTED_REVISION + 1));
+
+        var exception = assertThrows(
+                QualityVerificationRevisionConflictException.class,
+                () -> completeVerification(completedChecks(), null)
+        );
+
+        assertAll(
+                () -> assertEquals(
+                        movementId,
+                        exception.getMovementId()
+                ),
+                () -> assertEquals(
+                        EXPECTED_REVISION,
+                        exception.getExpectedRevision()
+                ),
+                () -> assertEquals(
+                        EXPECTED_REVISION + 1,
+                        exception.getCurrentRevision()
+                )
+        );
+
+        verifyNoInteractions(
+                manifestRepository,
+                lifecycleService,
+                manifestService,
+                verificationRepository
+        );
+    }
+
+    @Test
+    void rejectsNegativeExpectedRevision() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.complete(
+                        movementId,
+                        manifestId,
+                        reviewerId,
+                        -1L,
+                        true, true, true,
+                        true, true, true,
+                        null
+                )
+        );
+
+        verifyNoInteractions(
+                movementRepository,
+                manifestRepository,
+                lifecycleService,
+                manifestService,
+                verificationRepository
+        );
+    }
+
+    @Test
+    void rejectsUnavailableOperationalRevision() {
+
+        configureMovement();
+
+        when(movementRepository.findOperationalRevision(movementId))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                MovementNotFoundException.class,
+                () -> completeVerification(completedChecks(), null)
+        );
+
+        verifyNoInteractions(
+                manifestRepository,
+                lifecycleService,
+                manifestService,
+                verificationRepository
+        );
+    }
+
+    @Test
+    void returnsReviewContextWithOperationalRevision() {
+
+        configureEligibleManifest();
+
+        when(verificationRepository
+                .existsForCurrentOperationalRevision(manifestId))
+                .thenReturn(true);
+
+        var context = service.getReviewContext(
+                movementId,
+                manifestId
+        );
+
+        assertAll(
+                () -> assertEquals(
+                        movementId,
+                        context.movementId()
+                ),
+                () -> assertEquals(
+                        manifestId,
+                        context.manifestId()
+                ),
+                () -> assertEquals(
+                        EXPECTED_REVISION,
+                        context.operationalRevision()
+                ),
+                () -> assertEquals(
+                        MovementQualityVerificationService
+                                .VerificationStatus.VERIFIED,
+                        context.status()
+                ),
+                () -> assertTrue(
+                        context.eligibleForVerification()
+                )
         );
     }
 }

@@ -31,6 +31,20 @@
         // Refresh the movement list when returning.
         movementRefreshKey++
     }
+
+    function handleMovementUpdated(
+        updated: Movement
+    ): void {
+
+        if (
+            selectedMovement === null ||
+            selectedMovement.id !== updated.id
+        ) {
+            return
+        }
+
+        selectedMovement = updated
+    }
 </script>
 
 {#if selectedMovement}
@@ -41,6 +55,7 @@
         <MovementWorkspace
                 movement={selectedMovement}
                 onBack={closeWorkspace}
+                onMovementUpdated={handleMovementUpdated}
         />
     {/key}
 

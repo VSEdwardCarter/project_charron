@@ -1,5 +1,9 @@
-
 import type { DecodedVehicle } from './vehicleVin'
+import { apiClient } from './apiClient'
+
+// ============================================================
+// VIN decode snapshot contracts
+// ============================================================
 
 export interface VinDecodeAttribute {
     code: string | null
@@ -14,22 +18,18 @@ export interface VinDecodeSnapshot {
     rawResponse: VinDecodeAttribute[]
 }
 
-export async function getLatestVinDecode(
+// ============================================================
+// Retrieve latest equipment VIN decode
+// ============================================================
+
+export function getLatestVinDecode(
     equipmentId: string
 ): Promise<VinDecodeSnapshot | null> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/vin-decodes/latest`
+
+    return apiClient.getNullable<VinDecodeSnapshot>(
+        `/api/equipment/${encodeURIComponent(equipmentId)}/vin-decodes/latest`,
+        {
+            fallbackMessage: 'Failed to retrieve VIN information'
+        }
     )
-
-    if (response.status === 204) {
-        return null
-    }
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to retrieve VIN information (${response.status})`
-        )
-    }
-
-    return (await response.json()) as VinDecodeSnapshot
 }

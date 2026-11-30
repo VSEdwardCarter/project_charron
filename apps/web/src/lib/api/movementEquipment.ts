@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Movement equipment contracts
+// ============================================================
 
 export type MovementEquipmentRole =
     | 'POWER_UNIT'
@@ -17,48 +22,47 @@ export interface MovementEquipmentAssignmentRequest {
     role: MovementEquipmentRole
 }
 
-export async function getMovementEquipment(
+// ============================================================
+// Movement equipment URL
+// ============================================================
+
+function movementEquipmentUrl(
     movementId: string
-): Promise<MovementEquipmentAssignment[]> {
-    const response = await fetch(
-        `/api/movements/${encodeURIComponent(movementId)}/equipment`
-    )
+): string {
 
-    if (!response.ok) {
-        const problem = await response.json().catch(() => null)
-
-        throw new Error(
-            problem?.detail ??
-            `Unable to retrieve movement equipment: HTTP ${response.status}`
-        )
-    }
-
-    return response.json()
+    return `/api/movements/${encodeURIComponent(movementId)}/equipment`
 }
 
-export async function assignMovementEquipment(
+// ============================================================
+// Retrieve movement equipment assignments
+// ============================================================
+
+export function getMovementEquipment(
+    movementId: string
+): Promise<MovementEquipmentAssignment[]> {
+
+    return apiClient.get<MovementEquipmentAssignment[]>(
+        movementEquipmentUrl(movementId),
+        {
+            fallbackMessage: 'Unable to retrieve movement equipment'
+        }
+    )
+}
+
+// ============================================================
+// Assign equipment to a movement
+// ============================================================
+
+export function assignMovementEquipment(
     movementId: string,
     request: MovementEquipmentAssignmentRequest
 ): Promise<MovementEquipmentAssignment> {
-    const response = await fetch(
-        `/api/movements/${encodeURIComponent(movementId)}/equipment`,
+
+    return apiClient.post<MovementEquipmentAssignment>(
+        movementEquipmentUrl(movementId),
+        request,
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(request)
+            fallbackMessage: 'Unable to assign equipment'
         }
     )
-
-    if (!response.ok) {
-        const problem = await response.json().catch(() => null)
-
-        throw new Error(
-            problem?.detail ??
-            `Unable to assign equipment: HTTP ${response.status}`
-        )
-    }
-
-    return response.json()
 }

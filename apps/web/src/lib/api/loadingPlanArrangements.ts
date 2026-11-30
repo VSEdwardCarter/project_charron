@@ -1,9 +1,19 @@
+import { apiClient } from './apiClient'
+
+import {
+    ApiError,
+    type ApiErrorDetails
+} from './apiError'
 
 import type {
     LoadingPreviewRequest,
     LoadingPreviewResponse,
     LoadingPreviewStatus
 } from './loadingPreview'
+
+// ============================================================
+// Loading plan arrangement contracts
+// ============================================================
 
 export interface LoadingPlanArrangement {
     loadingPlanId: string
@@ -16,76 +26,118 @@ export interface LoadingPlanArrangement {
     updatedAt: string
 }
 
-export class ArrangementApiError extends Error {
+// ============================================================
+// Specialized arrangement error
+// ============================================================
+
+export class ArrangementApiError extends ApiError {
+
     constructor(
         message: string,
-        public readonly status: number
+        status: number,
+        code: string | null = null,
+        retryable: boolean = false,
+        movementId: string | null = null
     ) {
-        super(message)
+
+        super(
+            message,
+            status,
+            code,
+            retryable,
+            movementId
+        )
+
         this.name = 'ArrangementApiError'
     }
 }
 
-async function handleResponse<T>(
-    response: Response
-): Promise<T> {
-    if (!response.ok) {
-        let message = `Request failed: HTTP ${response.status}`
+function arrangementErrorFactory(
+    details: ApiErrorDetails
+): ArrangementApiError {
 
-        try {
-            const body = (await response.json()) as {
-                error?: string
-                message?: string
-            }
-
-            message = body.error ?? body.message ?? message
-        } catch {
-            // Preserve the HTTP status when no JSON body exists.
-        }
-
-        throw new ArrangementApiError(message, response.status)
-    }
-
-    return (await response.json()) as T
+    return new ArrangementApiError(
+        details.message,
+        details.status,
+        details.code,
+        details.retryable,
+        details.movementId
+    )
 }
 
-export async function generateAndSaveArrangement(
+// ============================================================
+// Arrangement URL helper
+// ============================================================
+
+function arrangementUrl(
+    planId: string
+): string {
+
+    return `/api/loading-plans/${encodeURIComponent(planId)}/arrangement`
+}
+
+// ============================================================
+// Generate and save loading arrangement
+// ============================================================
+
+export function generateAndSaveArrangement(
     planId: string
 ): Promise<LoadingPlanArrangement> {
-    const response = await fetch(
-        `/api/loading-plans/${encodeURIComponent(planId)}/arrangement/generate`,
+
+    return apiClient.post<LoadingPlanArrangement>(
+        `${arrangementUrl(planId)}/generate`,
+        undefined,
         {
-            method: 'POST'
+            fallbackMessage: 'Unable to generate loading arrangement',
+            errorFactory: arrangementErrorFactory
         }
     )
-
-    return handleResponse<LoadingPlanArrangement>(response)
 }
 
-export async function getSavedArrangement(
+// ============================================================
+// Retrieve saved arrangement
+// ============================================================
+
+export function getSavedArrangement(
     planId: string
 ): Promise<LoadingPlanArrangement> {
-    const response = await fetch(
-        `/api/loading-plans/${encodeURIComponent(planId)}/arrangement`
-    )
 
-    return handleResponse<LoadingPlanArrangement>(response)
+    return apiClient.get<LoadingPlanArrangement>(
+        arrangementUrl(planId),
+        {
+            fallbackMessage: 'Unable to retrieve saved arrangement',
+            errorFactory: arrangementErrorFactory
+        }
+    )
 }
 
-export async function getCurrentArrangement(
+// ============================================================
+// Retrieve current arrangement
+// ============================================================
+
+export function getCurrentArrangement(
     planId: string
 ): Promise<LoadingPlanArrangement> {
-    const response = await fetch(
-        `/api/loading-plans/${encodeURIComponent(planId)}/arrangement/current`
-    )
 
-    return handleResponse<LoadingPlanArrangement>(response)
+    return apiClient.get<LoadingPlanArrangement>(
+        `${arrangementUrl(planId)}/current`,
+        {
+            fallbackMessage: 'Unable to retrieve current arrangement',
+            errorFactory: arrangementErrorFactory
+        }
+    )
 }
+
+// ============================================================
+// Parse and validate saved preview snapshot
+// ============================================================
 
 export function parseArrangementPreview(
     arrangement: LoadingPlanArrangement
 ): LoadingPreviewResponse {
+
     if (arrangement.formatVersion !== 1) {
+
         throw new Error(
             `Unsupported arrangement format: ${arrangement.formatVersion}`
         )
@@ -108,15 +160,23 @@ export function parseArrangementPreview(
         !('placements' in preview) ||
         !Array.isArray(preview.placements)
     ) {
-        throw new Error('Saved arrangement has an invalid preview format')
+
+        throw new Error(
+            'Saved arrangement has an invalid preview format'
+        )
     }
 
     return preview as LoadingPreviewResponse
 }
 
+// ============================================================
+// Parse and validate saved request snapshot
+// ============================================================
+
 export function parseArrangementRequest(
     arrangement: LoadingPlanArrangement
 ): LoadingPreviewRequest {
+
     const request: unknown = JSON.parse(
         arrangement.requestSnapshot
     )
@@ -129,7 +189,10 @@ export function parseArrangementRequest(
         !('cargo' in request) ||
         !Array.isArray(request.cargo)
     ) {
-        throw new Error('Saved arrangement has an invalid request format')
+
+        throw new Error(
+            'Saved arrangement has an invalid request format'
+        )
     }
 
     return request as LoadingPreviewRequest

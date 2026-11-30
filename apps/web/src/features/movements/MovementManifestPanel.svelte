@@ -8,6 +8,12 @@
         type MovementManifest
     } from '../../lib/api/movementManifests'
 
+    import {
+        isOperationalContention,
+        isExecutionOutcomeUncertain,
+        getOperationalErrorMessage
+    } from '../../lib/api/apiError'
+
     interface Props {
         movementId: string
         movementReference: string
@@ -20,6 +26,7 @@
 
     let loading = $state(true)
     let generating = $state(false)
+    let recoveryRequired = $state(false)
     let error = $state('')
     let success = $state('')
 
@@ -54,10 +61,15 @@
     }
 
     async function loadHistory(): Promise<void> {
+
+        if (generating) return
+
         loading = true
+        recoveryRequired = true
         error = ''
 
         try {
+
             const items = await getManifests(movementId)
 
             manifests = sortManifests(items)
@@ -69,25 +81,35 @@
                 manifests[0] ??
                 null
 
+            recoveryRequired = false
+
         } catch (exception) {
-            error = exception instanceof Error
-                ? exception.message
-                : 'Unable to retrieve manifest history'
+
+            error = getOperationalErrorMessage(
+                exception,
+                'Unable to retrieve manifest history'
+            )
+
         } finally {
+
             loading = false
         }
     }
 
     async function handleGenerate(): Promise<void> {
-        if (generating || loading) {
-            return
-        }
+
+        if (
+            generating ||
+            loading ||
+            recoveryRequired
+        ) return
 
         generating = true
         error = ''
         success = ''
 
         try {
+
             const manifest = await generateManifest(movementId)
 
             manifests = sortManifests([
@@ -103,10 +125,35 @@
                 `Manifest version ${manifest.version} generated successfully.`
 
         } catch (exception) {
-            error = exception instanceof Error
-                ? exception.message
-                : 'Unable to generate manifest'
+
+            if (isOperationalContention(exception)) {
+
+                recoveryRequired = true
+
+                error = getOperationalErrorMessage(
+                    exception,
+                    'Manifest generation encountered an operational conflict'
+                )
+
+            } else if (isExecutionOutcomeUncertain(exception)) {
+
+                recoveryRequired = true
+
+                error =
+                    'The manifest generation outcome could not be ' +
+                    'confirmed. Refresh and review the manifest ' +
+                    'version history before generating another.'
+
+            } else {
+
+                error = getOperationalErrorMessage(
+                    exception,
+                    'Unable to generate manifest'
+                )
+            }
+
         } finally {
+
             generating = false
         }
     }
@@ -169,7 +216,7 @@
                 <button
                         type="button"
                         onclick={handleGenerate}
-                        disabled={generating || loading}
+                        disabled={generating || loading || recoveryRequired}
                         class="rounded-lg bg-emerald-600
                            px-4 py-2 text-sm font-medium
                            text-white hover:bg-emerald-500
@@ -295,12 +342,19 @@
 
                 <article class="min-w-0 space-y-5">
 
-{#key selectedManifest.id}
-                    <ManifestLifecyclePanel
-                        movementId={selectedManifest.movementId}
-                        manifestId={selectedManifest.id}
-                    />
-                {/key}
+                    {#if !recoveryRequired && !generating}
+                        {#key selectedManifest.id}
+                            <ManifestLifecyclePanel
+                                    movementId={selectedManifest.movementId}
+                                    manifestId={selectedManifest.id}
+                            />
+                        {/key}
+                    {:else}
+                        <p class="text-sm text-amber-400">
+                            Manifest lifecycle operations are temporarily unavailable
+                            until generation completes or manifest history is refreshed.
+                        </p>
+                    {/if}
 
                     <!-- Manifest Summary -->
 

@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Equipment specification contracts
+// ============================================================
 
 export interface EquipmentSpecifications {
     lengthMm: number | null
@@ -9,49 +14,50 @@ export interface EquipmentSpecifications {
     ratedPayloadCapacityGrams: number | null
 }
 
-export async function getEquipmentSpecifications(
+export type EquipmentSpecificationsInput =
+    EquipmentSpecifications
+
+// ============================================================
+// Equipment specifications URL
+// ============================================================
+
+function specificationsUrl(
     equipmentId: string
-): Promise<EquipmentSpecifications | null> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/specifications`
-    )
+): string {
 
-    if (response.status === 204) {
-        return null
-    }
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to retrieve equipment specifications (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentSpecifications
+    return `/api/equipment/${encodeURIComponent(equipmentId)}/specifications`
 }
 
+// ============================================================
+// Retrieve equipment specifications
+// ============================================================
 
-export type EquipmentSpecificationsInput = EquipmentSpecifications
+export function getEquipmentSpecifications(
+    equipmentId: string
+): Promise<EquipmentSpecifications | null> {
 
-export async function saveEquipmentSpecifications(
+    return apiClient.getNullable<EquipmentSpecifications>(
+        specificationsUrl(equipmentId),
+        {
+            fallbackMessage: 'Failed to retrieve equipment specifications'
+        }
+    )
+}
+
+// ============================================================
+// Save equipment specifications
+// ============================================================
+
+export function saveEquipmentSpecifications(
     equipmentId: string,
     specifications: EquipmentSpecificationsInput
 ): Promise<EquipmentSpecifications> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/specifications`,
+
+    return apiClient.put<EquipmentSpecifications>(
+        specificationsUrl(equipmentId),
+        specifications,
         {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(specifications),
+            fallbackMessage: 'Failed to save equipment specifications'
         }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to save equipment specifications (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentSpecifications
 }

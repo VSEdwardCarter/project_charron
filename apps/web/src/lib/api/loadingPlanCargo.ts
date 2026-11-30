@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Loading plan cargo contracts
+// ============================================================
 
 export interface LoadingPlanCargo {
     id: string
@@ -17,101 +22,91 @@ export interface UpdateLoadingPlanCargoRequest {
     quantity: number
 }
 
-async function handleResponse<T>(
-    response: Response
-): Promise<T> {
-    if (!response.ok) {
-        let message = `Request failed with HTTP ${response.status}`
+// ============================================================
+// Loading plan cargo URL helpers
+// ============================================================
 
-        try {
-            const body = (await response.json()) as {
-                error?: string
-                message?: string
-            }
+function loadingPlanCargoUrl(
+    planId: string
+): string {
 
-            message = body.error ?? body.message ?? message
-        } catch {
-            // Keep the HTTP status if no JSON error exists.
-        }
-
-        throw new Error(message)
-    }
-
-    return (await response.json()) as T
+    return `/api/loading-plans/${encodeURIComponent(planId)}/cargo`
 }
 
-export async function addLoadingPlanCargo(
+function cargoLineUrl(
+    planId: string,
+    cargoLineId: string
+): string {
+
+    return `${loadingPlanCargoUrl(planId)}/${encodeURIComponent(cargoLineId)}`
+}
+
+// ============================================================
+// Add cargo to loading plan
+// ============================================================
+
+export function addLoadingPlanCargo(
     planId: string,
     request: AddLoadingPlanCargoRequest
 ): Promise<LoadingPlanCargo> {
-    const response = await fetch(
-        `/api/loading-plans/${encodeURIComponent(planId)}/cargo`,
+
+    return apiClient.post<LoadingPlanCargo>(
+        loadingPlanCargoUrl(planId),
+        request,
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(request)
+            fallbackMessage: 'Unable to add cargo to loading plan'
         }
     )
-
-    return handleResponse<LoadingPlanCargo>(response)
 }
 
-export async function getLoadingPlanCargo(
+// ============================================================
+// Retrieve loading plan cargo
+// ============================================================
+
+export function getLoadingPlanCargo(
     planId: string
 ): Promise<LoadingPlanCargo[]> {
-    const response = await fetch(
-        `/api/loading-plans/${encodeURIComponent(planId)}/cargo`
-    )
 
-    return handleResponse<LoadingPlanCargo[]>(response)
+    return apiClient.get<LoadingPlanCargo[]>(
+        loadingPlanCargoUrl(planId),
+        {
+            fallbackMessage: 'Unable to retrieve loading plan cargo'
+        }
+    )
 }
 
-export async function updateLoadingPlanCargoQuantity(
+// ============================================================
+// Update loading plan cargo quantity
+// ============================================================
+
+export function updateLoadingPlanCargoQuantity(
     planId: string,
     cargoLineId: string,
     quantity: number
 ): Promise<LoadingPlanCargo> {
-    const response = await fetch(
-        `/api/loading-plans/${encodeURIComponent(planId)}/cargo/${encodeURIComponent(cargoLineId)}`,
+
+    return apiClient.put<LoadingPlanCargo>(
+        cargoLineUrl(planId, cargoLineId),
+        { quantity },
         {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ quantity })
+            fallbackMessage: 'Unable to update loading plan cargo quantity'
         }
     )
-
-    return handleResponse<LoadingPlanCargo>(response)
 }
 
-export async function removeLoadingPlanCargo(
+// ============================================================
+// Remove cargo from loading plan
+// ============================================================
+
+export function removeLoadingPlanCargo(
     planId: string,
     cargoLineId: string
 ): Promise<void> {
-    const response = await fetch(
-        `/api/loading-plans/${encodeURIComponent(planId)}/cargo/${encodeURIComponent(cargoLineId)}`,
+
+    return apiClient.deleteVoid(
+        cargoLineUrl(planId, cargoLineId),
         {
-            method: 'DELETE'
+            fallbackMessage: 'Unable to remove cargo from loading plan'
         }
     )
-
-    if (!response.ok) {
-        let message = `Request failed with HTTP ${response.status}`
-
-        try {
-            const body = (await response.json()) as {
-                error?: string
-                message?: string
-            }
-
-            message = body.error ?? body.message ?? message
-        } catch {
-            // Keep the HTTP status if no JSON error exists.
-        }
-
-        throw new Error(message)
-    }
 }

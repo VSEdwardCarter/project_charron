@@ -102,6 +102,13 @@ class MovementQualityVerificationIntegrationTest {
                         manifest.id()
                 )
         );
+
+        assertTrue(
+                verificationRepository
+                        .existsForCurrentOperationalRevision(
+                                manifest.id()
+                        )
+        );
     }
 
     @Test
@@ -253,12 +260,16 @@ class MovementQualityVerificationIntegrationTest {
 
         issueManifest(manifest);
 
+        long expectedRevision =
+                currentOperationalRevision();
+
         assertThrows(
                 IllegalArgumentException.class,
                 () -> verificationService.complete(
                         movement.id(),
                         manifest.id(),
                         reviewerId,
+                        expectedRevision,
                         true,
                         true,
                         true,
@@ -291,14 +302,29 @@ class MovementQualityVerificationIntegrationTest {
         );
     }
 
+    private long currentOperationalRevision() {
+
+        return movementRepository
+                .findOperationalRevision(movement.id())
+                .orElseThrow(
+                        () -> new MovementNotFoundException(
+                                movement.id()
+                        )
+                );
+    }
+
     private MovementQualityVerification completeVerification(
             MovementManifest target
     ) {
+
+        long expectedRevision =
+                currentOperationalRevision();
 
         return verificationService.complete(
                 movement.id(),
                 target.id(),
                 reviewerId,
+                expectedRevision,
                 true, true, true,
                 true, true, true,
                 "Integration test verification"

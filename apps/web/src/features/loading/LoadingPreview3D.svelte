@@ -28,6 +28,12 @@
         ArrangementApiError
     } from '../../lib/api/loadingPlanArrangements'
 
+    import {
+        isOperationalContention,
+        isExecutionOutcomeUncertain,
+        getOperationalErrorMessage
+    } from '../../lib/api/apiError'
+
     interface Props {
         cargoSpaceId: string
         lengthMm: number
@@ -51,6 +57,7 @@
 
     let catalogLoading = $state(false)
     let arrangementLoading = $state(false)
+    let recoveryRequired = $state(false)
     let previewLoading = $state(false)
 
     let loadingPlanId: string | null = $state(null)
@@ -120,21 +127,29 @@
     }
 
     async function loadSavedArrangement(): Promise<void> {
-        if (!movementConnected) {
-            return
-        }
+
+        if (
+            !movementConnected ||
+            arrangementLoading ||
+            previewLoading
+        ) return
 
         arrangementLoading = true
+        recoveryRequired = true
+
         error = null
         notice = null
         preview = null
+
         savedArrangement = false
         arrangementStale = false
 
         try {
+
             const planId = await resolveLoadingPlanId()
 
             try {
+
                 const arrangement =
                     await getCurrentArrangement(planId)
 
@@ -142,12 +157,14 @@
                     parseArrangementPreview(arrangement)
 
                 if (restored.cargoSpaceId !== cargoSpaceId) {
+
                     throw new Error(
                         'Saved arrangement references another cargo space'
                     )
                 }
 
                 if (restored.status !== arrangement.status) {
+
                     throw new Error(
                         'Saved arrangement status is inconsistent'
                     )
@@ -155,15 +172,25 @@
 
                 preview = restored
                 savedArrangement = true
+                recoveryRequired = false
 
                 notice =
                     'Previously saved loading arrangement restored.'
 
             } catch (err) {
+
+                if (isOperationalContention(err)) {
+
+                    throw err
+                }
+
                 if (
                     err instanceof ArrangementApiError &&
                     err.status === 404
                 ) {
+
+                    recoveryRequired = false
+
                     notice =
                         'No saved 3D arrangement exists yet. ' +
                         'Generate and Save to create one.'
@@ -175,7 +202,9 @@
                     err instanceof ArrangementApiError &&
                     err.status === 409
                 ) {
+
                     arrangementStale = true
+                    recoveryRequired = false
 
                     notice =
                         'The saved arrangement is outdated. ' +
@@ -188,33 +217,42 @@
             }
 
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to restore saved arrangement'
+
+            error = getOperationalErrorMessage(
+                err,
+                'Unable to restore saved arrangement'
+            )
 
         } finally {
+
             arrangementLoading = false
         }
     }
 
     async function generateMovementArrangement(): Promise<void> {
-        if (previewLoading || arrangementLoading) {
-            return
-        }
+
+        if (
+            previewLoading ||
+            arrangementLoading ||
+            recoveryRequired
+        ) return
 
         previewLoading = true
+
         error = null
         notice = null
         preview = null
+
         savedArrangement = false
         arrangementStale = false
 
+        let mutationStarted = false
+
         try {
-            // The backend resolves the current planned cargo,
-            // reads authoritative catalog measurements,
-            // generates placements, and saves the result.
 
             const planId = await resolveLoadingPlanId()
+
+            mutationStarted = true
 
             const arrangement =
                 await generateAndSaveArrangement(planId)
@@ -223,12 +261,14 @@
                 parseArrangementPreview(arrangement)
 
             if (generated.cargoSpaceId !== cargoSpaceId) {
+
                 throw new Error(
                     'Generated arrangement references another cargo space'
                 )
             }
 
             if (generated.status !== arrangement.status) {
+
                 throw new Error(
                     'Generated arrangement status is inconsistent'
                 )
@@ -241,11 +281,44 @@
                 'Loading arrangement generated and saved successfully.'
 
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to generate and save loading arrangement'
+
+            if (!mutationStarted) {
+
+                recoveryRequired = true
+
+                error = getOperationalErrorMessage(
+                    err,
+                    'Unable to resolve loading plan'
+                )
+
+            } else if (isOperationalContention(err)) {
+
+                recoveryRequired = true
+
+                error = getOperationalErrorMessage(
+                    err,
+                    'Loading arrangement encountered an operational conflict'
+                )
+
+            } else if (isExecutionOutcomeUncertain(err)) {
+
+                recoveryRequired = true
+
+                error =
+                    'The arrangement persistence outcome could not ' +
+                    'be confirmed. Refresh and review the saved ' +
+                    'arrangement before generating another.'
+
+            } else {
+
+                error = getOperationalErrorMessage(
+                    err,
+                    'Unable to generate and save loading arrangement'
+                )
+            }
 
         } finally {
+
             previewLoading = false
         }
     }
@@ -371,6 +444,19 @@
             {error}
         </p>
     {/if}
+    {#if movementConnected && recoveryRequired}
+        <button
+                type="button"
+                onclick={loadSavedArrangement}
+                disabled={arrangementLoading || previewLoading}
+                class="rounded-lg border border-amber-700
+               px-4 py-2 text-sm text-amber-400
+               hover:bg-slate-800
+               disabled:opacity-50"
+        >
+            Refresh Saved Arrangement
+        </button>
+    {/if}
 
     <div
             class="flex flex-wrap items-center justify-between gap-3
@@ -400,11 +486,12 @@
                 type="button"
                 onclick={generateLoad}
                 disabled={
-                previewLoading ||
-                arrangementLoading ||
-                catalogLoading ||
-                (!movementConnected && selections.length === 0)
-            }
+                    previewLoading ||
+                    arrangementLoading ||
+                    catalogLoading ||
+                    (movementConnected && recoveryRequired) ||
+                    (!movementConnected && selections.length === 0)
+                }
                 class="rounded-lg bg-emerald-600 px-4 py-2
                    text-sm font-medium text-white
                    hover:bg-emerald-500

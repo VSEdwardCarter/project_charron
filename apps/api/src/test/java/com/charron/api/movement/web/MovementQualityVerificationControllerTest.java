@@ -4,15 +4,17 @@ import com.charron.api.movement.application.ManifestFreshnessConflictException;
 import com.charron.api.movement.application.ManifestLifecycleConflictException;
 import com.charron.api.movement.application.ManifestNotFoundException;
 import com.charron.api.movement.application.MovementQualityVerificationService;
+import com.charron.api.movement.application.MovementQualityVerificationService.VerificationStatus;
+import com.charron.api.movement.application.QualityVerificationContext;
+import com.charron.api.movement.application.QualityVerificationRevisionConflictException;
 import com.charron.api.movement.domain.ManifestFreshnessAssessment;
 import com.charron.api.movement.domain.ManifestFreshnessStatus;
 import com.charron.api.movement.domain.MovementQualityVerification;
-import com.charron.api.movement.application.MovementQualityVerificationService.VerificationStatus;
-import org.junit.jupiter.params.provider.EnumSource;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.http.MediaType;
@@ -29,6 +31,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class MovementQualityVerificationControllerTest {
+
+    private static final long EXPECTED_REVISION = 5L;
 
     private MovementQualityVerificationService service;
 
@@ -162,12 +166,51 @@ class MovementQualityVerificationControllerTest {
     }
 
     @Test
+    void returnsVerificationReviewContext() throws Exception {
+
+        when(service.getReviewContext(
+                movementId,
+                manifestId
+        )).thenReturn(
+                new QualityVerificationContext(
+                        movementId,
+                        manifestId,
+                        EXPECTED_REVISION,
+                        VerificationStatus.VERIFICATION_REQUIRED
+                )
+        );
+
+        mockMvc.perform(
+                        get(endpoint + "/context")
+                )
+                .andExpect(status().isOk())
+
+                .andExpect(jsonPath("$.movementId")
+                        .value(movementId.toString()))
+
+                .andExpect(jsonPath("$.manifestId")
+                        .value(manifestId.toString()))
+
+                .andExpect(jsonPath("$.operationalRevision")
+                        .value(5))
+
+                .andExpect(jsonPath("$.status")
+                        .value("VERIFICATION_REQUIRED"));
+
+        verify(service).getReviewContext(
+                movementId,
+                manifestId
+        );
+    }
+
+    @Test
     void createsCompletedVerification() throws Exception {
 
         when(service.complete(
                 movementId,
                 manifestId,
                 reviewerId,
+                EXPECTED_REVISION,
                 true, true, true,
                 true, true, true,
                 "Inspection completed"
@@ -175,7 +218,9 @@ class MovementQualityVerificationControllerTest {
 
         mockMvc.perform(
                         post(endpoint)
-                                .contentType(MediaType.APPLICATION_JSON)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
                                 .content(validRequest())
                 )
 
@@ -218,6 +263,7 @@ class MovementQualityVerificationControllerTest {
                 movementId,
                 manifestId,
                 reviewerId,
+                EXPECTED_REVISION,
                 true, true, true,
                 true, true, true,
                 "Inspection completed"
@@ -244,7 +290,9 @@ class MovementQualityVerificationControllerTest {
 
         mockMvc.perform(
                         post(endpoint)
-                                .contentType(MediaType.APPLICATION_JSON)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
                                 .content(request)
                 )
                 .andExpect(status().isBadRequest());
@@ -262,7 +310,49 @@ class MovementQualityVerificationControllerTest {
 
         mockMvc.perform(
                         post(endpoint)
-                                .contentType(MediaType.APPLICATION_JSON)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
+                                .content(request)
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void rejectsMissingExpectedRevision() throws Exception {
+
+        String request = validRequest().replace(
+                "\"expectedOperationalRevision\": 5,",
+                ""
+        );
+
+        mockMvc.perform(
+                        post(endpoint)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
+                                .content(request)
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void rejectsNegativeExpectedRevision() throws Exception {
+
+        String request = validRequest().replace(
+                "\"expectedOperationalRevision\": 5",
+                "\"expectedOperationalRevision\": -1"
+        );
+
+        mockMvc.perform(
+                        post(endpoint)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
                                 .content(request)
                 )
                 .andExpect(status().isBadRequest());
@@ -275,7 +365,9 @@ class MovementQualityVerificationControllerTest {
 
         mockMvc.perform(
                         post(endpoint)
-                                .contentType(MediaType.APPLICATION_JSON)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
                                 .content("{invalid-json")
                 )
                 .andExpect(status().isBadRequest());
@@ -307,6 +399,7 @@ class MovementQualityVerificationControllerTest {
                 movementId,
                 manifestId,
                 reviewerId,
+                EXPECTED_REVISION,
                 true, true, true,
                 true, true, true,
                 "Inspection completed"
@@ -316,7 +409,9 @@ class MovementQualityVerificationControllerTest {
 
         mockMvc.perform(
                         post(endpoint)
-                                .contentType(MediaType.APPLICATION_JSON)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
                                 .content(validRequest())
                 )
 
@@ -334,6 +429,7 @@ class MovementQualityVerificationControllerTest {
                 movementId,
                 manifestId,
                 reviewerId,
+                EXPECTED_REVISION,
                 true, true, true,
                 true, true, true,
                 "Inspection completed"
@@ -346,7 +442,9 @@ class MovementQualityVerificationControllerTest {
 
         mockMvc.perform(
                         post(endpoint)
-                                .contentType(MediaType.APPLICATION_JSON)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
                                 .content(validRequest())
                 )
 
@@ -381,6 +479,7 @@ class MovementQualityVerificationControllerTest {
                 movementId,
                 manifestId,
                 reviewerId,
+                EXPECTED_REVISION,
                 true, true, true,
                 true, true, true,
                 "Inspection completed"
@@ -388,12 +487,48 @@ class MovementQualityVerificationControllerTest {
 
         mockMvc.perform(
                         post(endpoint)
-                                .contentType(MediaType.APPLICATION_JSON)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
                                 .content(validRequest())
                 )
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code")
                         .value("MANIFEST_FRESHNESS_CONFLICT"));
+    }
+
+    @Test
+    void returnsConflictForChangedOperationalRevision()
+            throws Exception {
+
+        when(service.complete(
+                movementId,
+                manifestId,
+                reviewerId,
+                EXPECTED_REVISION,
+                true, true, true,
+                true, true, true,
+                "Inspection completed"
+        )).thenThrow(
+                new QualityVerificationRevisionConflictException(
+                        movementId,
+                        EXPECTED_REVISION,
+                        EXPECTED_REVISION + 1
+                )
+        );
+
+        mockMvc.perform(
+                        post(endpoint)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
+                                .content(validRequest())
+                )
+
+                .andExpect(status().isConflict())
+
+                .andExpect(jsonPath("$.code")
+                        .value("OPERATIONAL_REVISION_CHANGED"));
     }
 
     private MovementQualityVerification completedVerification() {
@@ -414,6 +549,7 @@ class MovementQualityVerificationControllerTest {
         return """
                 {
                     "reviewerId": "%s",
+                    "expectedOperationalRevision": %d,
                     "equipmentAssignmentVerified": true,
                     "equipmentInspectionCompleted": true,
                     "cargoReconciliationVerified": true,
@@ -422,6 +558,6 @@ class MovementQualityVerificationControllerTest {
                     "documentationVerified": true,
                     "remarks": "Inspection completed"
                 }
-                """.formatted(reviewerId);
+                """.formatted(reviewerId, EXPECTED_REVISION);
     }
 }

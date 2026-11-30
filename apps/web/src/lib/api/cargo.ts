@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Cargo contracts
+// ============================================================
 
 export interface Cargo {
     id: string
@@ -10,19 +15,6 @@ export interface Cargo {
     heightMm: number | null
 }
 
-export async function getCargo(): Promise<Cargo[]> {
-    const response = await fetch('/api/cargo')
-
-    if (!response.ok) {
-        throw new Error(
-            `Unable to retrieve cargo: HTTP ${response.status}`
-        )
-    }
-
-    return (await response.json()) as Cargo[]
-}
-
-
 export interface CargoRegistrationData {
     name: string
     reference: string | null
@@ -33,22 +25,29 @@ export interface CargoRegistrationData {
     heightMm: number | null
 }
 
-export async function registerCargo(
+// ============================================================
+// Cargo operations
+// ============================================================
+
+export function getCargo(): Promise<Cargo[]> {
+
+    return apiClient.get<Cargo[]>(
+        '/api/cargo',
+        {
+            fallbackMessage: 'Unable to retrieve cargo'
+        }
+    )
+}
+
+export function registerCargo(
     data: CargoRegistrationData
 ): Promise<Cargo> {
-    const response = await fetch('/api/cargo', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(data)
-    })
 
-    if (!response.ok) {
-        throw new Error(
-            `Unable to register cargo: HTTP ${response.status}`
-        )
-    }
-
-    return (await response.json()) as Cargo
+    return apiClient.post<Cargo>(
+        '/api/cargo',
+        data,
+        {
+            fallbackMessage: 'Unable to register cargo'
+        }
+    )
 }

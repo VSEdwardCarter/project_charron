@@ -66,6 +66,7 @@ public class MovementQualityVerificationService {
             UUID movementId,
             UUID manifestId,
             UUID reviewerId,
+            long expectedOperationalRevision,
             boolean equipmentAssignmentVerified,
             boolean equipmentInspectionCompleted,
             boolean cargoReconciliationVerified,
@@ -77,12 +78,36 @@ public class MovementQualityVerificationService {
 
         Objects.requireNonNull(reviewerId, "Reviewer ID is required");
 
+        if (expectedOperationalRevision < 0) {
+
+            throw new IllegalArgumentException(
+                    "Expected operational revision cannot be negative"
+            );
+        }
         // Serialize verification with operational changes
         // and manifest lifecycle transitions.
         movementRepository.findByIdForUpdate(movementId)
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
+
+        long currentRevision =
+                movementRepository
+                        .findOperationalRevision(movementId)
+                        .orElseThrow(
+                                () -> new MovementNotFoundException(
+                                        movementId
+                                )
+                        );
+
+        if (currentRevision != expectedOperationalRevision) {
+
+            throw new QualityVerificationRevisionConflictException(
+                    movementId,
+                    expectedOperationalRevision,
+                    currentRevision
+            );
+        }
 
         requireManifest(movementId, manifestId);
 
@@ -134,6 +159,40 @@ public class MovementQualityVerificationService {
         requireManifest(movementId, manifestId);
 
         return verificationRepository.findByManifestId(manifestId);
+    }
+
+    @Transactional(
+            readOnly = true,
+            isolation = Isolation.REPEATABLE_READ
+    )
+    public QualityVerificationContext getReviewContext(
+            UUID movementId,
+            UUID manifestId
+    ) {
+
+        requireManifest(movementId, manifestId);
+
+        long operationalRevision =
+                movementRepository
+                        .findOperationalRevision(movementId)
+                        .orElseThrow(
+                                () -> new MovementNotFoundException(
+                                        movementId
+                                )
+                        );
+
+        VerificationStatus status =
+                getVerificationStatus(
+                        movementId,
+                        manifestId
+                );
+
+        return new QualityVerificationContext(
+                movementId,
+                manifestId,
+                operationalRevision,
+                status
+        );
     }
 
     @Transactional(

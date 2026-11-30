@@ -1,10 +1,13 @@
-
 package com.charron.api.movement.application;
 
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementStatus;
+import com.charron.api.movement.domain.MovementDispatchAuthorization;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import org.mockito.InOrder;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -17,16 +20,41 @@ import static org.mockito.Mockito.*;
 class MovementTransitionServiceTest {
 
     private MovementRepository repository;
+
+    private MovementDispatchAuthorizationService
+            authorizationService;
+
     private MovementService service;
+
+    private UUID authorizationId;
+
+    private static final long OPERATIONAL_REVISION = 5L;
 
     @BeforeEach
     void setUp() {
-        repository = mock(MovementRepository.class);
-        service = new MovementService(repository);
+
+        repository =
+                mock(MovementRepository.class);
+
+        authorizationService =
+                mock(MovementDispatchAuthorizationService.class);
+
+        service = new MovementService(
+                repository,
+                authorizationService
+        );
+
+        authorizationId = UUID.randomUUID();
     }
 
+    // ========================================================
+    // Test fixtures
+    // ========================================================
+
     private Movement plannedMovement() {
-        Instant now = Instant.parse("2026-11-20T10:00:00Z");
+
+        Instant now =
+                Instant.parse("2026-11-20T10:00:00Z");
 
         return new Movement(
                 UUID.randomUUID(),
@@ -41,27 +69,183 @@ class MovementTransitionServiceTest {
         );
     }
 
+    private void configureMovementLock(
+            Movement movement
+    ) {
+
+        when(
+                repository.findByIdForUpdate(
+                        movement.id()
+                )
+        ).thenReturn(
+                Optional.of(movement)
+        );
+    }
+
+    private void configureCurrentAuthorization(
+            Movement movement
+    ) {
+
+        MovementDispatchAuthorization authorization =
+                new MovementDispatchAuthorization(
+                        authorizationId,
+                        movement.id(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        OPERATIONAL_REVISION,
+                        Instant.parse("2026-12-01T07:00:00Z"),
+                        "Movement approved for dispatch"
+                );
+
+        when(
+                authorizationService.requireCurrentAuthorization(
+                        movement.id(),
+                        authorizationId,
+                        OPERATIONAL_REVISION
+                )
+        ).thenReturn(authorization);
+    }
+
+    private void configureSuccessfulStatusUpdate(
+            Movement movement,
+            MovementStatus targetStatus
+    ) {
+
+        when(
+                repository.updateStatus(
+                        eq(movement.id()),
+                        eq(movement.status()),
+                        eq(targetStatus),
+                        any(Instant.class)
+                )
+        ).thenReturn(true);
+    }
+
+    private Movement dispatch(
+            Movement movement
+    ) {
+
+        return service.dispatch(
+                movement.id(),
+                authorizationId,
+                OPERATIONAL_REVISION
+        );
+    }
+
+    private void assertNoStatusUpdate() {
+
+        verify(repository, never())
+                .updateStatus(
+                        any(),
+                        any(),
+                        any(),
+                        any()
+                );
+    }
+
+    private void assertNoUnboundAuthorizationLookup() {
+
+        verify(authorizationService, never())
+                .requireCurrentAuthorization(
+                        any(UUID.class)
+                );
+    }
+
+    private void configureAuthorizationConflict(
+            Movement movement,
+            String code,
+            String message
+    ) {
+
+        when(
+                authorizationService.requireCurrentAuthorization(
+                        movement.id(),
+                        authorizationId,
+                        OPERATIONAL_REVISION
+                )
+        ).thenThrow(
+                new DispatchAuthorizationConflictException(
+                        movement.id(),
+                        code,
+                        message
+                )
+        );
+    }
+
+    private void assertAuthorizationConflict(
+            Movement movement,
+            String expectedCode
+    ) {
+
+        DispatchAuthorizationConflictException exception =
+                assertThrows(
+                        DispatchAuthorizationConflictException.class,
+                        () -> dispatch(movement)
+                );
+
+        assertEquals(
+                movement.id(),
+                exception.getMovementId()
+        );
+
+        assertEquals(
+                expectedCode,
+                exception.getCode()
+        );
+
+        verify(authorizationService)
+                .requireCurrentAuthorization(
+                        movement.id(),
+                        authorizationId,
+                        OPERATIONAL_REVISION
+                );
+
+        assertNoUnboundAuthorizationLookup();
+
+        assertNoStatusUpdate();
+    }
+
+    // ========================================================
+    // Test 1: Explicitly authorized dispatch
+    // ========================================================
+
     @Test
-    void dispatchesPlannedMovement() {
+    void dispatchesAuthorizedPlannedMovement() {
+
         Movement movement = plannedMovement();
 
-        when(repository.findById(movement.id()))
-                .thenReturn(Optional.of(movement));
+        configureMovementLock(movement);
 
-        when(repository.updateStatus(
-                eq(movement.id()),
-                eq(MovementStatus.PLANNED),
-                eq(MovementStatus.DISPATCHED),
-                any(Instant.class)
-        )).thenReturn(true);
+        configureCurrentAuthorization(movement);
 
-        Movement result = service.transition(
-                movement.id(),
+        configureSuccessfulStatusUpdate(
+                movement,
                 MovementStatus.DISPATCHED
         );
 
-        assertEquals(MovementStatus.DISPATCHED, result.status());
-        assertEquals(movement.id(), result.id());
+        Movement result = dispatch(movement);
+
+        assertEquals(
+                MovementStatus.DISPATCHED,
+                result.status()
+        );
+
+        assertEquals(
+                movement.id(),
+                result.id()
+        );
+
+        verify(repository)
+                .findByIdForUpdate(
+                        movement.id()
+                );
+
+        verify(authorizationService)
+                .requireCurrentAuthorization(
+                        movement.id(),
+                        authorizationId,
+                        OPERATIONAL_REVISION
+                );
 
         verify(repository).updateStatus(
                 eq(movement.id()),
@@ -69,86 +253,256 @@ class MovementTransitionServiceTest {
                 eq(MovementStatus.DISPATCHED),
                 eq(result.updatedAt())
         );
+
+        assertNoUnboundAuthorizationLookup();
     }
 
-    @Test
-    void startsDispatchedMovement() {
-        Movement planned = plannedMovement();
+    // ========================================================
+    // Test 2: Lock and authorization ordering
+    // ========================================================
 
-        Movement dispatched = planned.transitionTo(
+    @Test
+    void validatesBoundAuthorizationBeforePersistingDispatch() {
+
+        Movement movement = plannedMovement();
+
+        configureMovementLock(movement);
+
+        configureCurrentAuthorization(movement);
+
+        configureSuccessfulStatusUpdate(
+                movement,
                 MovementStatus.DISPATCHED
         );
 
-        when(repository.findById(dispatched.id()))
-                .thenReturn(Optional.of(dispatched));
+        Movement result = dispatch(movement);
 
-        when(repository.updateStatus(
-                eq(dispatched.id()),
-                eq(MovementStatus.DISPATCHED),
-                eq(MovementStatus.IN_TRANSIT),
-                any(Instant.class)
-        )).thenReturn(true);
+        InOrder order = inOrder(
+                repository,
+                authorizationService
+        );
+
+        order.verify(repository)
+                .findByIdForUpdate(
+                        movement.id()
+                );
+
+        order.verify(authorizationService)
+                .requireCurrentAuthorization(
+                        movement.id(),
+                        authorizationId,
+                        OPERATIONAL_REVISION
+                );
+
+        order.verify(repository)
+                .updateStatus(
+                        movement.id(),
+                        MovementStatus.PLANNED,
+                        MovementStatus.DISPATCHED,
+                        result.updatedAt()
+                );
+
+        assertNoUnboundAuthorizationLookup();
+    }
+
+    // ========================================================
+    // Test 3: Authorization not found
+    // ========================================================
+
+    @Test
+    void rejectsDispatchWhenSelectedAuthorizationIsNotFound() {
+
+        Movement movement = plannedMovement();
+
+        configureMovementLock(movement);
+
+        configureAuthorizationConflict(
+                movement,
+                "DISPATCH_AUTHORIZATION_NOT_FOUND",
+                "Selected authorization is not available"
+        );
+
+        assertAuthorizationConflict(
+                movement,
+                "DISPATCH_AUTHORIZATION_NOT_FOUND"
+        );
+    }
+
+    // ========================================================
+    // Test 4: Outdated authorization
+    // ========================================================
+
+    @Test
+    void rejectsDispatchWithStaleAuthorization() {
+
+        Movement movement = plannedMovement();
+
+        configureMovementLock(movement);
+
+        configureAuthorizationConflict(
+                movement,
+                "DISPATCH_AUTHORIZATION_STALE",
+                "Authorization does not match current operational revision"
+        );
+
+        assertAuthorizationConflict(
+                movement,
+                "DISPATCH_AUTHORIZATION_STALE"
+        );
+    }
+
+    // ========================================================
+    // Test 5: Readiness blockers
+    // ========================================================
+
+    @Test
+    void rejectsDispatchWhenReadinessIsBlocked() {
+
+        Movement movement = plannedMovement();
+
+        configureMovementLock(movement);
+
+        configureAuthorizationConflict(
+                movement,
+                "DISPATCH_READINESS_BLOCKED",
+                "Movement has outstanding dispatch blockers"
+        );
+
+        assertAuthorizationConflict(
+                movement,
+                "DISPATCH_READINESS_BLOCKED"
+        );
+    }
+
+    // ========================================================
+    // Test 6: Missing issued manifest
+    // ========================================================
+
+    @Test
+    void rejectsDispatchWithoutIssuedManifest() {
+
+        Movement movement = plannedMovement();
+
+        configureMovementLock(movement);
+
+        configureAuthorizationConflict(
+                movement,
+                "MANIFEST_NOT_ISSUED",
+                "No currently issued manifest exists"
+        );
+
+        assertAuthorizationConflict(
+                movement,
+                "MANIFEST_NOT_ISSUED"
+        );
+    }
+
+    // ========================================================
+    // Test 7: Start dispatched movement
+    // ========================================================
+
+    @Test
+    void startsDispatchedMovement() {
+
+        Movement dispatched = plannedMovement()
+                .transitionTo(
+                        MovementStatus.DISPATCHED
+                );
+
+        configureMovementLock(dispatched);
+
+        configureSuccessfulStatusUpdate(
+                dispatched,
+                MovementStatus.IN_TRANSIT
+        );
 
         Movement result = service.transition(
                 dispatched.id(),
                 MovementStatus.IN_TRANSIT
         );
 
-        assertEquals(MovementStatus.IN_TRANSIT, result.status());
+        assertEquals(
+                MovementStatus.IN_TRANSIT,
+                result.status()
+        );
+
+        verifyNoInteractions(authorizationService);
     }
+
+    // ========================================================
+    // Test 8: Complete movement
+    // ========================================================
 
     @Test
     void completesMovementInTransit() {
+
         Movement movement = plannedMovement()
-                .transitionTo(MovementStatus.DISPATCHED)
-                .transitionTo(MovementStatus.IN_TRANSIT);
+                .transitionTo(
+                        MovementStatus.DISPATCHED
+                )
+                .transitionTo(
+                        MovementStatus.IN_TRANSIT
+                );
 
-        when(repository.findById(movement.id()))
-                .thenReturn(Optional.of(movement));
+        configureMovementLock(movement);
 
-        when(repository.updateStatus(
-                eq(movement.id()),
-                eq(MovementStatus.IN_TRANSIT),
-                eq(MovementStatus.COMPLETED),
-                any(Instant.class)
-        )).thenReturn(true);
+        configureSuccessfulStatusUpdate(
+                movement,
+                MovementStatus.COMPLETED
+        );
 
         Movement result = service.transition(
                 movement.id(),
                 MovementStatus.COMPLETED
         );
 
-        assertEquals(MovementStatus.COMPLETED, result.status());
+        assertEquals(
+                MovementStatus.COMPLETED,
+                result.status()
+        );
+
+        verifyNoInteractions(authorizationService);
     }
+
+    // ========================================================
+    // Test 9: Cancel planned movement
+    // ========================================================
 
     @Test
     void cancelsPlannedMovement() {
+
         Movement movement = plannedMovement();
 
-        when(repository.findById(movement.id()))
-                .thenReturn(Optional.of(movement));
+        configureMovementLock(movement);
 
-        when(repository.updateStatus(
-                eq(movement.id()),
-                eq(MovementStatus.PLANNED),
-                eq(MovementStatus.CANCELLED),
-                any(Instant.class)
-        )).thenReturn(true);
+        configureSuccessfulStatusUpdate(
+                movement,
+                MovementStatus.CANCELLED
+        );
 
         Movement result = service.transition(
                 movement.id(),
                 MovementStatus.CANCELLED
         );
 
-        assertEquals(MovementStatus.CANCELLED, result.status());
+        assertEquals(
+                MovementStatus.CANCELLED,
+                result.status()
+        );
+
+        verifyNoInteractions(authorizationService);
     }
+
+    // ========================================================
+    // Test 10: Invalid lifecycle transition
+    // ========================================================
 
     @Test
     void rejectsInvalidTransitionWithoutUpdatingDatabase() {
+
         Movement movement = plannedMovement();
 
-        when(repository.findById(movement.id()))
-                .thenReturn(Optional.of(movement));
+        configureMovementLock(movement);
 
         assertThrows(
                 IllegalStateException.class,
@@ -158,63 +512,301 @@ class MovementTransitionServiceTest {
                 )
         );
 
-        verify(repository, never()).updateStatus(
-                any(), any(), any(), any()
-        );
+        assertNoStatusUpdate();
+
+        verifyNoInteractions(authorizationService);
     }
+
+    // ========================================================
+    // Test 11: Invalid dispatch lifecycle transition
+    // ========================================================
+
+    @Test
+    void rejectsDispatchOfCancelledMovementBeforeAuthorization() {
+
+        Movement movement = plannedMovement()
+                .transitionTo(
+                        MovementStatus.CANCELLED
+                );
+
+        configureMovementLock(movement);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> dispatch(movement)
+        );
+
+        assertNoStatusUpdate();
+
+        verifyNoInteractions(authorizationService);
+    }
+
+    // ========================================================
+    // Test 12: Unknown movement
+    // ========================================================
 
     @Test
     void rejectsMissingMovement() {
+
         UUID missingId = UUID.randomUUID();
 
-        when(repository.findById(missingId))
-                .thenReturn(Optional.empty());
+        when(
+                repository.findByIdForUpdate(missingId)
+        ).thenReturn(
+                Optional.empty()
+        );
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> service.transition(
+                () -> service.dispatch(
                         missingId,
-                        MovementStatus.DISPATCHED
+                        authorizationId,
+                        OPERATIONAL_REVISION
                 )
         );
 
-        verify(repository, never()).updateStatus(
-                any(), any(), any(), any()
-        );
+        assertNoStatusUpdate();
+
+        verifyNoInteractions(authorizationService);
     }
 
+    // ========================================================
+    // Test 13: Conditional status update fails
+    // ========================================================
+
     @Test
-    void detectsConcurrentStatusChange() {
+    void detectsConditionalStatusUpdateConflict() {
+
         Movement movement = plannedMovement();
 
-        when(repository.findById(movement.id()))
-                .thenReturn(Optional.of(movement));
+        configureMovementLock(movement);
 
-        when(repository.updateStatus(
-                eq(movement.id()),
-                eq(MovementStatus.PLANNED),
-                eq(MovementStatus.DISPATCHED),
-                any(Instant.class)
-        )).thenReturn(false);
+        configureCurrentAuthorization(movement);
+
+        when(
+                repository.updateStatus(
+                        eq(movement.id()),
+                        eq(MovementStatus.PLANNED),
+                        eq(MovementStatus.DISPATCHED),
+                        any(Instant.class)
+                )
+        ).thenReturn(false);
 
         assertThrows(
                 MovementTransitionConflictException.class,
-                () -> service.transition(
-                        movement.id(),
-                        MovementStatus.DISPATCHED
-                )
+                () -> dispatch(movement)
         );
+
+        verify(authorizationService)
+                .requireCurrentAuthorization(
+                        movement.id(),
+                        authorizationId,
+                        OPERATIONAL_REVISION
+                );
+
+        verify(repository)
+                .updateStatus(
+                        eq(movement.id()),
+                        eq(MovementStatus.PLANNED),
+                        eq(MovementStatus.DISPATCHED),
+                        any(Instant.class)
+                );
+
+        assertNoUnboundAuthorizationLookup();
     }
+
+    // ========================================================
+    // Test 14: Null target status
+    // ========================================================
 
     @Test
     void rejectsNullTargetStatus() {
+
         Movement movement = plannedMovement();
 
         assertThrows(
                 NullPointerException.class,
-                () -> service.transition(movement.id(), null)
+                () -> service.transition(
+                        movement.id(),
+                        null
+                )
         );
 
-        verifyNoInteractions(repository);
+        verifyNoInteractions(
+                repository,
+                authorizationService
+        );
+    }
+
+    // ========================================================
+    // Test 15: Null movement identifier in generic transition
+    // ========================================================
+
+    @Test
+    void rejectsNullMovementId() {
+
+        assertThrows(
+                NullPointerException.class,
+                () -> service.transition(
+                        null,
+                        MovementStatus.DISPATCHED
+                )
+        );
+
+        verifyNoInteractions(
+                repository,
+                authorizationService
+        );
+    }
+
+    // ========================================================
+    // Test 16: Generic transition cannot bypass authorization
+    // ========================================================
+
+    @Test
+    void rejectsUnboundDispatchThroughGenericTransition() {
+
+        Movement movement = plannedMovement();
+
+        DispatchAuthorizationConflictException exception =
+                assertThrows(
+                        DispatchAuthorizationConflictException.class,
+                        () -> service.transition(
+                                movement.id(),
+                                MovementStatus.DISPATCHED
+                        )
+                );
+
+        assertEquals(
+                "DISPATCH_EXECUTION_CONTEXT_REQUIRED",
+                exception.getCode()
+        );
+
+        assertEquals(
+                movement.id(),
+                exception.getMovementId()
+        );
+
+        verifyNoInteractions(
+                repository,
+                authorizationService
+        );
+    }
+
+    // ========================================================
+    // Test 17: Operational revision changed since review
+    // ========================================================
+
+    @Test
+    void rejectsDispatchWhenOperationalRevisionHasChanged() {
+
+        Movement movement = plannedMovement();
+
+        configureMovementLock(movement);
+
+        configureAuthorizationConflict(
+                movement,
+                "OPERATIONAL_REVISION_CHANGED",
+                "Operational data changed during dispatch review"
+        );
+
+        assertAuthorizationConflict(
+                movement,
+                "OPERATIONAL_REVISION_CHANGED"
+        );
+    }
+
+    // ========================================================
+    // Test 18: Null authorization identifier
+    // ========================================================
+
+    @Test
+    void rejectsDispatchWithNullAuthorizationIdentifier() {
+
+        Movement movement = plannedMovement();
+
+        assertThrows(
+                NullPointerException.class,
+                () -> service.dispatch(
+                        movement.id(),
+                        null,
+                        OPERATIONAL_REVISION
+                )
+        );
+
+        verifyNoInteractions(
+                repository,
+                authorizationService
+        );
+    }
+
+    // ========================================================
+    // Test 19: Negative operational revision
+    // ========================================================
+
+    @Test
+    void rejectsDispatchWithNegativeOperationalRevision() {
+
+        Movement movement = plannedMovement();
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.dispatch(
+                        movement.id(),
+                        authorizationId,
+                        -1L
+                )
+        );
+
+        verifyNoInteractions(
+                repository,
+                authorizationService
+        );
+    }
+
+    // ========================================================
+    // Test 20: Null movement identifier in dedicated dispatch
+    // ========================================================
+
+    @Test
+    void rejectsDispatchWithNullMovementIdentifier() {
+
+        assertThrows(
+                NullPointerException.class,
+                () -> service.dispatch(
+                        null,
+                        authorizationId,
+                        OPERATIONAL_REVISION
+                )
+        );
+
+        verifyNoInteractions(
+                repository,
+                authorizationService
+        );
+    }
+
+    // ========================================================
+    // Test 21: Repeated dispatch
+    // ========================================================
+
+    @Test
+    void rejectsRepeatedDispatchBeforeAuthorizationValidation() {
+
+        Movement movement = plannedMovement()
+                .transitionTo(
+                        MovementStatus.DISPATCHED
+                );
+
+        configureMovementLock(movement);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> dispatch(movement)
+        );
+
+        assertNoStatusUpdate();
+
+        verifyNoInteractions(authorizationService);
     }
 }

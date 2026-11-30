@@ -1,17 +1,9 @@
-
 import type { Equipment } from '../models/equipment'
+import { apiClient } from './apiClient'
 
-export async function getEquipment(): Promise<Equipment[]> {
-    const response = await fetch('/api/equipment')
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to retrieve equipment (${response.status})`
-        )
-    }
-
-    return (await response.json()) as Equipment[]
-}
+// ============================================================
+// Equipment registration contract
+// ============================================================
 
 export interface EquipmentRegistrationData {
     name: string
@@ -19,22 +11,29 @@ export interface EquipmentRegistrationData {
     vin: string | null
 }
 
-export async function registerEquipment(
+// ============================================================
+// Equipment operations
+// ============================================================
+
+export function getEquipment(): Promise<Equipment[]> {
+
+    return apiClient.get<Equipment[]>(
+        '/api/equipment',
+        {
+            fallbackMessage: 'Failed to retrieve equipment'
+        }
+    )
+}
+
+export function registerEquipment(
     data: EquipmentRegistrationData
 ): Promise<Equipment> {
-    const response = await fetch('/api/equipment', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(data),
-    })
 
-    if (!response.ok) {
-        throw new Error(
-            `Failed to register equipment (${response.status})`
-        )
-    }
-
-    return (await response.json()) as Equipment
+    return apiClient.post<Equipment>(
+        '/api/equipment',
+        data,
+        {
+            fallbackMessage: 'Failed to register equipment'
+        }
+    )
 }

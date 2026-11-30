@@ -9,12 +9,11 @@ import com.charron.api.movement.application
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -55,15 +54,6 @@ class DispatchManifestAssessmentIntegrationTest {
 
     private Movement movement;
 
-    private MovementQualityVerificationService.VerificationStatus verificationStatus(
-            MovementManifest manifest
-    ) {
-
-        return verificationService.getVerificationStatus(
-                movement.id(),
-                manifest.id()
-        );
-    }
     private final UUID reviewerId = UUID.randomUUID();
     private final UUID issuerId = UUID.randomUUID();
 
@@ -79,6 +69,16 @@ class DispatchManifestAssessmentIntegrationTest {
         );
 
         movementRepository.save(movement);
+    }
+
+    private VerificationStatus verificationStatus(
+            MovementManifest manifest
+    ) {
+
+        return verificationService.getVerificationStatus(
+                movement.id(),
+                manifest.id()
+        );
     }
 
     private MovementManifest generateManifest() {
@@ -448,10 +448,14 @@ class DispatchManifestAssessmentIntegrationTest {
             MovementManifest manifest
     ) {
 
+        long expectedRevision =
+                currentOperationalRevision();
+
         verificationService.complete(
                 movement.id(),
                 manifest.id(),
                 reviewerId,
+                expectedRevision,
                 true, true, true,
                 true, true, true,
                 "Dispatch QA/QC integration test"
@@ -466,8 +470,8 @@ class DispatchManifestAssessmentIntegrationTest {
                         finding.code().equals(
                                 "QUALITY_VERIFICATION_REQUIRED"
                         )
-                        && finding.severity()
-                        == DispatchAssessment.Severity.BLOCKER
+                                && finding.severity()
+                                == DispatchAssessment.Severity.BLOCKER
                 );
     }
 
@@ -483,7 +487,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void completedQualityVerificationClearsQualityBlocker() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         assertTrue(hasQualityBlocker());
 
@@ -496,7 +501,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void completedVerificationCannotOverrideStaleManifest() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -510,13 +516,15 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void replacementManifestRequiresNewQualityVerification() {
 
-        MovementManifest original = generateIssuedManifest();
+        MovementManifest original =
+                generateIssuedManifest();
 
         completeQualityVerification(original);
 
         assertFalse(hasQualityBlocker());
 
-        MovementManifest replacement = generateIssuedManifest();
+        MovementManifest replacement =
+                generateIssuedManifest();
 
         assertEquals(
                 ManifestStatus.SUPERSEDED,
@@ -535,7 +543,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void newerDraftDoesNotInvalidateCompletedQualityVerification() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -548,7 +557,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void restoringOriginalValuesDoesNotRestoreQualityVerification() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -567,7 +577,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void reverificationAfterOperationalChangesClearsQualityBlocker() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -585,7 +596,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void unrelatedEquipmentDoesNotInvalidateQualityVerification() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -616,7 +628,8 @@ class DispatchManifestAssessmentIntegrationTest {
                 MovementEquipmentRole.CARGO_CARRIER
         );
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -659,7 +672,8 @@ class DispatchManifestAssessmentIntegrationTest {
                 MovementEquipmentRole.CARGO_CARRIER
         );
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -691,7 +705,8 @@ class DispatchManifestAssessmentIntegrationTest {
                 MovementEquipmentRole.CARGO_CARRIER
         );
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -787,7 +802,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void loadingPlanCreationIncrementsOperationalRevision() {
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         addLoadingPlanWithoutArrangement();
 
@@ -801,9 +817,11 @@ class DispatchManifestAssessmentIntegrationTest {
 
         addLoadingPlanWithoutArrangement();
 
-        UUID assignmentId = assignTestCargo(registerCargo());
+        UUID assignmentId =
+                assignTestCargo(registerCargo());
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -843,7 +861,8 @@ class DispatchManifestAssessmentIntegrationTest {
 
         assignTestCargo(cargoId);
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -865,7 +884,8 @@ class DispatchManifestAssessmentIntegrationTest {
 
         UUID cargoId = registerCargo();
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -887,9 +907,11 @@ class DispatchManifestAssessmentIntegrationTest {
 
         addLoadingPlanWithoutArrangement();
 
-        UUID assignmentId = assignTestCargo(registerCargo());
+        UUID assignmentId =
+                assignTestCargo(registerCargo());
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -925,12 +947,14 @@ class DispatchManifestAssessmentIntegrationTest {
                 findLoadingPlanId()
         );
     }
+
     @Test
     void loadingArrangementCreationIncrementsRevision() {
 
         addLoadingPlanWithoutArrangement();
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         saveTestArrangement();
 
@@ -947,7 +971,8 @@ class DispatchManifestAssessmentIntegrationTest {
 
         saveTestArrangement();
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -985,7 +1010,8 @@ class DispatchManifestAssessmentIntegrationTest {
 
         saveTestArrangement();
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -1013,12 +1039,14 @@ class DispatchManifestAssessmentIntegrationTest {
 
         return equipmentId;
     }
+
     @Test
     void equipmentSpecificationChangesIncrementRevision() {
 
         UUID equipmentId = registerAssignedEquipment();
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -1060,7 +1088,8 @@ class DispatchManifestAssessmentIntegrationTest {
         UUID equipmentId = registerAssignedEquipment();
         UUID configurationId = UUID.randomUUID();
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -1112,7 +1141,8 @@ class DispatchManifestAssessmentIntegrationTest {
                 "Test Configuration"
         );
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -1137,7 +1167,8 @@ class DispatchManifestAssessmentIntegrationTest {
         UUID equipmentId = registerAssignedEquipment();
         UUID modificationId = UUID.randomUUID();
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -1209,7 +1240,8 @@ class DispatchManifestAssessmentIntegrationTest {
                 "Test equipment modification"
         );
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -1242,7 +1274,8 @@ class DispatchManifestAssessmentIntegrationTest {
 
         addLoadingPlanWithoutArrangement();
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         jdbcTemplate.update(
                 """
@@ -1266,11 +1299,13 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void rolledBackOperationalChangePreservesVerification() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         TransactionTemplate transaction =
                 new TransactionTemplate(transactionManager);
@@ -1307,11 +1342,13 @@ class DispatchManifestAssessmentIntegrationTest {
 
         UUID equipmentId = registerAssignedEquipment();
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
-        long originalRevision = currentOperationalRevision();
+        long originalRevision =
+                currentOperationalRevision();
 
         TransactionTemplate transaction =
                 new TransactionTemplate(transactionManager);
@@ -1363,7 +1400,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void currentIssuedManifestRequiresVerificationStatus() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         assertEquals(
                 VerificationStatus.VERIFICATION_REQUIRED,
@@ -1374,7 +1412,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void completedVerificationReturnsVerifiedStatus() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -1387,7 +1426,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void staleManifestReturnsNotEligibleStatus() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -1402,7 +1442,8 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void restoredOperationalValuesRequireReverificationStatus() {
 
-        MovementManifest manifest = generateIssuedManifest();
+        MovementManifest manifest =
+                generateIssuedManifest();
 
         completeQualityVerification(manifest);
 
@@ -1425,11 +1466,13 @@ class DispatchManifestAssessmentIntegrationTest {
     @Test
     void supersededManifestReturnsNotEligibleStatus() {
 
-        MovementManifest original = generateIssuedManifest();
+        MovementManifest original =
+                generateIssuedManifest();
 
         completeQualityVerification(original);
 
-        MovementManifest replacement = generateIssuedManifest();
+        MovementManifest replacement =
+                generateIssuedManifest();
 
         assertEquals(
                 VerificationStatus.NOT_ELIGIBLE,
@@ -1441,5 +1484,4 @@ class DispatchManifestAssessmentIntegrationTest {
                 verificationStatus(replacement)
         );
     }
-
 }

@@ -1,8 +1,10 @@
-
 package com.charron.api.movement.application;
 
 import com.charron.api.movement.domain.Movement;
+import com.charron.api.movement.domain.MovementStatus;
+
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -17,6 +19,10 @@ import static org.mockito.Mockito.*;
 class MovementServiceTest {
 
     private MovementRepository repository;
+
+    private MovementDispatchAuthorizationService
+            authorizationService;
+
     private MovementService service;
 
     private static final Instant DEPARTURE =
@@ -27,11 +33,27 @@ class MovementServiceTest {
 
     @BeforeEach
     void setUp() {
-        repository = mock(MovementRepository.class);
-        service = new MovementService(repository);
+
+        repository =
+                mock(MovementRepository.class);
+
+        authorizationService =
+                mock(MovementDispatchAuthorizationService.class);
+
+        service = new MovementService(
+                repository,
+                authorizationService
+        );
+    }
+
+    @AfterEach
+    void verifyAuthorizationWasNotInvoked() {
+
+        verifyNoInteractions(authorizationService);
     }
 
     private Movement createMovement() {
+
         return Movement.plan(
                 "MOV-001",
                 "Denver, CO",
@@ -43,6 +65,7 @@ class MovementServiceTest {
 
     @Test
     void createsAndPersistsPlannedMovement() {
+
         when(repository.existsByReference("MOV-001"))
                 .thenReturn(false);
 
@@ -54,9 +77,13 @@ class MovementServiceTest {
                 ARRIVAL
         );
 
-        assertEquals("MOV-001", movement.reference());
         assertEquals(
-                com.charron.api.movement.domain.MovementStatus.PLANNED,
+                "MOV-001",
+                movement.reference()
+        );
+
+        assertEquals(
+                MovementStatus.PLANNED,
                 movement.status()
         );
 
@@ -65,6 +92,7 @@ class MovementServiceTest {
 
     @Test
     void rejectsDuplicateReference() {
+
         when(repository.existsByReference("MOV-001"))
                 .thenReturn(true);
 
@@ -84,6 +112,7 @@ class MovementServiceTest {
 
     @Test
     void retrievesMovementById() {
+
         Movement movement = createMovement();
 
         when(repository.findById(movement.id()))
@@ -97,6 +126,7 @@ class MovementServiceTest {
 
     @Test
     void listsMovements() {
+
         Movement movement = createMovement();
 
         when(repository.findAll())
@@ -110,6 +140,7 @@ class MovementServiceTest {
 
     @Test
     void normalizesReferenceBeforeCheckingDuplicates() {
+
         when(repository.existsByReference("MOV-001"))
                 .thenReturn(true);
 
@@ -124,7 +155,9 @@ class MovementServiceTest {
                 )
         );
 
-        verify(repository).existsByReference("MOV-001");
+        verify(repository)
+                .existsByReference("MOV-001");
+
         verify(repository, never()).save(any());
     }
 }

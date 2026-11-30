@@ -1,7 +1,21 @@
-export type MovementEquipmentRole =
-    | 'POWER_UNIT'
-    | 'CARGO_CARRIER'
-    | 'SUPPORT'
+import { apiClient } from './apiClient'
+
+import {
+    ApiError,
+    type ApiErrorDetails
+} from './apiError'
+
+import type {
+    MovementEquipmentRole
+} from './movementEquipment'
+
+export type {
+    MovementEquipmentRole
+} from './movementEquipment'
+
+// ============================================================
+// Manifest snapshot contracts
+// ============================================================
 
 export interface ManifestEquipmentEntry {
     equipmentId: string
@@ -43,6 +57,10 @@ export interface MovementManifest {
     loadingPlans: ManifestLoadingEntry[]
     generatedAt: string
 }
+
+// ============================================================
+// Manifest lifecycle contracts
+// ============================================================
 
 export type ManifestStatus =
     | 'DRAFT'
@@ -96,44 +114,53 @@ export interface ManifestTransitionRequest {
     remarks: string | null
 }
 
-export class ManifestApiError extends Error {
+// ============================================================
+// Specialized manifest error
+// ============================================================
+
+export class ManifestApiError extends ApiError {
+
     constructor(
         message: string,
-        public readonly status: number
+        status: number,
+        code: string | null = null,
+        retryable: boolean = false,
+        movementId: string | null = null
     ) {
-        super(message)
+
+        super(
+            message,
+            status,
+            code,
+            retryable,
+            movementId
+        )
+
         this.name = 'ManifestApiError'
     }
 }
 
-async function handleResponse<T>(
-    response: Response
-): Promise<T> {
-    if (!response.ok) {
-        let message = `Request failed: HTTP ${response.status}`
+function manifestErrorFactory(
+    details: ApiErrorDetails
+): ManifestApiError {
 
-        try {
-            const body = await response.json()
-
-            message =
-                body.detail ??
-                body.message ??
-                body.error ??
-                message
-        } catch {
-            // Preserve the original HTTP error.
-        }
-
-        throw new ManifestApiError(
-            message,
-            response.status
-        )
-    }
-
-    return (await response.json()) as T
+    return new ManifestApiError(
+        details.message,
+        details.status,
+        details.code,
+        details.retryable,
+        details.movementId
+    )
 }
 
-function manifestUrl(movementId: string): string {
+// ============================================================
+// Manifest URL helpers
+// ============================================================
+
+function manifestUrl(
+    movementId: string
+): string {
+
     return `/api/movements/${encodeURIComponent(movementId)}/manifests`
 }
 
@@ -141,105 +168,135 @@ function manifestVersionUrl(
     movementId: string,
     manifestId: string
 ): string {
+
     return `${manifestUrl(movementId)}/${encodeURIComponent(manifestId)}`
 }
 
-// Manifest generation and history
+// ============================================================
+// Generate movement manifest
+// ============================================================
 
-export async function generateManifest(
+export function generateManifest(
     movementId: string
 ): Promise<MovementManifest> {
-    const response = await fetch(
+
+    return apiClient.post<MovementManifest>(
         manifestUrl(movementId),
+        undefined,
         {
-            method: 'POST'
+            fallbackMessage: 'Unable to generate manifest',
+            errorFactory: manifestErrorFactory
         }
     )
-
-    return handleResponse<MovementManifest>(response)
 }
 
-export async function getManifests(
+// ============================================================
+// Retrieve manifest history
+// ============================================================
+
+export function getManifests(
     movementId: string
 ): Promise<MovementManifest[]> {
-    const response = await fetch(
-        manifestUrl(movementId)
-    )
 
-    return handleResponse<MovementManifest[]>(response)
+    return apiClient.get<MovementManifest[]>(
+        manifestUrl(movementId),
+        {
+            fallbackMessage: 'Unable to retrieve manifests',
+            errorFactory: manifestErrorFactory
+        }
+    )
 }
 
-export async function getManifest(
+// ============================================================
+// Retrieve individual manifest version
+// ============================================================
+
+export function getManifest(
     movementId: string,
     manifestId: string
 ): Promise<MovementManifest> {
-    const response = await fetch(
-        manifestVersionUrl(movementId, manifestId)
-    )
 
-    return handleResponse<MovementManifest>(response)
+    return apiClient.get<MovementManifest>(
+        manifestVersionUrl(movementId, manifestId),
+        {
+            fallbackMessage: 'Unable to retrieve manifest',
+            errorFactory: manifestErrorFactory
+        }
+    )
 }
 
-// Manifest lifecycle and freshness
+// ============================================================
+// Retrieve manifest lifecycle
+// ============================================================
 
-export async function getManifestLifecycle(
+export function getManifestLifecycle(
     movementId: string,
     manifestId: string
 ): Promise<ManifestLifecycle> {
-    const response = await fetch(
-        `${manifestVersionUrl(movementId, manifestId)}/lifecycle`
-    )
 
-    return handleResponse<ManifestLifecycle>(response)
+    return apiClient.get<ManifestLifecycle>(
+        `${manifestVersionUrl(movementId, manifestId)}/lifecycle`,
+        {
+            fallbackMessage: 'Unable to retrieve manifest lifecycle',
+            errorFactory: manifestErrorFactory
+        }
+    )
 }
 
-export async function getManifestFreshness(
+// ============================================================
+// Assess manifest freshness
+// ============================================================
+
+export function getManifestFreshness(
     movementId: string,
     manifestId: string
 ): Promise<ManifestFreshnessAssessment> {
-    const response = await fetch(
-        `${manifestVersionUrl(movementId, manifestId)}/freshness`
-    )
 
-    return handleResponse<ManifestFreshnessAssessment>(response)
+    return apiClient.get<ManifestFreshnessAssessment>(
+        `${manifestVersionUrl(movementId, manifestId)}/freshness`,
+        {
+            fallbackMessage: 'Unable to assess manifest freshness',
+            errorFactory: manifestErrorFactory
+        }
+    )
 }
 
-// Manifest review and issuance
+// ============================================================
+// Review manifest
+// ============================================================
 
-export async function reviewManifest(
+export function reviewManifest(
     movementId: string,
     manifestId: string,
     request: ManifestTransitionRequest
 ): Promise<ManifestLifecycle> {
-    const response = await fetch(
+
+    return apiClient.post<ManifestLifecycle>(
         `${manifestVersionUrl(movementId, manifestId)}/review`,
+        request,
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(request)
+            fallbackMessage: 'Unable to review manifest',
+            errorFactory: manifestErrorFactory
         }
     )
-
-    return handleResponse<ManifestLifecycle>(response)
 }
 
-export async function issueManifest(
+// ============================================================
+// Issue manifest
+// ============================================================
+
+export function issueManifest(
     movementId: string,
     manifestId: string,
     request: ManifestTransitionRequest
 ): Promise<ManifestLifecycle> {
-    const response = await fetch(
+
+    return apiClient.post<ManifestLifecycle>(
         `${manifestVersionUrl(movementId, manifestId)}/issue`,
+        request,
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(request)
+            fallbackMessage: 'Unable to issue manifest',
+            errorFactory: manifestErrorFactory
         }
     )
-
-    return handleResponse<ManifestLifecycle>(response)
 }

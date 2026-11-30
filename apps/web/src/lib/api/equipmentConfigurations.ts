@@ -1,4 +1,8 @@
+import { apiClient } from './apiClient'
 
+// ============================================================
+// Equipment configuration contracts
+// ============================================================
 
 export interface EquipmentConfiguration {
     id: string
@@ -8,77 +12,14 @@ export interface EquipmentConfiguration {
     weightAdjustmentGrams: number | null
 }
 
-
-export async function getEquipmentConfigurations(
-    equipmentId: string
-): Promise<EquipmentConfiguration[]> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/configurations`
-    )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to retrieve configurations (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentConfiguration[]
-}
-
 export interface EquipmentConfigurationInput {
     name: string
     active: boolean
 }
 
-export async function createEquipmentConfiguration(
-    equipmentId: string,
-    data: EquipmentConfigurationInput
-): Promise<EquipmentConfiguration> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/configurations`,
-        {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(data),
-        }
-    )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to create configuration (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentConfiguration
-}
-
-
-export async function updateEquipmentConfiguration(
-    equipmentId: string,
-    configurationId: string,
-    data: EquipmentConfigurationInput
-): Promise<EquipmentConfiguration> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/configurations/${encodeURIComponent(configurationId)}`,
-        {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(data),
-        }
-    )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to update configuration (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentConfiguration
-}
+// ============================================================
+// Equipment capability contracts
+// ============================================================
 
 export const EQUIPMENT_CAPABILITIES = [
     'PROPULSION',
@@ -93,91 +34,9 @@ export const EQUIPMENT_CAPABILITIES = [
 export type EquipmentCapability =
     (typeof EQUIPMENT_CAPABILITIES)[number]
 
-export async function getConfigurationCapabilities(
-    equipmentId: string,
-    configurationId: string
-): Promise<EquipmentCapability[]> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/configurations/${encodeURIComponent(configurationId)}/capabilities`
-    )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to retrieve configuration capabilities (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentCapability[]
-}
-
-export async function addConfigurationCapability(
-    equipmentId: string,
-    configurationId: string,
-    capability: EquipmentCapability
-): Promise<void> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/configurations/${encodeURIComponent(configurationId)}/capabilities`,
-        {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ capability }),
-        }
-    )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to add configuration capability (${response.status})`
-        )
-    }
-}
-
-export async function removeConfigurationCapability(
-    equipmentId: string,
-    configurationId: string,
-    capability: EquipmentCapability
-): Promise<void> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/configurations/${encodeURIComponent(configurationId)}/capabilities/${encodeURIComponent(capability)}`,
-        {
-            method: 'DELETE',
-        }
-    )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to remove configuration capability (${response.status})`
-        )
-    }
-}
-
-
-export async function updateConfigurationWeightAdjustment(
-    equipmentId: string,
-    configurationId: string,
-    grams: number | null
-): Promise<EquipmentConfiguration> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/configurations/${encodeURIComponent(configurationId)}/weight-adjustment`,
-        {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ grams }),
-        }
-    )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to update configuration weight adjustment (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentConfiguration
-}
-
+// ============================================================
+// Equipment operating weight contracts
+// ============================================================
 
 export interface EquipmentOperatingWeights {
     equipmentId: string
@@ -186,19 +45,164 @@ export interface EquipmentOperatingWeights {
     availablePayloadGrams: number
 }
 
-export async function getConfigurationOperatingWeights(
+// ============================================================
+// Configuration URL helpers
+// ============================================================
+
+function configurationsUrl(
+    equipmentId: string
+): string {
+
+    return `/api/equipment/${encodeURIComponent(equipmentId)}/configurations`
+}
+
+function configurationUrl(
+    equipmentId: string,
+    configurationId: string
+): string {
+
+    return `${configurationsUrl(equipmentId)}/${encodeURIComponent(configurationId)}`
+}
+
+// ============================================================
+// Retrieve equipment configurations
+// ============================================================
+
+export function getEquipmentConfigurations(
+    equipmentId: string
+): Promise<EquipmentConfiguration[]> {
+
+    return apiClient.get<EquipmentConfiguration[]>(
+        configurationsUrl(equipmentId),
+        {
+            fallbackMessage: 'Failed to retrieve configurations'
+        }
+    )
+}
+
+// ============================================================
+// Create equipment configuration
+// ============================================================
+
+export function createEquipmentConfiguration(
+    equipmentId: string,
+    data: EquipmentConfigurationInput
+): Promise<EquipmentConfiguration> {
+
+    return apiClient.post<EquipmentConfiguration>(
+        configurationsUrl(equipmentId),
+        data,
+        {
+            fallbackMessage: 'Failed to create configuration'
+        }
+    )
+}
+
+// ============================================================
+// Update equipment configuration
+// ============================================================
+
+export function updateEquipmentConfiguration(
+    equipmentId: string,
+    configurationId: string,
+    data: EquipmentConfigurationInput
+): Promise<EquipmentConfiguration> {
+
+    return apiClient.put<EquipmentConfiguration>(
+        configurationUrl(equipmentId, configurationId),
+        data,
+        {
+            fallbackMessage: 'Failed to update configuration'
+        }
+    )
+}
+
+// ============================================================
+// Retrieve configuration capabilities
+// ============================================================
+
+export function getConfigurationCapabilities(
+    equipmentId: string,
+    configurationId: string
+): Promise<EquipmentCapability[]> {
+
+    return apiClient.get<EquipmentCapability[]>(
+        `${configurationUrl(equipmentId, configurationId)}/capabilities`,
+        {
+            fallbackMessage: 'Failed to retrieve configuration capabilities'
+        }
+    )
+}
+
+// ============================================================
+// Add configuration capability
+// ============================================================
+
+export function addConfigurationCapability(
+    equipmentId: string,
+    configurationId: string,
+    capability: EquipmentCapability
+): Promise<void> {
+
+    return apiClient.postVoid(
+        `${configurationUrl(equipmentId, configurationId)}/capabilities`,
+        { capability },
+        {
+            fallbackMessage: 'Failed to add configuration capability'
+        }
+    )
+}
+
+// ============================================================
+// Remove configuration capability
+// ============================================================
+
+export function removeConfigurationCapability(
+    equipmentId: string,
+    configurationId: string,
+    capability: EquipmentCapability
+): Promise<void> {
+
+    return apiClient.deleteVoid(
+        `${configurationUrl(equipmentId, configurationId)}/capabilities/${encodeURIComponent(capability)}`,
+        {
+            fallbackMessage: 'Failed to remove configuration capability'
+        }
+    )
+}
+
+// ============================================================
+// Update configuration weight adjustment
+// ============================================================
+
+export function updateConfigurationWeightAdjustment(
+    equipmentId: string,
+    configurationId: string,
+    grams: number | null
+): Promise<EquipmentConfiguration> {
+
+    return apiClient.put<EquipmentConfiguration>(
+        `${configurationUrl(equipmentId, configurationId)}/weight-adjustment`,
+        { grams },
+        {
+            fallbackMessage: 'Failed to update configuration weight adjustment'
+        }
+    )
+}
+
+// ============================================================
+// Retrieve configuration operating weights
+// ============================================================
+
+export function getConfigurationOperatingWeights(
     equipmentId: string,
     configurationId: string
 ): Promise<EquipmentOperatingWeights> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/configurations/${encodeURIComponent(configurationId)}/operating-weights`
+
+    return apiClient.get<EquipmentOperatingWeights>(
+        `${configurationUrl(equipmentId, configurationId)}/operating-weights`,
+        {
+            fallbackMessage: 'Unable to calculate operating weights'
+        }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Unable to calculate operating weights (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentOperatingWeights
 }

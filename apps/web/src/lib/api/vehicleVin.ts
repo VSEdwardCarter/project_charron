@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Decoded vehicle contract
+// ============================================================
 
 export interface DecodedVehicle {
     vin: string
@@ -22,18 +27,18 @@ export interface DecodedVehicle {
     gvwrClass: string | null
 }
 
-export async function decodeVehicleVin(
+// ============================================================
+// Decode vehicle identification number
+// ============================================================
+
+export function decodeVehicleVin(
     vin: string
 ): Promise<DecodedVehicle> {
-    const response = await fetch(
-        `/api/vehicles/decode/${encodeURIComponent(vin)}`
+
+    return apiClient.get<DecodedVehicle>(
+        `/api/vehicles/decode/${encodeURIComponent(vin)}`,
+        {
+            fallbackMessage: 'VIN decoding failed'
+        }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `VIN decoding failed (${response.status})`
-        )
-    }
-
-    return (await response.json()) as DecodedVehicle
 }

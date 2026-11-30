@@ -1,3 +1,14 @@
+import { apiClient } from './apiClient'
+
+import {
+    ApiError,
+    type ApiErrorDetails
+} from './apiError'
+
+// ============================================================
+// Quality verification contracts
+// ============================================================
+
 export interface QualityVerificationChecks {
     equipmentAssignmentVerified: boolean
     equipmentInspectionCompleted: boolean
@@ -21,6 +32,7 @@ export interface QualityVerificationRequest
     extends QualityVerificationChecks {
 
     reviewerId: string
+    expectedOperationalRevision: number
     remarks: string | null
 }
 
@@ -34,16 +46,55 @@ export interface VerificationStatusResponse {
     status: VerificationStatus
 }
 
-export class QualityVerificationApiError extends Error {
+export interface QualityVerificationContext {
+    movementId: string
+    manifestId: string
+    operationalRevision: number
+    status: VerificationStatus
+}
+
+// ============================================================
+// Specialized quality verification error
+// ============================================================
+
+export class QualityVerificationApiError extends ApiError {
 
     constructor(
         message: string,
-        public readonly status: number
+        status: number,
+        code: string | null = null,
+        retryable: boolean = false,
+        movementId: string | null = null
     ) {
-        super(message)
+
+        super(
+            message,
+            status,
+            code,
+            retryable,
+            movementId
+        )
+
         this.name = 'QualityVerificationApiError'
     }
 }
+
+function qualityVerificationErrorFactory(
+    details: ApiErrorDetails
+): QualityVerificationApiError {
+
+    return new QualityVerificationApiError(
+        details.message,
+        details.status,
+        details.code,
+        details.retryable,
+        details.movementId
+    )
+}
+
+// ============================================================
+// Quality verification URL helper
+// ============================================================
 
 function verificationUrl(
     movementId: string,
@@ -55,86 +106,88 @@ function verificationUrl(
         `/quality-verifications`
 }
 
-async function handleResponse<T>(
-    response: Response
-): Promise<T> {
+// ============================================================
+// Retrieve quality verification history
+// ============================================================
 
-    if (!response.ok) {
-
-        let message = `Request failed: HTTP ${response.status}`
-
-        try {
-
-            const body = await response.json()
-
-            message =
-                body.detail ??
-                body.message ??
-                body.error ??
-                message
-
-        } catch {
-            // Preserve the original HTTP error.
-        }
-
-        throw new QualityVerificationApiError(
-            message,
-            response.status
-        )
-    }
-
-    return (await response.json()) as T
-}
-
-export async function getQualityVerifications(
+export function getQualityVerifications(
     movementId: string,
     manifestId: string
 ): Promise<MovementQualityVerification[]> {
 
-    const response = await fetch(
-        verificationUrl(movementId, manifestId)
-    )
+    return apiClient.get<MovementQualityVerification[]>(
+        verificationUrl(movementId, manifestId),
+        {
+            fallbackMessage:
+                'Unable to retrieve quality verifications',
 
-    return handleResponse<MovementQualityVerification[]>(
-        response
+            errorFactory:
+            qualityVerificationErrorFactory
+        }
     )
 }
 
-export async function completeQualityVerification(
+// ============================================================
+// Complete physical quality verification
+// ============================================================
+
+export function completeQualityVerification(
     movementId: string,
     manifestId: string,
     request: QualityVerificationRequest
 ): Promise<MovementQualityVerification> {
 
-    const response = await fetch(
+    return apiClient.post<MovementQualityVerification>(
         verificationUrl(movementId, manifestId),
+        request,
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(request)
-        }
-    )
+            fallbackMessage:
+                'Unable to complete quality verification',
 
-    return handleResponse<MovementQualityVerification>(
-        response
+            errorFactory:
+            qualityVerificationErrorFactory
+        }
     )
 }
 
-export async function getQualityVerificationStatus(
+// ============================================================
+// Retrieve quality verification status
+// ============================================================
+
+export function getQualityVerificationStatus(
     movementId: string,
     manifestId: string
 ): Promise<VerificationStatusResponse> {
 
-    const response = await fetch(
+    return apiClient.get<VerificationStatusResponse>(
         `${verificationUrl(movementId, manifestId)}/status`,
         {
-            cache: 'no-store'
+            fallbackMessage:
+                'Unable to retrieve quality verification status',
+
+            errorFactory:
+            qualityVerificationErrorFactory
         }
     )
+}
 
-    return handleResponse<VerificationStatusResponse>(
-        response
+// ============================================================
+// Retrieve revision-bound verification context
+// ============================================================
+
+export function getQualityVerificationContext(
+    movementId: string,
+    manifestId: string
+): Promise<QualityVerificationContext> {
+
+    return apiClient.get<QualityVerificationContext>(
+        `${verificationUrl(movementId, manifestId)}/context`,
+        {
+            fallbackMessage:
+                'Unable to retrieve quality verification context',
+
+            errorFactory:
+            qualityVerificationErrorFactory
+        }
     )
 }

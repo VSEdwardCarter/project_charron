@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Equipment capability contracts
+// ============================================================
 
 export const equipmentCapabilityLabels = {
     PROPULSION: 'Propulsion',
@@ -12,58 +17,64 @@ export const equipmentCapabilityLabels = {
 export type EquipmentCapability =
     keyof typeof equipmentCapabilityLabels
 
-export async function getEquipmentCapabilities(
+// ============================================================
+// Equipment capability URL
+// ============================================================
+
+function capabilitiesUrl(
+    equipmentId: string
+): string {
+
+    return `/api/equipment/${encodeURIComponent(equipmentId)}/capabilities`
+}
+
+// ============================================================
+// Retrieve equipment capabilities
+// ============================================================
+
+export function getEquipmentCapabilities(
     equipmentId: string
 ): Promise<EquipmentCapability[]> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/capabilities`
+
+    return apiClient.get<EquipmentCapability[]>(
+        capabilitiesUrl(equipmentId),
+        {
+            fallbackMessage: 'Failed to retrieve capabilities'
+        }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to retrieve capabilities (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentCapability[]
 }
 
-export async function addEquipmentCapability(
+// ============================================================
+// Assign equipment capability
+// ============================================================
+
+export function addEquipmentCapability(
     equipmentId: string,
     capability: EquipmentCapability
 ): Promise<void> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/capabilities`,
+
+    return apiClient.postVoid(
+        capabilitiesUrl(equipmentId),
+        { capability },
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ capability }),
+            fallbackMessage: 'Failed to assign capability'
         }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to assign capability (${response.status})`
-        )
-    }
 }
 
-export async function removeEquipmentCapability(
+// ============================================================
+// Remove equipment capability
+// ============================================================
+
+export function removeEquipmentCapability(
     equipmentId: string,
     capability: EquipmentCapability
 ): Promise<void> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/capabilities/${capability}`,
+
+    return apiClient.deleteVoid(
+        `${capabilitiesUrl(equipmentId)}/${encodeURIComponent(capability)}`,
         {
-            method: 'DELETE',
+            fallbackMessage: 'Failed to remove capability'
         }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to remove capability (${response.status})`
-        )
-    }
 }

@@ -1,5 +1,9 @@
-
 import type { CargoPlacement3D } from '../models/cargoPlacement'
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Loading preview contracts
+// ============================================================
 
 export interface LoadingPreviewCargoItem {
     cargoId: string
@@ -33,22 +37,19 @@ export interface LoadingPreviewResponse {
     placements: LoadingPreviewPlacement[]
 }
 
-export async function generateLoadingPreview(
+// ============================================================
+// Generate loading preview
+// ============================================================
+
+export function generateLoadingPreview(
     request: LoadingPreviewRequest
 ): Promise<LoadingPreviewResponse> {
-    const response = await fetch('/api/loading/preview', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(request)
-    })
 
-    if (!response.ok) {
-        throw new Error(
-            `Loading preview request failed: HTTP ${response.status}`
-        )
-    }
-
-    return (await response.json()) as LoadingPreviewResponse
+    return apiClient.post<LoadingPreviewResponse>(
+        '/api/loading/preview',
+        request,
+        {
+            fallbackMessage: 'Loading preview request failed'
+        }
+    )
 }

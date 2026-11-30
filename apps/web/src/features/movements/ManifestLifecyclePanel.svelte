@@ -10,6 +10,12 @@
         type ManifestFreshnessAssessment
     } from '../../lib/api/movementManifests'
 
+    import {
+        isOperationalContention,
+        isExecutionOutcomeUncertain,
+        getOperationalErrorMessage
+    } from '../../lib/api/apiError'
+
     let {
         movementId,
         manifestId
@@ -50,13 +56,16 @@
         void refresh()
     })
 
-    async function refresh() {
+    async function refresh(): Promise<void> {
+
         loading = true
         error = ''
+
         lifecycle = null
         freshness = null
 
         try {
+
             const [lifecycleResult, freshnessResult] =
                 await Promise.all([
                     getManifestLifecycle(movementId, manifestId),
@@ -65,16 +74,24 @@
 
             lifecycle = lifecycleResult
             freshness = freshnessResult
+
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to retrieve manifest lifecycle'
+
+            error = getOperationalErrorMessage(
+                err,
+                'Unable to retrieve manifest lifecycle'
+            )
+
         } finally {
+
             loading = false
         }
     }
 
-    async function transition(action: 'review' | 'issue') {
+    async function transition(
+        action: 'review' | 'issue'
+    ): Promise<void> {
+
         if (action === 'review' && !canReview) return
         if (action === 'issue' && !canIssue) return
 
@@ -83,6 +100,7 @@
         success = ''
 
         try {
+
             const request = {
                 actorId: DEVELOPMENT_ACTOR_ID,
                 remarks: remarks.trim() || null
@@ -108,15 +126,57 @@
                 ? 'Manifest reviewed successfully.'
                 : 'Manifest issued successfully.'
 
+            if (!lifecycle || !freshness) {
+
+                error =
+                    'The manifest transition succeeded, but the ' +
+                    'current lifecycle state could not be retrieved. ' +
+                    'Refresh before continuing.'
+            }
+
         } catch (err) {
-            const message = err instanceof Error
-                ? err.message
-                : 'Manifest transition failed'
+
+            const uncertain =
+                isExecutionOutcomeUncertain(err)
+
+            const contention =
+                isOperationalContention(err)
+
+            const transitionError =
+                getOperationalErrorMessage(
+                    err,
+                    'Manifest transition failed'
+                )
 
             await refresh()
-            error = message
+
+            if (!lifecycle || !freshness) {
+
+                error =
+                    `${transitionError}. Current manifest state ` +
+                    'could not be verified. Refresh before continuing.'
+
+            } else if (uncertain) {
+
+                error =
+                    'The manifest transition outcome could not be ' +
+                    'confirmed. Review the refreshed lifecycle status ' +
+                    'and history before attempting another transition.'
+
+            } else if (contention) {
+
+                error =
+                    'An operational conflict prevented the manifest ' +
+                    'transition. Current state has been refreshed. ' +
+                    'Review the records before trying again.'
+
+            } else {
+
+                error = transitionError
+            }
 
         } finally {
+
             submitting = false
         }
     }

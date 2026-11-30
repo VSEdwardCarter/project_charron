@@ -8,6 +8,11 @@
         type LoadingPlan
     } from '../../lib/api/loadingPlans'
 
+    import {
+        getOperationalErrorMessage,
+        isExecutionOutcomeUncertain
+    } from '../../lib/api/apiError'
+
     import LoadingPlanCargoControls from './LoadingPlanCargoControls.svelte'
 
     interface Props {
@@ -26,59 +31,102 @@
 
     let loading = $state(true)
     let saving = $state(false)
+    let stateVerified = $state(false)
 
     let error: string | null = $state(null)
     let success: string | null = $state(null)
 
-    async function loadExistingPlan() {
+    async function loadExistingPlan(): Promise<void> {
+
         loading = true
+        stateVerified = false
         error = null
 
         try {
+
             const plans = await getMovementLoadingPlans(movementId)
 
             existingPlan =
                 plans.find(
-                    (plan) =>
+                    plan =>
                         plan.cargoSpaceId === cargoSpaceId &&
                         plan.equipmentId === equipmentId
                 ) ?? null
+
+            stateVerified = true
+
         } catch (err) {
-            error =
-                err instanceof Error
-                    ? err.message
-                    : 'Unable to retrieve loading plans'
+
+            error = getOperationalErrorMessage(
+                err,
+                'Unable to retrieve loading plans'
+            )
+
         } finally {
+
             loading = false
         }
     }
 
-    async function savePlan() {
-        if (saving || loading || existingPlan) return
+    async function savePlan(): Promise<void> {
+
+        if (
+            saving ||
+            loading ||
+            existingPlan ||
+            !stateVerified
+        ) return
 
         saving = true
         error = null
         success = null
 
         try {
-            const plan = await createLoadingPlan(movementId, {
+
+            existingPlan = await createLoadingPlan(movementId, {
                 equipmentId,
                 cargoSpaceId
             })
 
-            existingPlan = plan
             success = 'Loading plan created successfully.'
-        } catch (err) {
-            const saveError =
-                err instanceof Error
-                    ? err.message
-                    : 'Unable to create loading plan'
 
-            // Refresh in case another request created the plan.
+        } catch (err) {
+
+            const saveError = getOperationalErrorMessage(
+                err,
+                'Unable to create loading plan'
+            )
+
+            const uncertain = isExecutionOutcomeUncertain(err)
+
             await loadExistingPlan()
 
-            error = saveError
+            if (!stateVerified) {
+
+                error =
+                    `${saveError}. Current loading plan state ` +
+                    'could not be verified. Refresh before continuing.'
+
+            } else if (existingPlan) {
+
+                success =
+                    'An existing loading plan was found. ' +
+                    'Review the record before continuing.'
+
+            } else if (uncertain) {
+
+                error =
+                    'The creation outcome could not be confirmed. ' +
+                    'No matching plan was found during refresh. ' +
+                    'Review the current state before trying again.'
+
+            } else {
+
+                error = saveError
+            }
+
         } finally {
+
             saving = false
         }
     }
@@ -103,6 +151,12 @@
     {#if loading}
         <p class="text-sm">
             Checking existing loading plans...
+        </p>
+
+    {:else if !stateVerified}
+        <p class="text-sm text-amber-500">
+            Loading plan state could not be verified.
+            Refresh before continuing.
         </p>
 
     {:else if existingPlan}
@@ -146,7 +200,7 @@
             <button
                     type="button"
                     onclick={savePlan}
-                    disabled={saving}
+                    disabled={saving || loading || !stateVerified}
                     class="rounded-md border px-4 py-2 font-medium disabled:opacity-50"
             >
                 {saving ? 'Saving...' : 'Create Loading Plan'}

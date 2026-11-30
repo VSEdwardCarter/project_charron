@@ -22,6 +22,14 @@ public interface MovementRepository {
      * The lock is retained until the transaction completes.
      */
     Optional<Movement> findByIdForUpdate(UUID id);
+    /**
+     * Retrieves the current operational revision of a movement.
+     *
+     * For authorization and verification operations, the caller
+     * must first acquire the movement row lock within the same
+     * transaction.
+     */
+    Optional<Long> findOperationalRevision(UUID movementId);
 
     List<Movement> findAll();
 

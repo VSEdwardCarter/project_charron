@@ -1,7 +1,7 @@
-
 <script lang="ts">
     import { onMount } from 'svelte'
 
+    import { getEquipment } from '../../lib/api/equipment'
     import {
         getMovementEquipment,
         assignMovementEquipment,
@@ -9,20 +9,21 @@
         type MovementEquipmentRole
     } from '../../lib/api/movementEquipment'
 
-    interface Equipment {
-        id: string
-        name: string
-        category: string
-        vin: string | null
-    }
+    import {
+        isOperationalContention,
+        isExecutionOutcomeUncertain,
+        getOperationalErrorMessage
+    } from '../../lib/api/apiError'
 
     interface Props {
         movementId: string
     }
 
+    let recoveryRequired = $state(false)
+
     let { movementId }: Props = $props()
 
-    let equipment: Equipment[] = $state([])
+    let equipment: Awaited<ReturnType<typeof getEquipment>> = $state([])
     let assignments: MovementEquipmentAssignment[] = $state([])
 
     let selectedEquipmentId = $state('')
@@ -33,68 +34,142 @@
     let error: string | null = $state(null)
     let success: string | null = $state(null)
 
+    // ============================================================
+    // Load fleet equipment and movement assignments
+    // ============================================================
+
     async function loadData(): Promise<void> {
+
         loading = true
         error = null
 
         try {
-            const equipmentResponse = await fetch('/api/equipment')
-
-            if (!equipmentResponse.ok) {
-                throw new Error('Unable to retrieve fleet equipment')
-            }
 
             const [fleet, movementAssignments] = await Promise.all([
-                equipmentResponse.json() as Promise<Equipment[]>,
+                getEquipment(),
                 getMovementEquipment(movementId)
             ])
 
             equipment = fleet
             assignments = movementAssignments
+
+            recoveryRequired = false
+
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to load equipment assignments'
+
+            recoveryRequired = true
+
+            error = getOperationalErrorMessage(
+                err,
+                'Unable to load equipment assignments'
+            )
+
         } finally {
+
             loading = false
         }
     }
 
+    // ============================================================
+    // Assign equipment to movement
+    // ============================================================
+
     async function assignEquipment(): Promise<void> {
-        if (!selectedEquipmentId || submitting) return
+
+        if (
+            !selectedEquipmentId ||
+            submitting ||
+            loading ||
+            recoveryRequired
+        ) return
+
+        const equipmentId = selectedEquipmentId
+        const role = selectedRole
+
+        const selected = equipment.find(
+            item => item.id === equipmentId
+        )
 
         submitting = true
         error = null
         success = null
 
+        let assignmentConfirmed = false
+
         try {
+
             await assignMovementEquipment(movementId, {
-                equipmentId: selectedEquipmentId,
-                role: selectedRole
+                equipmentId,
+                role
             })
+
+            assignmentConfirmed = true
 
             assignments = await getMovementEquipment(movementId)
 
-            const selected = equipment.find(
-                item => item.id === selectedEquipmentId
-            )
-
-            success = `${selected?.name ?? 'Equipment'} assigned successfully.`
+            success =
+                `${selected?.name ?? 'Equipment'} assigned successfully.`
 
             selectedEquipmentId = ''
             selectedRole = 'POWER_UNIT'
+
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to assign equipment'
+
+            if (assignmentConfirmed) {
+
+                recoveryRequired = true
+
+                selectedEquipmentId = ''
+                selectedRole = 'POWER_UNIT'
+
+                error =
+                    'Equipment was assigned successfully, but the ' +
+                    'updated assignment list could not be retrieved. ' +
+                    'Refresh before making additional assignments.'
+
+            } else if (isOperationalContention(err)) {
+
+                recoveryRequired = true
+
+                error = getOperationalErrorMessage(
+                    err,
+                    'Equipment assignment encountered an operational conflict'
+                )
+
+            } else if (isExecutionOutcomeUncertain(err)) {
+
+                recoveryRequired = true
+
+                error =
+                    'The equipment assignment outcome could not be ' +
+                    'confirmed. Refresh and inspect the assigned ' +
+                    'equipment before attempting another assignment.'
+
+            } else {
+
+                error = getOperationalErrorMessage(
+                    err,
+                    'Unable to assign equipment'
+                )
+            }
+
         } finally {
+
             submitting = false
         }
     }
 
-    function equipmentName(equipmentId: string): string {
-        return equipment.find(item => item.id === equipmentId)?.name
-            ?? equipmentId
+    // ============================================================
+    // Equipment display helper
+    // ============================================================
+
+    function equipmentName(
+        equipmentId: string
+    ): string {
+
+        return equipment.find(
+            item => item.id === equipmentId
+        )?.name ?? equipmentId
     }
 
     onMount(() => {
@@ -132,6 +207,7 @@
                     <select
                             id="assignment-equipment"
                             bind:value={selectedEquipmentId}
+                            disabled={submitting || recoveryRequired}
                             class="w-full rounded-lg border border-slate-700
                                bg-slate-950 px-3 py-2 text-white"
                     >
@@ -156,6 +232,7 @@
                     <select
                             id="assignment-role"
                             bind:value={selectedRole}
+                            disabled={submitting || recoveryRequired}
                             class="w-full rounded-lg border border-slate-700
                                bg-slate-950 px-3 py-2 text-white"
                     >
@@ -172,6 +249,20 @@
                 </p>
             {/if}
 
+            {#if recoveryRequired}
+                <button
+                        type="button"
+                        onclick={loadData}
+                        disabled={loading || submitting}
+                        class="rounded-lg border border-amber-700
+               px-4 py-2 text-sm text-amber-400
+               hover:bg-slate-800
+               disabled:opacity-50"
+                >
+                    Refresh Equipment Assignments
+                </button>
+            {/if}
+
             {#if success}
                 <p role="status" class="text-sm text-emerald-400">
                     {success}
@@ -182,7 +273,12 @@
                 <button
                         type="button"
                         onclick={assignEquipment}
-                        disabled={!selectedEquipmentId || submitting}
+                        disabled={
+                            !selectedEquipmentId ||
+                            submitting ||
+                            loading ||
+                            recoveryRequired
+                        }
                         class="rounded-lg bg-emerald-600 px-5 py-2.5
                            text-sm font-medium text-white
                            hover:bg-emerald-500

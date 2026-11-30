@@ -49,7 +49,7 @@ class TestDatabaseIsolationTest {
         assertNotNull(flyway.info().current());
 
         assertEquals(
-                "26",
+                "29",
                 flyway.info()
                         .current()
                         .getVersion()

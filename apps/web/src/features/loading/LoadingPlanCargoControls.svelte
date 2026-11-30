@@ -2,6 +2,8 @@
 <script lang="ts">
     import { onMount } from 'svelte'
 
+    import { getCargo } from '../../lib/api/cargo'
+
     import {
         addLoadingPlanCargo,
         getLoadingPlanCargo,
@@ -10,15 +12,11 @@
         type LoadingPlanCargo
     } from '../../lib/api/loadingPlanCargo'
 
-    interface CatalogCargo {
-        id: string
-        name: string
-        reference?: string | null
-        weightGrams?: number | null
-        lengthMm?: number | null
-        widthMm?: number | null
-        heightMm?: number | null
-    }
+    import {
+        isOperationalContention,
+        isExecutionOutcomeUncertain,
+        getOperationalErrorMessage
+    } from '../../lib/api/apiError'
 
     interface Props {
         planId: string
@@ -26,7 +24,7 @@
 
     let { planId }: Props = $props()
 
-    let catalog: CatalogCargo[] = $state([])
+    let catalog: Awaited<ReturnType<typeof getCargo>> = $state([])
     let cargoLines: LoadingPlanCargo[] = $state([])
 
     let selectedCargoId = $state('')
@@ -34,6 +32,7 @@
 
     let loading = $state(true)
     let working = $state(false)
+    let recoveryRequired = $state(false)
     let error: string | null = $state(null)
     let message: string | null = $state(null)
 
@@ -52,46 +51,101 @@
             ?? cargoId
     }
 
-    async function loadData() {
+    async function loadData(): Promise<void> {
+
         loading = true
+        recoveryRequired = true
         error = null
 
         try {
-            const [catalogResponse, lines] = await Promise.all([
-                fetch('/api/cargo'),
+
+            const [catalogItems, lines] = await Promise.all([
+                getCargo(),
                 getLoadingPlanCargo(planId)
             ])
 
-            if (!catalogResponse.ok) {
+            if (!Array.isArray(catalogItems)) {
+
                 throw new Error(
-                    `Unable to retrieve cargo catalog: HTTP ${catalogResponse.status}`
+                    'Unexpected cargo catalog response'
                 )
             }
 
-            const catalogItems = await catalogResponse.json()
-
-            if (!Array.isArray(catalogItems)) {
-                throw new Error('Unexpected cargo catalog response')
-            }
-
-            catalog = catalogItems as CatalogCargo[]
+            catalog = catalogItems
             cargoLines = lines
 
             editedQuantities = Object.fromEntries(
                 lines.map((line) => [line.id, line.quantity])
             )
+
+            if (!availableCargo.some(
+                item => item.id === selectedCargoId
+            )) {
+
+                selectedCargoId = ''
+                quantity = 1
+            }
+
+            recoveryRequired = false
+
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to load cargo'
+
+            error = getOperationalErrorMessage(
+                err,
+                'Unable to load cargo'
+            )
+
         } finally {
+
             loading = false
         }
     }
 
-    async function addCargo() {
-        if (!selectedCargoId || !Number.isInteger(quantity) || quantity <= 0) {
-            error = 'Select cargo and enter a positive whole-number quantity.'
+    function handleMutationFailure(
+        failure: unknown,
+        fallbackMessage: string
+    ): void {
+
+        if (isOperationalContention(failure)) {
+
+            recoveryRequired = true
+
+            error = getOperationalErrorMessage(
+                failure,
+                fallbackMessage
+            )
+
+        } else if (isExecutionOutcomeUncertain(failure)) {
+
+            recoveryRequired = true
+
+            error =
+                'The cargo operation outcome could not be confirmed. ' +
+                'Refresh and review the current cargo assignments ' +
+                'before attempting another change.'
+
+        } else {
+
+            error = getOperationalErrorMessage(
+                failure,
+                fallbackMessage
+            )
+        }
+    }
+
+    async function addCargo(): Promise<void> {
+
+        if (working || loading || recoveryRequired) return
+
+        if (
+            !selectedCargoId ||
+            !Number.isInteger(quantity) ||
+            quantity <= 0
+        ) {
+
+            error =
+                'Select cargo and enter a positive whole-number quantity.'
+
             return
         }
 
@@ -100,6 +154,7 @@
         message = null
 
         try {
+
             const added = await addLoadingPlanCargo(planId, {
                 cargoId: selectedCargoId,
                 quantity
@@ -110,21 +165,37 @@
 
             selectedCargoId = ''
             quantity = 1
+
             message = 'Cargo added to the loading plan.'
+
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to add cargo'
+
+            handleMutationFailure(
+                err,
+                'Unable to add cargo'
+            )
+
         } finally {
+
             working = false
         }
     }
 
-    async function updateQuantity(line: LoadingPlanCargo) {
+    async function updateQuantity(
+        line: LoadingPlanCargo
+    ): Promise<void> {
+
+        if (working || loading || recoveryRequired) return
+
         const newQuantity = editedQuantities[line.id]
 
-        if (!Number.isInteger(newQuantity) || newQuantity <= 0) {
+        if (
+            !Number.isInteger(newQuantity) ||
+            newQuantity <= 0
+        ) {
+
             error = 'Quantity must be a positive whole number.'
+
             return
         }
 
@@ -133,46 +204,65 @@
         message = null
 
         try {
+
             const updated = await updateLoadingPlanCargoQuantity(
                 planId,
                 line.id,
                 newQuantity
             )
 
-            cargoLines = cargoLines.map((item) =>
-                item.id === line.id ? updated : item
+            cargoLines = cargoLines.map(
+                item => item.id === line.id ? updated : item
             )
 
+            editedQuantities[updated.id] = updated.quantity
+
             message = 'Cargo quantity updated.'
+
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to update cargo quantity'
+
+            handleMutationFailure(
+                err,
+                'Unable to update cargo quantity'
+            )
+
         } finally {
+
             working = false
         }
     }
 
-    async function removeCargo(line: LoadingPlanCargo) {
+    async function removeCargo(
+        line: LoadingPlanCargo
+    ): Promise<void> {
+
+        if (working || loading || recoveryRequired) return
+
         working = true
         error = null
         message = null
 
         try {
+
             await removeLoadingPlanCargo(planId, line.id)
 
             cargoLines = cargoLines.filter(
-                (item) => item.id !== line.id
+                item => item.id !== line.id
             )
 
             delete editedQuantities[line.id]
 
             message = 'Cargo removed from the loading plan.'
+
         } catch (err) {
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to remove cargo'
+
+            handleMutationFailure(
+                err,
+                'Unable to remove cargo'
+            )
+
         } finally {
+
             working = false
         }
     }
@@ -200,7 +290,7 @@
 
                 <select
                         bind:value={selectedCargoId}
-                        disabled={working}
+                        disabled={working || recoveryRequired}
                         class="rounded-md border border-slate-600 bg-slate-900 p-2 text-white"
                         style="color-scheme: dark;"
                 >
@@ -227,7 +317,7 @@
                         min="1"
                         step="1"
                         bind:value={quantity}
-                        disabled={working}
+                        disabled={working || recoveryRequired}
                         class="rounded-md border p-2"
                 />
             </label>
@@ -235,7 +325,7 @@
             <button
                     type="button"
                     onclick={addCargo}
-                    disabled={working || !selectedCargoId}
+                    disabled={working || recoveryRequired || !selectedCargoId}
                     class="rounded-md border px-4 py-2 font-medium disabled:opacity-50"
             >
                 {working ? 'Working...' : 'Add Cargo'}
@@ -266,7 +356,7 @@
                                         min="1"
                                         step="1"
                                         bind:value={editedQuantities[line.id]}
-                                        disabled={working}
+                                        disabled={working || recoveryRequired}
                                         class="w-24 rounded-md border p-2"
                                         aria-label={`Quantity for ${cargoName(line.cargoId)}`}
                                 />
@@ -276,7 +366,11 @@
                                     <button
                                             type="button"
                                             onclick={() => updateQuantity(line)}
-                                            disabled={working || editedQuantities[line.id] === line.quantity}
+                                            disabled={
+                                                working ||
+                                                recoveryRequired ||
+                                                editedQuantities[line.id] === line.quantity
+                                            }
                                             class="rounded-md border px-3 py-1 disabled:opacity-50"
                                     >
                                         Update
@@ -285,7 +379,7 @@
                                     <button
                                             type="button"
                                             onclick={() => removeCargo(line)}
-                                            disabled={working}
+                                            disabled={working || recoveryRequired}
                                             class="rounded-md border px-3 py-1 disabled:opacity-50"
                                     >
                                         Remove
@@ -316,7 +410,7 @@
                 disabled={working || loading}
                 class="rounded-md border px-3 py-1 text-sm"
         >
-            Retry
+            Refresh Cargo Assignments
         </button>
     {/if}
 </section>

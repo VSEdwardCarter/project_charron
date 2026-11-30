@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from 'svelte'
+    import { untrack } from 'svelte'
 
     import {
         getManifests,
@@ -11,12 +11,18 @@
 
     import {
         getQualityVerifications,
-        getQualityVerificationStatus,
+        getQualityVerificationContext,
         completeQualityVerification,
         type MovementQualityVerification,
         type QualityVerificationChecks,
         type VerificationStatus
     } from '../../lib/api/movementQualityVerifications'
+
+    import {
+        isOperationalContention,
+        isExecutionOutcomeUncertain,
+        getOperationalErrorMessage
+    } from '../../lib/api/apiError'
 
     let {
         movementId
@@ -82,7 +88,8 @@
         }
     }
 
-    let issuedManifest = $state<MovementManifest | null>(null)
+    let issuedManifest =
+        $state<MovementManifest | null>(null)
 
     let freshness =
         $state<ManifestFreshnessAssessment | null>(null)
@@ -92,6 +99,12 @@
 
     let verificationStatus =
         $state<VerificationStatus | null>(null)
+
+    let inspectionRevision =
+        $state<number | null>(null)
+
+    let inspectionMovementId =
+        $state<string | null>(null)
 
     let checks = $state<QualityVerificationChecks>(
         emptyChecks()
@@ -103,15 +116,25 @@
     let error = $state('')
     let success = $state('')
 
+    // Non-reactive request generation counters.
+    // Prevent outdated responses from modifying current state.
+
+    let refreshGeneration = 0
+    let submissionGeneration = 0
+
     let completedCount = $derived(
         checklist.filter(item => checks[item.key]).length
     )
 
     let eligible = $derived(
+        inspectionMovementId === movementId &&
         issuedManifest !== null &&
         freshness?.status === 'CURRENT' &&
         verificationStatus !== null &&
-        verificationStatus !== 'NOT_ELIGIBLE'
+        verificationStatus !== 'NOT_ELIGIBLE' &&
+        inspectionRevision !== null &&
+        Number.isSafeInteger(inspectionRevision) &&
+        inspectionRevision >= 0
     )
 
     let canSubmit = $derived(
@@ -121,92 +144,269 @@
         !submitting
     )
 
-    onMount(() => {
-        void refresh()
+    // Reload when the selected movement changes.
+    // Invalidate pending requests when the component is destroyed.
+
+    $effect(() => {
+
+        const selectedMovementId = movementId
+
+        untrack(() => {
+            submissionGeneration++
+            submitting = false
+
+            void refresh(selectedMovementId)
+        })
+
+        return () => {
+            refreshGeneration++
+            submissionGeneration++
+        }
     })
 
-    async function refresh() {
+    function isCurrentRefresh(
+        generation: number,
+        selectedMovementId: string
+    ): boolean {
+
+        return generation === refreshGeneration &&
+            selectedMovementId === movementId
+    }
+
+    function isCurrentSubmission(
+        generation: number,
+        selectedMovementId: string
+    ): boolean {
+
+        return generation === submissionGeneration &&
+            selectedMovementId === movementId
+    }
+
+    async function refresh(
+        selectedMovementId: string = movementId
+    ): Promise<boolean> {
+
+        const generation = ++refreshGeneration
 
         loading = true
         error = ''
+        success = ''
+
         issuedManifest = null
         freshness = null
         history = []
         verificationStatus = null
-        success = ''
+
+        inspectionRevision = null
+        inspectionMovementId = null
+
         checks = emptyChecks()
         remarks = ''
 
         try {
 
-            const manifests = await getManifests(movementId)
+            const manifests =
+                await getManifests(selectedMovementId)
+
+            if (!isCurrentRefresh(
+                generation,
+                selectedMovementId
+            )) {
+                return false
+            }
 
             const manifestStates = await Promise.all(
                 manifests.map(async manifest => ({
                     manifest,
                     lifecycle: await getManifestLifecycle(
-                        movementId,
+                        selectedMovementId,
                         manifest.id
                     )
                 }))
             )
+
+            if (!isCurrentRefresh(
+                generation,
+                selectedMovementId
+            )) {
+                return false
+            }
 
             const issued = manifestStates.filter(
                 item => item.lifecycle.status === 'ISSUED'
             )
 
             if (issued.length > 1) {
+
                 throw new Error(
                     'Multiple issued manifests detected.'
                 )
             }
 
             if (issued.length === 0) {
-                return
+                return true
             }
 
-            issuedManifest = issued[0].manifest
+            const selectedManifest = issued[0].manifest
+            const manifestId = selectedManifest.id
 
-            const manifestId = issuedManifest.id
+            // Capture the revision before loading supporting data.
+            // Never advance the inspection revision during submission.
+
+            const context =
+                await getQualityVerificationContext(
+                    selectedMovementId,
+                    manifestId
+                )
+
+            if (!isCurrentRefresh(
+                generation,
+                selectedMovementId
+            )) {
+                return false
+            }
+
+            if (
+                context.movementId !== selectedMovementId ||
+                context.manifestId !== manifestId
+            ) {
+
+                throw new Error(
+                    'Quality verification context does not match ' +
+                    'the selected movement and manifest.'
+                )
+            }
+
+            if (
+                !Number.isSafeInteger(
+                    context.operationalRevision
+                ) ||
+                context.operationalRevision < 0
+            ) {
+
+                throw new Error(
+                    'Invalid operational revision returned by the server.'
+                )
+            }
 
             const [
                 freshnessResult,
-                historyResult,
-                statusResult
+                historyResult
             ] = await Promise.all([
                 getManifestFreshness(
-                    movementId,
+                    selectedMovementId,
                     manifestId
                 ),
                 getQualityVerifications(
-                    movementId,
-                    manifestId
-                ),
-                getQualityVerificationStatus(
-                    movementId,
+                    selectedMovementId,
                     manifestId
                 )
             ])
 
+            if (!isCurrentRefresh(
+                generation,
+                selectedMovementId
+            )) {
+                return false
+            }
+
+            // Confirm that the context remained stable while the
+            // supporting inspection information was being loaded.
+
+            const confirmedContext =
+                await getQualityVerificationContext(
+                    selectedMovementId,
+                    manifestId
+                )
+
+            if (!isCurrentRefresh(
+                generation,
+                selectedMovementId
+            )) {
+                return false
+            }
+
+            if (
+                confirmedContext.movementId !==
+                selectedMovementId ||
+                confirmedContext.manifestId !==
+                manifestId ||
+                confirmedContext.operationalRevision !==
+                context.operationalRevision ||
+                confirmedContext.status !== context.status
+            ) {
+
+                throw new Error(
+                    'The verification context changed while loading. ' +
+                    'Refresh the workspace before beginning inspection.'
+                )
+            }
+
+            issuedManifest = selectedManifest
             freshness = freshnessResult
             history = historyResult
-            verificationStatus = statusResult.status
+
+            verificationStatus = confirmedContext.status
+
+            inspectionRevision =
+                context.operationalRevision
+
+            inspectionMovementId =
+                selectedMovementId
+
+            return true
 
         } catch (err) {
 
-            error = err instanceof Error
-                ? err.message
-                : 'Unable to load quality verification.'
+            if (isCurrentRefresh(
+                generation,
+                selectedMovementId
+            )) {
+
+                error = getOperationalErrorMessage(
+                    err,
+                    'Unable to load quality verification'
+                )
+            }
+
+            return false
 
         } finally {
 
-            loading = false
+            if (isCurrentRefresh(
+                generation,
+                selectedMovementId
+            )) {
+                loading = false
+            }
         }
     }
 
     async function submitVerification() {
 
-        if (!canSubmit || !issuedManifest) return
+        if (
+            !canSubmit ||
+            !issuedManifest ||
+            inspectionRevision === null ||
+            inspectionMovementId !== movementId
+        ) {
+            return
+        }
+
+        const selectedMovementId = movementId
+        const selectedManifestId = issuedManifest.id
+
+        const expectedOperationalRevision =
+            inspectionRevision
+
+        const submittedChecks = {
+            ...checks
+        }
+
+        const submittedRemarks =
+            remarks.trim() || null
+
+        const generation = ++submissionGeneration
 
         submitting = true
         error = ''
@@ -215,32 +415,120 @@
         try {
 
             await completeQualityVerification(
-                movementId,
-                issuedManifest.id,
+                selectedMovementId,
+                selectedManifestId,
                 {
                     reviewerId: DEVELOPMENT_REVIEWER_ID,
-                    ...checks,
-                    remarks: remarks.trim() || null
+                    expectedOperationalRevision,
+                    ...submittedChecks,
+                    remarks: submittedRemarks
                 }
             )
 
-            await refresh()
-
-            success = 'Quality verification recorded successfully.'
-
         } catch (err) {
 
-            const message = err instanceof Error
-                ? err.message
-                : 'Unable to complete quality verification.'
+            if (!isCurrentSubmission(
+                generation,
+                selectedMovementId
+            )) {
+                return
+            }
 
-            await refresh()
+            const uncertain =
+                isExecutionOutcomeUncertain(err)
 
-            error = message
+            const contention =
+                isOperationalContention(err)
+
+            const message = getOperationalErrorMessage(
+                err,
+                'Unable to complete quality verification'
+            )
+
+            // Never carry completed inspection checks forward
+            // into a newly loaded operational revision.
+
+            const refreshed =
+                await refresh(selectedMovementId)
+
+            if (isCurrentSubmission(
+                generation,
+                selectedMovementId
+            )) {
+
+                if (!refreshed) {
+
+                    error =
+                        `${message}. Current verification state ` +
+                        'could not be confirmed. Refresh before continuing.'
+
+                } else if (uncertain) {
+
+                    error =
+                        'The verification submission outcome could not ' +
+                        'be confirmed. Review the refreshed verification ' +
+                        'status and history before submitting again. ' +
+                        'Inspection checks must be completed again ' +
+                        'before any subsequent submission.'
+
+                } else if (contention) {
+
+                    error =
+                        'An operational conflict prevented verification. ' +
+                        'Current state has been refreshed. Review the ' +
+                        'operational revision and complete the ' +
+                        'inspection checks again.'
+
+                } else {
+
+                    error =
+                        message +
+                        ' Reloaded inspection checks must be completed again.'
+                }
+
+                submitting = false
+            }
+
+            return
+        }
+
+        if (!isCurrentSubmission(
+            generation,
+            selectedMovementId
+        )) {
+            return
+        }
+
+        try {
+
+            const refreshed =
+                await refresh(selectedMovementId)
+
+            if (!isCurrentSubmission(
+                generation,
+                selectedMovementId
+            )) {
+                return
+            }
+
+            success =
+                'Quality verification recorded successfully.'
+
+            if (!refreshed) {
+
+                error =
+                    'Verification was recorded, but the workspace ' +
+                    'could not be refreshed. Refresh before continuing.'
+            }
 
         } finally {
 
-            submitting = false
+            if (isCurrentSubmission(
+                generation,
+                selectedMovementId
+            )) {
+                submitting = false
+            }
         }
     }
 
@@ -249,6 +537,7 @@
     ): string {
 
         switch (status) {
+
             case 'VERIFIED':
                 return 'Verified'
 
@@ -271,6 +560,7 @@
     ): string {
 
         switch (status) {
+
             case 'VERIFIED':
                 return 'text-emerald-400'
 
@@ -287,6 +577,7 @@
     }
 
     function formatDate(value: string): string {
+
         return new Date(value).toLocaleString()
     }
 </script>
@@ -302,6 +593,7 @@
                     justify-between gap-3">
 
             <div>
+
                 <h3 class="text-lg font-semibold text-white">
                     Operational QA/QC
                 </h3>
@@ -309,11 +601,12 @@
                 <p class="mt-1 text-sm text-slate-400">
                     Physical verification against the issued manifest.
                 </p>
+
             </div>
 
             <button
                     type="button"
-                    onclick={refresh}
+                    onclick={() => void refresh()}
                     disabled={loading || submitting}
                     class="rounded-lg border border-slate-700
                        px-4 py-2 text-sm text-slate-300
@@ -325,17 +618,25 @@
         </div>
 
         {#if error}
+
             <div class="mt-4 rounded-lg border border-red-800
                         bg-red-950/40 p-3 text-sm text-red-300">
+
                 {error}
+
             </div>
+
         {/if}
 
         {#if success}
+
             <div class="mt-4 rounded-lg border border-emerald-800
                         bg-emerald-950/40 p-3 text-sm text-emerald-300">
+
                 {success}
+
             </div>
+
         {/if}
 
         {#if loading}
@@ -356,9 +657,10 @@
 
         {:else if issuedManifest && freshness}
 
-            <div class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
 
                 <div class="rounded-lg border border-slate-800 p-4">
+
                     <p class="text-xs text-slate-400">
                         Issued Manifest
                     </p>
@@ -366,22 +668,42 @@
                     <p class="mt-2 font-semibold text-white">
                         Version {issuedManifest.version}
                     </p>
+
                 </div>
 
                 <div class="rounded-lg border border-slate-800 p-4">
+
                     <p class="text-xs text-slate-400">
                         Manifest Freshness
                     </p>
 
                     <p class="mt-2 font-semibold
-                              {eligible
+                              {freshness.status === 'CURRENT'
                                 ? 'text-emerald-400'
                                 : 'text-red-400'}">
+
                         {freshness.status}
+
                     </p>
+
                 </div>
 
                 <div class="rounded-lg border border-slate-800 p-4">
+
+                    <p class="text-xs text-slate-400">
+                        Operational Revision
+                    </p>
+
+                    <p class="mt-2 font-semibold text-white">
+
+                        {inspectionRevision ?? 'Unknown'}
+
+                    </p>
+
+                </div>
+
+                <div class="rounded-lg border border-slate-800 p-4">
+
                     <p class="text-xs text-slate-400">
                         Recorded Verifications
                     </p>
@@ -389,7 +711,9 @@
                     <p class="mt-2 font-semibold text-white">
                         {history.length}
                     </p>
+
                 </div>
+
                 <div class="rounded-lg border border-slate-800 p-4">
 
                     <p class="text-xs text-slate-400">
@@ -410,7 +734,7 @@
             {#if verificationStatus === 'REVERIFICATION_REQUIRED'}
 
                 <div class="mt-4 rounded-lg border border-amber-800
-                bg-amber-950/40 p-4 text-sm text-amber-300">
+                            bg-amber-950/40 p-4 text-sm text-amber-300">
 
                     Operational changes have invalidated previous
                     quality verifications. A new physical verification
@@ -425,17 +749,24 @@
             {/if}
 
             {#if !eligible}
+
                 <div class="mt-4 rounded-lg border border-amber-800
                             bg-amber-950/40 p-4 text-sm text-amber-300">
 
                     Quality verification is unavailable because
-                    manifest freshness cannot be confirmed.
+                    manifest eligibility or the operational
+                    revision cannot be confirmed.
 
                     {#if freshness.reason}
-                        <p class="mt-2">{freshness.reason}</p>
+
+                        <p class="mt-2">
+                            {freshness.reason}
+                        </p>
+
                     {/if}
 
                 </div>
+
             {/if}
 
         {/if}
@@ -449,7 +780,8 @@
         <div class="rounded-xl border border-slate-800
                     bg-slate-900 p-5">
 
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap items-center
+                        justify-between gap-2">
 
                 <h3 class="font-semibold text-white">
                     Operator Verification Checklist
@@ -458,6 +790,37 @@
                 <span class="text-sm text-slate-400">
                     {completedCount} / {checklist.length}
                 </span>
+
+            </div>
+
+            <!-- Inspection revision binding -->
+
+            <div class="mt-4 rounded-lg border border-slate-700
+                        bg-slate-950/50 p-3">
+
+                <p class="text-sm font-medium text-slate-200">
+
+                    Inspection Revision: {inspectionRevision}
+
+                </p>
+
+                <p class="mt-1 text-xs text-slate-400">
+
+                    This inspection is bound to the operational
+                    revision loaded when the workspace was opened
+                    or refreshed.
+
+                    Changes to operational data may invalidate
+                    this inspection before submission.
+
+                </p>
+
+                <p class="mt-2 text-xs text-amber-400">
+
+                    Refreshing this workspace clears all completed
+                    checklist items and reviewer remarks.
+
+                </p>
 
             </div>
 
@@ -535,18 +898,24 @@
                        disabled:cursor-not-allowed
                        disabled:opacity-40"
             >
+
                 {submitting
                     ? 'Recording Verification...'
                     : 'Complete Quality Verification'}
+
             </button>
 
             <p class="mt-3 text-xs text-amber-400">
+
                 Development mode — authenticated reviewer
                 identity is not yet implemented.
+
             </p>
 
             <p class="mt-2 text-xs text-slate-400">
+
                 Verification does not constitute dispatch authorization.
+
             </p>
 
         </div>
@@ -565,8 +934,13 @@
             </h3>
 
             <p class="mt-1 text-sm text-slate-400">
+
                 Completed records for manifest Version
                 {issuedManifest.version}.
+
+                Historical records do not necessarily represent
+                verification of the current operational revision.
+
             </p>
 
             {#if history.length === 0}
@@ -589,28 +963,40 @@
 
                                 <span class="text-sm font-medium
                                              text-emerald-400">
+
                                     Verification Completed
+
                                 </span>
 
                                 <span class="text-xs text-slate-400">
+
                                     {formatDate(record.verifiedAt)}
+
                                 </span>
 
                             </div>
 
                             <p class="mt-2 break-all text-xs
                                       text-slate-400">
+
                                 Reviewer: {record.reviewerId}
+
                             </p>
 
                             <p class="mt-2 text-sm text-slate-300">
+
                                 All six required checks acknowledged.
+
                             </p>
 
                             {#if record.remarks}
+
                                 <p class="mt-2 text-sm text-slate-300">
+
                                     {record.remarks}
+
                                 </p>
+
                             {/if}
 
                         </article>

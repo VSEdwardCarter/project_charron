@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Equipment modification contracts
+// ============================================================
 
 export type EquipmentModificationType =
     | 'INSTALLATION'
@@ -22,63 +27,66 @@ export interface RecordEquipmentModification {
     effectiveAt: string
 }
 
-export async function getEquipmentModifications(
+// ============================================================
+// Equipment modification URL
+// ============================================================
+
+function modificationsUrl(
     equipmentId: string
-): Promise<EquipmentModification[]> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/modifications`
-    )
+): string {
 
-    if (!response.ok) {
-        throw new Error(
-            `Failed to retrieve modifications (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentModification[]
+    return `/api/equipment/${encodeURIComponent(equipmentId)}/modifications`
 }
 
-export async function recordEquipmentModification(
+// ============================================================
+// Retrieve equipment modification history
+// ============================================================
+
+export function getEquipmentModifications(
+    equipmentId: string
+): Promise<EquipmentModification[]> {
+
+    return apiClient.get<EquipmentModification[]>(
+        modificationsUrl(equipmentId),
+        {
+            fallbackMessage: 'Failed to retrieve modifications'
+        }
+    )
+}
+
+// ============================================================
+// Record equipment modification
+// ============================================================
+
+export function recordEquipmentModification(
     equipmentId: string,
     data: RecordEquipmentModification
 ): Promise<void> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/modifications`,
+
+    return apiClient.postVoid(
+        modificationsUrl(equipmentId),
+        data,
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(data),
+            fallbackMessage: 'Failed to record modification'
         }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to record modification (${response.status})`
-        )
-    }
 }
 
-export async function removeEquipmentModification(
+// ============================================================
+// Remove equipment modification
+// ============================================================
+
+export function removeEquipmentModification(
     equipmentId: string,
     modificationId: string,
     effectiveAt: string
 ): Promise<void> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/modifications/${encodeURIComponent(modificationId)}/remove`,
+
+    return apiClient.postVoid(
+        `${modificationsUrl(equipmentId)}/${encodeURIComponent(modificationId)}/remove`,
+        { effectiveAt },
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ effectiveAt }),
+            fallbackMessage: 'Failed to remove modification'
         }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to remove modification (${response.status})`
-        )
-    }
 }

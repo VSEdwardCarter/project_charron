@@ -50,6 +50,7 @@ class MovementQualityVerificationConcurrencyTest {
     private Movement movement;
 
     private final UUID reviewerId = UUID.randomUUID();
+
     private final UUID issuerId = UUID.randomUUID();
 
     @BeforeEach
@@ -111,13 +112,15 @@ class MovementQualityVerificationConcurrencyTest {
     }
 
     private void completeVerification(
-            MovementManifest manifest
+            MovementManifest manifest,
+            long expectedRevision
     ) {
 
         verificationService.complete(
                 movement.id(),
                 manifest.id(),
                 reviewerId,
+                expectedRevision,
                 true, true, true,
                 true, true, true,
                 "Concurrent verification test"
@@ -339,18 +342,24 @@ class MovementQualityVerificationConcurrencyTest {
         MovementManifest manifest =
                 generateIssuedManifest();
 
+        long originalRevision =
+                currentOperationalRevision();
+
         ExecutionException exception = assertThrows(
                 ExecutionException.class,
                 () -> executeConcurrentOperations(
                         () -> changeDestination("Houston, TX"),
-                        () -> completeVerification(manifest),
+                        () -> completeVerification(
+                                manifest,
+                                originalRevision
+                        ),
                         false,
                         false
                 )
         );
 
         assertInstanceOf(
-                ManifestFreshnessConflictException.class,
+                QualityVerificationRevisionConflictException.class,
                 exception.getCause()
         );
 
@@ -385,7 +394,10 @@ class MovementQualityVerificationConcurrencyTest {
 
         executeConcurrentOperations(
                 () -> changeDestination("Houston, TX"),
-                () -> completeVerification(manifest),
+                () -> completeVerification(
+                        manifest,
+                        originalRevision
+                ),
                 true,
                 false
         );
@@ -419,7 +431,10 @@ class MovementQualityVerificationConcurrencyTest {
                 currentOperationalRevision();
 
         executeConcurrentOperations(
-                () -> completeVerification(manifest),
+                () -> completeVerification(
+                        manifest,
+                        originalRevision
+                ),
                 () -> changeDestination("Houston, TX"),
                 false,
                 false
@@ -454,7 +469,10 @@ class MovementQualityVerificationConcurrencyTest {
                 currentOperationalRevision();
 
         executeConcurrentOperations(
-                () -> completeVerification(manifest),
+                () -> completeVerification(
+                        manifest,
+                        originalRevision
+                ),
                 () -> changeDestination("Houston, TX"),
                 false,
                 true
@@ -516,7 +534,10 @@ class MovementQualityVerificationConcurrencyTest {
                 currentOperationalRevision();
 
         executeConcurrentOperations(
-                () -> completeVerification(manifest),
+                () -> completeVerification(
+                        manifest,
+                        originalRevision
+                ),
                 () -> jdbcTemplate.update(
                         """
                         UPDATE equipment
@@ -542,5 +563,80 @@ class MovementQualityVerificationConcurrencyTest {
         );
 
         assertFalse(isVerificationCurrent(manifest));
+    }
+
+    // ========================================================
+    // Operational modification followed by restoration
+    // ========================================================
+
+    @Test
+    void rejectsInspectionAfterOperationalDataChangesAndIsRestored() {
+
+        MovementManifest manifest =
+                generateIssuedManifest();
+
+        long originalRevision =
+                currentOperationalRevision();
+
+        changeDestination("Houston, TX");
+
+        changeDestination("Dallas, TX");
+
+        assertEquals(
+                originalRevision + 2,
+                currentOperationalRevision()
+        );
+
+        assertTrue(
+                manifestService.assessFreshness(
+                        manifest.id()
+                ).isCurrent()
+        );
+
+        var exception = assertThrows(
+                QualityVerificationRevisionConflictException.class,
+                () -> completeVerification(
+                        manifest,
+                        originalRevision
+                )
+        );
+
+        assertEquals(
+                originalRevision,
+                exception.getExpectedRevision()
+        );
+
+        assertEquals(
+                originalRevision + 2,
+                exception.getCurrentRevision()
+        );
+
+        assertFalse(
+                verificationRepository.existsByManifestId(
+                        manifest.id()
+                )
+        );
+
+        assertFalse(isVerificationCurrent(manifest));
+
+        // Simulate a new inspection at the current revision.
+
+        long newInspectionRevision =
+                currentOperationalRevision();
+
+        completeVerification(
+                manifest,
+                newInspectionRevision
+        );
+
+        assertTrue(isVerificationCurrent(manifest));
+
+        assertEquals(
+                1,
+                verificationService.getHistory(
+                        movement.id(),
+                        manifest.id()
+                ).size()
+        );
     }
 }

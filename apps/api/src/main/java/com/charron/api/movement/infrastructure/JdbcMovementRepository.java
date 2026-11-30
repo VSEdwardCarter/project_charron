@@ -214,4 +214,25 @@ public class JdbcMovementRepository implements MovementRepository {
         return updatedRows == 1;
     }
 
+    @Override
+    public Optional<Long> findOperationalRevision(
+            UUID movementId
+    ) {
+
+        Objects.requireNonNull(
+                movementId,
+                "Movement ID is required"
+        );
+
+        return jdbcTemplate.query(
+                """
+                SELECT operational_revision
+                FROM movements
+                WHERE id = ?
+                """,
+                (rs, rowNum) -> rs.getLong("operational_revision"),
+                movementId
+        ).stream().findFirst();
+    }
+
 }

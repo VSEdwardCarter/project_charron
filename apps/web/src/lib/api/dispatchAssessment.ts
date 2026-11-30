@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Dispatch assessment contracts
+// ============================================================
 
 export type DispatchFindingSeverity =
     | 'INFO'
@@ -15,21 +20,18 @@ export interface DispatchAssessment {
     findings: DispatchFinding[]
 }
 
-export async function getDispatchAssessment(
+// ============================================================
+// Retrieve dispatch readiness assessment
+// ============================================================
+
+export function getDispatchAssessment(
     movementId: string
 ): Promise<DispatchAssessment> {
-    const response = await fetch(
-        `/api/movements/${encodeURIComponent(movementId)}/dispatch-assessment`
+
+    return apiClient.get<DispatchAssessment>(
+        `/api/movements/${encodeURIComponent(movementId)}/dispatch-assessment`,
+        {
+            fallbackMessage: 'Unable to assess movement'
+        }
     )
-
-    if (!response.ok) {
-        const problem = await response.json().catch(() => null)
-
-        throw new Error(
-            problem?.detail ??
-            `Unable to assess movement: HTTP ${response.status}`
-        )
-    }
-
-    return response.json()
 }

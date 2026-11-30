@@ -1,9 +1,10 @@
-
 package com.charron.api.movement.application;
 
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementStatus;
+
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -17,9 +18,24 @@ public class MovementService {
 
     private final MovementRepository repository;
 
-    public MovementService(MovementRepository repository) {
-        this.repository = Objects.requireNonNull(repository);
+    private final MovementDispatchAuthorizationService
+            authorizationService;
+
+    public MovementService(
+            MovementRepository repository,
+            MovementDispatchAuthorizationService authorizationService
+    ) {
+
+        this.repository =
+                Objects.requireNonNull(repository);
+
+        this.authorizationService =
+                Objects.requireNonNull(authorizationService);
     }
+
+    // ========================================================
+    // Movement creation
+    // ========================================================
 
     @Transactional
     public Movement create(
@@ -29,6 +45,7 @@ public class MovementService {
             Instant plannedDeparture,
             Instant plannedArrival
     ) {
+
         Movement movement = Movement.plan(
                 reference,
                 origin,
@@ -37,7 +54,10 @@ public class MovementService {
                 plannedArrival
         );
 
-        if (repository.existsByReference(movement.reference())) {
+        if (repository.existsByReference(
+                movement.reference()
+        )) {
+
             throw new DuplicateMovementReferenceException(
                     movement.reference()
             );
@@ -48,53 +68,171 @@ public class MovementService {
         return movement;
     }
 
-    @Transactional
-    public Movement transition(
+    // ========================================================
+    // Execute explicitly authorized dispatch
+    // ========================================================
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Movement dispatch(
             UUID movementId,
-            MovementStatus targetStatus
+            UUID expectedAuthorizationId,
+            long expectedOperationalRevision
     ) {
+
         Objects.requireNonNull(
                 movementId,
                 "Movement ID is required"
         );
+
+        Objects.requireNonNull(
+                expectedAuthorizationId,
+                "Expected authorization ID is required"
+        );
+
+        if (expectedOperationalRevision < 0) {
+
+            throw new IllegalArgumentException(
+                    "Expected operational revision cannot be negative"
+            );
+        }
+
+        // Serialize dispatch execution against concurrent
+        // lifecycle transitions and operational modifications.
+
+        Movement current = lockMovement(movementId);
+
+        // Validate the domain transition before applying
+        // dispatch-specific operational requirements.
+
+        Movement updated =
+                current.transitionTo(
+                        MovementStatus.DISPATCHED
+                );
+
+        // Validate the exact authorization reviewed by
+        // the operator.
+        //
+        // This service participates in the existing
+        // transaction. The movement lock remains held
+        // through validation and status persistence.
+
+        authorizationService.requireCurrentAuthorization(
+                movementId,
+                expectedAuthorizationId,
+                expectedOperationalRevision
+        );
+
+        // Persist only after the bound authorization,
+        // manifest, operational revision and readiness
+        // requirements have been satisfied.
+
+        return persistTransition(
+                current,
+                updated
+        );
+    }
+
+    // ========================================================
+    // Non-dispatch lifecycle transitions
+    // ========================================================
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Movement transition(
+            UUID movementId,
+            MovementStatus targetStatus
+    ) {
+
+        Objects.requireNonNull(
+                movementId,
+                "Movement ID is required"
+        );
+
         Objects.requireNonNull(
                 targetStatus,
                 "Target status is required"
         );
 
-        Movement current = repository.findById(movementId)
-                .orElseThrow(() ->
-                        new MovementNotFoundException(movementId)
-                );
+        // Dispatch must use the dedicated execution method.
+        //
+        // The generic lifecycle transition method must never
+        // provide an alternative dispatch execution path.
 
-        // Domain validation also updates the movement timestamp.
-        Movement updated = current.transitionTo(targetStatus);
+        if (targetStatus == MovementStatus.DISPATCHED) {
+
+            throw new DispatchAuthorizationConflictException(
+                    movementId,
+                    "DISPATCH_EXECUTION_CONTEXT_REQUIRED",
+                    "Dispatch execution requires an explicit "
+                            + "authorization ID and operational revision"
+            );
+        }
+
+        Movement current = lockMovement(movementId);
+
+        Movement updated =
+                current.transitionTo(targetStatus);
+
+        return persistTransition(
+                current,
+                updated
+        );
+    }
+
+    // ========================================================
+    // Movement locking
+    // ========================================================
+
+    private Movement lockMovement(UUID movementId) {
+
+        return repository.findByIdForUpdate(movementId)
+                .orElseThrow(
+                        () -> new MovementNotFoundException(
+                                movementId
+                        )
+                );
+    }
+
+    // ========================================================
+    // Persist validated lifecycle transition
+    // ========================================================
+
+    private Movement persistTransition(
+            Movement current,
+            Movement updated
+    ) {
 
         boolean persisted = repository.updateStatus(
-                movementId,
+                current.id(),
                 current.status(),
                 updated.status(),
                 updated.updatedAt()
         );
 
         if (!persisted) {
+
             throw new MovementTransitionConflictException(
-                    movementId,
+                    current.id(),
                     current.status(),
-                    targetStatus
+                    updated.status()
             );
         }
 
         return updated;
     }
 
+    // ========================================================
+    // Movement retrieval
+    // ========================================================
+
     @Transactional(readOnly = true)
     public Optional<Movement> findById(UUID id) {
+
         return repository.findById(id);
     }
 
     @Transactional(readOnly = true)
     public List<Movement> findAll() {
+
         return repository.findAll();
     }
 }

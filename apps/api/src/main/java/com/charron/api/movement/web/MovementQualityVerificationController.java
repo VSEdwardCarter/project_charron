@@ -3,7 +3,10 @@ package com.charron.api.movement.web;
 import com.charron.api.movement.application.ManifestFreshnessConflictException;
 import com.charron.api.movement.application.ManifestLifecycleConflictException;
 import com.charron.api.movement.application.ManifestNotFoundException;
+import com.charron.api.movement.application.MovementNotFoundException;
 import com.charron.api.movement.application.MovementQualityVerificationService;
+import com.charron.api.movement.application.QualityVerificationContext;
+import com.charron.api.movement.application.QualityVerificationRevisionConflictException;
 import com.charron.api.movement.domain.MovementQualityVerification;
 
 import org.springframework.http.HttpStatus;
@@ -21,10 +24,6 @@ import java.util.UUID;
 public class MovementQualityVerificationController {
 
     private final MovementQualityVerificationService verificationService;
-
-    public record VerificationStatusResponse(
-            MovementQualityVerificationService.VerificationStatus status
-    ) {}
 
     public MovementQualityVerificationController(
             MovementQualityVerificationService verificationService
@@ -59,6 +58,18 @@ public class MovementQualityVerificationController {
         );
     }
 
+    @GetMapping("/context")
+    public QualityVerificationContext getContext(
+            @PathVariable UUID movementId,
+            @PathVariable UUID manifestId
+    ) {
+
+        return verificationService.getReviewContext(
+                movementId,
+                manifestId
+        );
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MovementQualityVerification complete(
@@ -72,6 +83,15 @@ public class MovementQualityVerificationController {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Reviewer ID is required"
+            );
+        }
+
+        if (request.expectedOperationalRevision() == null
+                || request.expectedOperationalRevision() < 0) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "A valid expected operational revision is required"
             );
         }
 
@@ -92,6 +112,7 @@ public class MovementQualityVerificationController {
                 movementId,
                 manifestId,
                 request.reviewerId(),
+                request.expectedOperationalRevision(),
                 request.equipmentAssignmentVerified(),
                 request.equipmentInspectionCompleted(),
                 request.cargoReconciliationVerified(),
@@ -107,8 +128,21 @@ public class MovementQualityVerificationController {
     public ErrorResponse handleNotFound(
             ManifestNotFoundException exception
     ) {
+
         return new ErrorResponse(
                 "MANIFEST_NOT_FOUND",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(MovementNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorResponse handleMovementNotFound(
+            MovementNotFoundException exception
+    ) {
+
+        return new ErrorResponse(
+                "MOVEMENT_NOT_FOUND",
                 exception.getMessage()
         );
     }
@@ -118,6 +152,7 @@ public class MovementQualityVerificationController {
     public ErrorResponse handleLifecycleConflict(
             ManifestLifecycleConflictException exception
     ) {
+
         return new ErrorResponse(
                 "MANIFEST_LIFECYCLE_CONFLICT",
                 exception.getMessage()
@@ -129,14 +164,28 @@ public class MovementQualityVerificationController {
     public ErrorResponse handleFreshnessConflict(
             ManifestFreshnessConflictException exception
     ) {
+
         return new ErrorResponse(
                 "MANIFEST_FRESHNESS_CONFLICT",
                 exception.getMessage()
         );
     }
 
+    @ExceptionHandler(QualityVerificationRevisionConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorResponse handleRevisionConflict(
+            QualityVerificationRevisionConflictException exception
+    ) {
+
+        return new ErrorResponse(
+                "OPERATIONAL_REVISION_CHANGED",
+                exception.getMessage()
+        );
+    }
+
     public record VerificationRequest(
             UUID reviewerId,
+            Long expectedOperationalRevision,
             boolean equipmentAssignmentVerified,
             boolean equipmentInspectionCompleted,
             boolean cargoReconciliationVerified,
@@ -144,6 +193,10 @@ public class MovementQualityVerificationController {
             boolean cargoSecurementVerified,
             boolean documentationVerified,
             String remarks
+    ) {}
+
+    public record VerificationStatusResponse(
+            MovementQualityVerificationService.VerificationStatus status
     ) {}
 
     public record ErrorResponse(

@@ -1,3 +1,8 @@
+import { apiClient } from './apiClient'
+
+// ============================================================
+// Equipment cargo space contracts
+// ============================================================
 
 export type CargoSpaceType =
     | 'ENCLOSED'
@@ -26,42 +31,47 @@ export const cargoSpaceTypeLabels: Record<CargoSpaceType, string> = {
     OPEN_DECK: 'Open Deck',
 }
 
-export async function getEquipmentCargoSpaces(
+// ============================================================
+// Cargo space URL
+// ============================================================
+
+function cargoSpacesUrl(
     equipmentId: string
-): Promise<EquipmentCargoSpace[]> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/cargo-spaces`
-    )
+): string {
 
-    if (!response.ok) {
-        throw new Error(
-            `Failed to retrieve cargo spaces (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentCargoSpace[]
+    return `/api/equipment/${encodeURIComponent(equipmentId)}/cargo-spaces`
 }
 
-export async function createEquipmentCargoSpace(
+// ============================================================
+// Retrieve equipment cargo spaces
+// ============================================================
+
+export function getEquipmentCargoSpaces(
+    equipmentId: string
+): Promise<EquipmentCargoSpace[]> {
+
+    return apiClient.get<EquipmentCargoSpace[]>(
+        cargoSpacesUrl(equipmentId),
+        {
+            fallbackMessage: 'Failed to retrieve cargo spaces'
+        }
+    )
+}
+
+// ============================================================
+// Create equipment cargo space
+// ============================================================
+
+export function createEquipmentCargoSpace(
     equipmentId: string,
     data: CreateEquipmentCargoSpaceInput
 ): Promise<EquipmentCargoSpace> {
-    const response = await fetch(
-        `/api/equipment/${encodeURIComponent(equipmentId)}/cargo-spaces`,
+
+    return apiClient.post<EquipmentCargoSpace>(
+        cargoSpacesUrl(equipmentId),
+        data,
         {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(data),
+            fallbackMessage: 'Failed to create cargo space'
         }
     )
-
-    if (!response.ok) {
-        throw new Error(
-            `Failed to create cargo space (${response.status})`
-        )
-    }
-
-    return (await response.json()) as EquipmentCargoSpace
 }
