@@ -1,7 +1,8 @@
-
 package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.EquipmentCategory;
+import com.charron.api.support.OrganizationTestFixture;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -13,7 +14,9 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 
 @SpringBootTest
 class EquipmentRegistrationRollbackTest {
@@ -33,34 +36,65 @@ class EquipmentRegistrationRollbackTest {
 
     @Test
     void rollsBackEquipmentWhenSnapshotPersistenceFails() {
+
+        UUID organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
         String equipmentName =
                 "Rollback Test " + UUID.randomUUID();
 
-        // Simulate a failure after equipment identity insertion.
-        doThrow(new IllegalStateException(
-                "Simulated VIN snapshot persistence failure"
-        )).when(snapshotRepository).save(any(), any());
+        try {
 
-        assertThrows(
-                IllegalStateException.class,
-                () -> registrationService.register(
-                        equipmentName,
-                        EquipmentCategory.OTHER,
-                        TEST_VIN
-                )
-        );
+            doThrow(new IllegalStateException(
+                    "Simulated VIN snapshot persistence failure"
+            )).when(snapshotRepository).save(
+                    eq(organizationId),
+                    any(),
+                    any()
+            );
 
-        // The equipment identity must not remain in the database.
-        Integer equipmentCount = jdbcTemplate.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM equipment
-                WHERE name = ?
-                """,
-                Integer.class,
-                equipmentName
-        );
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> registrationService.register(
+                            organizationId,
+                            equipmentName,
+                            EquipmentCategory.OTHER,
+                            TEST_VIN
+                    )
+            );
 
-        assertEquals(0, equipmentCount);
+            verify(snapshotRepository).save(
+                    eq(organizationId),
+                    any(),
+                    any()
+            );
+
+            Integer equipmentCount = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*)
+                    FROM equipment
+                    WHERE organization_id = ?
+                      AND name = ?
+                    """,
+                    Integer.class,
+                    organizationId,
+                    equipmentName
+            );
+
+            assertEquals(0, equipmentCount);
+
+        } finally {
+
+            jdbcTemplate.update("""
+                    DELETE FROM equipment
+                    WHERE organization_id = ?
+                    """,
+                    organizationId
+            );
+
+            OrganizationTestFixture.delete(
+                    jdbcTemplate,
+                    organizationId
+            );
+        }
     }
 }

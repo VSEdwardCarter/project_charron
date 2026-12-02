@@ -1,11 +1,9 @@
-
 package com.charron.api.fleet.application;
 
-import com.charron.api.fleet.domain.EquipmentModification;
-import com.charron.api.fleet.domain.EquipmentModificationEvent;
-import com.charron.api.fleet.domain.EquipmentModificationEventType;
-import com.charron.api.fleet.domain.EquipmentModificationType;
+import com.charron.api.fleet.domain.*;
 import com.charron.api.fleet.infrastructure.JdbcEquipmentModificationRepository;
+import com.charron.api.support.OrganizationTestFixture;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -22,6 +20,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 
 @SpringBootTest
@@ -49,33 +48,43 @@ class EquipmentModificationRemovalRollbackTest {
 
     @Test
     void rollsBackRemovedAtWhenEventInsertionFails() {
+
+        UUID organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
         UUID equipmentId = UUID.randomUUID();
         UUID modificationId = UUID.randomUUID();
 
         jdbcTemplate.update("""
-                INSERT INTO equipment (id, name, category, vin)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO equipment (
+                    organization_id, id, name, category, vin
+                )
+                VALUES (?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "Removal Rollback Test",
                 "OTHER",
                 null
         );
 
-        recordingService.record(new EquipmentModification(
-                modificationId,
-                equipmentId,
-                null,
-                EquipmentModificationType.INSTALLATION,
-                "Installed auxiliary lighting",
-                Instant.parse("2026-08-01T12:00:00Z"),
-                Instant.parse("2026-09-01T12:00:00Z")
-        ));
+        recordingService.record(
+                organizationId,
+                new EquipmentModification(
+                        modificationId,
+                        equipmentId,
+                        null,
+                        EquipmentModificationType.INSTALLATION,
+                        "Installed auxiliary lighting",
+                        Instant.parse("2026-08-01T12:00:00Z"),
+                        Instant.parse("2026-09-01T12:00:00Z")
+                )
+        );
 
-        // Fail only the REMOVED event insertion.
         doThrow(new IllegalStateException(
                 "Simulated lifecycle event failure"
         )).when(jdbcRepository).insertEvent(
+                eq(organizationId),
                 argThat((EquipmentModificationEvent event) ->
                         event != null
                                 && event.type() ==
@@ -83,8 +92,6 @@ class EquipmentModificationRemovalRollbackTest {
                 )
         );
 
-        // Use a savepoint-backed nested transaction so we can
-        // inspect the state after the failed operation.
         TransactionTemplate transaction =
                 new TransactionTemplate(transactionManager);
 
@@ -96,6 +103,7 @@ class EquipmentModificationRemovalRollbackTest {
                 IllegalStateException.class,
                 () -> transaction.executeWithoutResult(status ->
                         removalService.remove(
+                                organizationId,
                                 modificationId,
                                 Instant.parse("2026-11-01T12:00:00Z")
                         )
@@ -103,20 +111,23 @@ class EquipmentModificationRemovalRollbackTest {
         );
 
         EquipmentModification modification =
-                repository.findById(modificationId).orElseThrow();
+                repository.findById(
+                        organizationId,
+                        modificationId
+                ).orElseThrow();
 
-        // The removed_at update must have rolled back.
         assertNull(modification.removedAt());
 
-        // The original RECORDED event must remain.
-        var events =
-                repository.findEventsByModificationId(modificationId);
+        var events = repository.findEventsByModificationId(
+                organizationId,
+                modificationId
+        );
 
         assertEquals(1, events.size());
 
         assertEquals(
                 EquipmentModificationEventType.RECORDED,
-                events.get(0).type()
+                events.getFirst().type()
         );
     }
 }

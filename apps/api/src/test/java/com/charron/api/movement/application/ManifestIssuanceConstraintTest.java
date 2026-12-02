@@ -1,5 +1,8 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.ManifestLifecycleEvent;
 import com.charron.api.movement.domain.ManifestStatus;
 import com.charron.api.movement.domain.Movement;
@@ -23,6 +26,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @Transactional
 class ManifestIssuanceConstraintTest {
 
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+
     @Autowired
     private MovementRepository movementRepository;
 
@@ -41,6 +50,7 @@ class ManifestIssuanceConstraintTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = createMovement();
     }
@@ -55,7 +65,7 @@ class ManifestIssuanceConstraintTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(created);
+        movementRepository.save(organizationId, created);
 
         return created;
     }
@@ -63,6 +73,7 @@ class ManifestIssuanceConstraintTest {
     private MovementManifest generateManifest(UUID movementId) {
 
         return manifestService.generateAndPersist(
+                organizationId,
                 movementId
         );
     }
@@ -86,7 +97,7 @@ class ManifestIssuanceConstraintTest {
                         "Direct database transition test"
                 );
 
-        eventRepository.save(event);
+        eventRepository.save(organizationId, event);
 
         return event;
     }
@@ -128,7 +139,7 @@ class ManifestIssuanceConstraintTest {
     ) {
 
         return lifecycleService
-                .getLifecycle(manifest.id())
+                .getLifecycle(organizationId, manifest.id())
                 .status();
     }
 
@@ -154,6 +165,7 @@ class ManifestIssuanceConstraintTest {
 
         assertTrue(
                 eventRepository.findById(
+                        organizationId,
                         issued.id()
                 ).isPresent()
         );

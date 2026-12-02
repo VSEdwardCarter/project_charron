@@ -1,7 +1,8 @@
-
 package com.charron.api.loading.web;
 
 import com.charron.api.loading.application.LoadingPreviewService;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -17,8 +18,12 @@ class LoadingPreviewControllerTest {
         LoadingPreviewService service =
                 mock(LoadingPreviewService.class);
 
+        var authorizationService = mock(OrganizationAuthorizationService.class);
+        var principal = new CharronNativePrincipal(UUID.randomUUID());
+        UUID organizationId = UUID.randomUUID();
+
         LoadingPreviewController controller =
-                new LoadingPreviewController(service);
+                new LoadingPreviewController(service, authorizationService);
 
         UUID cargoSpaceId = UUID.randomUUID();
 
@@ -46,13 +51,13 @@ class LoadingPreviewControllerTest {
                         List.of()
                 );
 
-        when(service.preview(request)).thenReturn(expected);
+        when(service.preview(organizationId, request)).thenReturn(expected);
 
         LoadingPreviewResponse actual =
-                controller.preview(request);
+                controller.preview(organizationId, principal, request);
 
         assertSame(expected, actual);
-        verify(service).preview(request);
+        verify(service).preview(organizationId, request);
         verifyNoMoreInteractions(service);
     }
 }

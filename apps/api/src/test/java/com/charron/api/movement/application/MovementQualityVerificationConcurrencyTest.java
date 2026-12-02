@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
 import com.charron.api.movement.domain.MovementEquipmentRole;
@@ -22,6 +24,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class MovementQualityVerificationConcurrencyTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -55,6 +60,7 @@ class MovementQualityVerificationConcurrencyTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         assertEquals(
                 "charron_test",
@@ -72,7 +78,7 @@ class MovementQualityVerificationConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
     }
 
     private TransactionTemplate transaction() {
@@ -93,16 +99,19 @@ class MovementQualityVerificationConcurrencyTest {
 
         MovementManifest manifest =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 reviewerId,
                 "QA/QC concurrency review"
         );
 
         lifecycleService.issue(
+                organizationId,
                 manifest.id(),
                 issuerId,
                 "QA/QC concurrency issuance"
@@ -117,6 +126,7 @@ class MovementQualityVerificationConcurrencyTest {
     ) {
 
         verificationService.complete(
+                organizationId,
                 movement.id(),
                 manifest.id(),
                 reviewerId,
@@ -133,6 +143,7 @@ class MovementQualityVerificationConcurrencyTest {
 
         return verificationRepository
                 .existsForCurrentOperationalRevision(
+                        organizationId,
                         manifest.id()
                 );
     }
@@ -174,16 +185,19 @@ class MovementQualityVerificationConcurrencyTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO equipment (
+                    organization_id,
                     id, name, category
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "QA/QC Concurrency Trailer",
                 "TRAILER"
         );
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -365,6 +379,7 @@ class MovementQualityVerificationConcurrencyTest {
 
         assertFalse(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -373,6 +388,7 @@ class MovementQualityVerificationConcurrencyTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isStale()
         );
@@ -411,6 +427,7 @@ class MovementQualityVerificationConcurrencyTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );
@@ -447,6 +464,7 @@ class MovementQualityVerificationConcurrencyTest {
 
         assertTrue(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -512,6 +530,7 @@ class MovementQualityVerificationConcurrencyTest {
         assertEquals(
                 "Austin, TX",
                 movementRepository.findById(
+                        organizationId,
                         movement.id()
                 ).orElseThrow().destination()
         );
@@ -558,6 +577,7 @@ class MovementQualityVerificationConcurrencyTest {
 
         assertTrue(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -589,6 +609,7 @@ class MovementQualityVerificationConcurrencyTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );
@@ -613,6 +634,7 @@ class MovementQualityVerificationConcurrencyTest {
 
         assertFalse(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -634,6 +656,7 @@ class MovementQualityVerificationConcurrencyTest {
         assertEquals(
                 1,
                 verificationService.getHistory(
+                        organizationId,
                         movement.id(),
                         manifest.id()
                 ).size()

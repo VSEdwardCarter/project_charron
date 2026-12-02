@@ -26,6 +26,7 @@ public class JdbcMovementManifestRepository
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper
     ) {
+
         this.jdbcTemplate = Objects.requireNonNull(
                 jdbcTemplate,
                 "JdbcTemplate is required"
@@ -43,14 +44,15 @@ public class JdbcMovementManifestRepository
             );
 
     @Override
-    public void save(MovementManifest manifest) {
+    public void save(
+            UUID organizationId,
+            MovementManifest manifest
+    ) {
 
-        Objects.requireNonNull(
-                manifest,
-                "Movement manifest is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(manifest);
 
-        jdbcTemplate.update("""
+        int rows = jdbcTemplate.update("""
                 INSERT INTO movement_manifests (
                     id,
                     movement_id,
@@ -58,43 +60,61 @@ public class JdbcMovementManifestRepository
                     snapshot,
                     generated_at
                 )
-                VALUES (?, ?, ?, CAST(? AS jsonb), ?)
+                SELECT
+                    ?,
+                    m.id,
+                    ?,
+                    CAST(? AS jsonb),
+                    ?
+                FROM movements m
+                WHERE m.organization_id = ?
+                  AND m.id = ?
                 """,
                 manifest.id(),
-                manifest.movementId(),
                 manifest.version(),
                 serialize(manifest),
-                Timestamp.from(manifest.generatedAt())
+                Timestamp.from(manifest.generatedAt()),
+                organizationId,
+                manifest.movementId()
         );
+
+        if (rows != 1) {
+            throw new IllegalStateException(
+                    "Movement not found in organization"
+            );
+        }
     }
 
     @Override
     public Optional<MovementManifest> findById(
+            UUID organizationId,
             UUID manifestId
     ) {
 
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(manifestId);
 
-        List<MovementManifest> results =
-                jdbcTemplate.query("""
-                        SELECT snapshot
-                        FROM movement_manifests
-                        WHERE id = ?
-                        """,
-                        rowMapper,
-                        manifestId
-                );
-
-        return results.stream().findFirst();
+        return jdbcTemplate.query("""
+                SELECT mm.snapshot
+                FROM movement_manifests mm
+                JOIN movements m ON m.id = mm.movement_id
+                WHERE m.organization_id = ?
+                  AND mm.id = ?
+                """,
+                rowMapper,
+                organizationId,
+                manifestId
+        ).stream().findFirst();
     }
-
 
     @Override
     public Optional<MovementManifest> findByMovementIdAndVersion(
+            UUID organizationId,
             UUID movementId,
             int version
     ) {
 
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId);
 
         if (version < 1) {
@@ -103,72 +123,86 @@ public class JdbcMovementManifestRepository
             );
         }
 
-        List<MovementManifest> results =
-                jdbcTemplate.query("""
-                        SELECT snapshot
-                        FROM movement_manifests
-                        WHERE movement_id = ?
-                          AND version = ?
-                        """,
-                        rowMapper,
-                        movementId,
-                        version
-                );
-
-        return results.stream().findFirst();
+        return jdbcTemplate.query("""
+                SELECT mm.snapshot
+                FROM movement_manifests mm
+                JOIN movements m ON m.id = mm.movement_id
+                WHERE m.organization_id = ?
+                  AND m.id = ?
+                  AND mm.version = ?
+                """,
+                rowMapper,
+                organizationId,
+                movementId,
+                version
+        ).stream().findFirst();
     }
 
     @Override
     public Optional<MovementManifest> findLatestByMovementId(
+            UUID organizationId,
             UUID movementId
     ) {
 
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId);
 
-        List<MovementManifest> results =
-                jdbcTemplate.query("""
-                        SELECT snapshot
-                        FROM movement_manifests
-                        WHERE movement_id = ?
-                        ORDER BY version DESC
-                        LIMIT 1
-                        """,
-                        rowMapper,
-                        movementId
-                );
-
-        return results.stream().findFirst();
+        return jdbcTemplate.query("""
+                SELECT mm.snapshot
+                FROM movement_manifests mm
+                JOIN movements m ON m.id = mm.movement_id
+                WHERE m.organization_id = ?
+                  AND m.id = ?
+                ORDER BY mm.version DESC
+                LIMIT 1
+                """,
+                rowMapper,
+                organizationId,
+                movementId
+        ).stream().findFirst();
     }
 
     @Override
     public List<MovementManifest> findByMovementId(
+            UUID organizationId,
             UUID movementId
     ) {
 
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId);
 
         return jdbcTemplate.query("""
-                SELECT snapshot
-                FROM movement_manifests
-                WHERE movement_id = ?
-                ORDER BY version DESC
+                SELECT mm.snapshot
+                FROM movement_manifests mm
+                JOIN movements m ON m.id = mm.movement_id
+                WHERE m.organization_id = ?
+                  AND m.id = ?
+                ORDER BY mm.version DESC
                 """,
                 rowMapper,
+                organizationId,
                 movementId
         );
     }
 
     @Override
-    public int findLatestVersion(UUID movementId) {
+    public int findLatestVersion(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId);
 
         Integer version = jdbcTemplate.queryForObject("""
-                SELECT COALESCE(MAX(version), 0)
-                FROM movement_manifests
-                WHERE movement_id = ?
+                SELECT COALESCE(MAX(mm.version), 0)
+                FROM movement_manifests mm
+                JOIN movements m ON m.id = mm.movement_id
+                WHERE m.organization_id = ?
+                  AND m.id = ?
                 """,
                 Integer.class,
+                organizationId,
                 movementId
         );
 
@@ -178,8 +212,11 @@ public class JdbcMovementManifestRepository
     private String serialize(MovementManifest manifest) {
 
         try {
+
             return jsonMapper.writeValueAsString(manifest);
+
         } catch (Exception exception) {
+
             throw new IllegalStateException(
                     "Unable to serialize movement manifest: "
                             + manifest.id(),
@@ -191,11 +228,14 @@ public class JdbcMovementManifestRepository
     private MovementManifest deserialize(String snapshot) {
 
         try {
+
             return jsonMapper.readValue(
                     snapshot,
                     MovementManifest.class
             );
+
         } catch (Exception exception) {
+
             throw new IllegalStateException(
                     "Unable to deserialize movement manifest",
                     exception

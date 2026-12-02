@@ -1,5 +1,6 @@
 package com.charron.api.movement.infrastructure;
 
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.movement.application.ManifestLifecycleEventRepository;
 import com.charron.api.movement.application.MovementManifestRepository;
 import com.charron.api.movement.application.MovementRepository;
@@ -28,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class JdbcManifestLifecycleEventRepositoryTest {
+    private UUID organizationId;
+
 
     @Autowired
     private ManifestLifecycleEventRepository repository;
@@ -50,6 +53,7 @@ class JdbcManifestLifecycleEventRepositoryTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         Movement movement = Movement.plan(
                 "TEST-LIFECYCLE-" + UUID.randomUUID(),
@@ -59,7 +63,7 @@ class JdbcManifestLifecycleEventRepositoryTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         manifest = new MovementManifest(
                 UUID.randomUUID(),
@@ -76,7 +80,7 @@ class JdbcManifestLifecycleEventRepositoryTest {
                 generatedAt
         );
 
-        manifestRepository.save(manifest);
+        manifestRepository.save(organizationId, manifest);
     }
 
     private ManifestLifecycleEvent event(
@@ -132,10 +136,10 @@ class JdbcManifestLifecycleEventRepositoryTest {
 
         ManifestLifecycleEvent event = review();
 
-        repository.save(event);
+        repository.save(organizationId, event);
 
         ManifestLifecycleEvent restored =
-                repository.findById(event.id())
+                repository.findById(organizationId, event.id())
                         .orElseThrow();
 
         assertEquals(event, restored);
@@ -151,16 +155,16 @@ class JdbcManifestLifecycleEventRepositoryTest {
                 null
         );
 
-        repository.save(event);
+        repository.save(organizationId, event);
 
         assertEquals(
                 event,
-                repository.findById(event.id())
+                repository.findById(organizationId, event.id())
                         .orElseThrow()
         );
 
         assertNull(
-                repository.findById(event.id())
+                repository.findById(organizationId, event.id())
                         .orElseThrow()
                         .remarks()
         );
@@ -173,13 +177,13 @@ class JdbcManifestLifecycleEventRepositoryTest {
         ManifestLifecycleEvent issue = issue();
         ManifestLifecycleEvent supersede = supersede();
 
-        repository.save(review);
-        repository.save(issue);
-        repository.save(supersede);
+        repository.save(organizationId, review);
+        repository.save(organizationId, issue);
+        repository.save(organizationId, supersede);
 
         assertEquals(
                 List.of(review, issue, supersede),
-                repository.findByManifestId(manifest.id())
+                repository.findByManifestId(organizationId, manifest.id())
         );
     }
 
@@ -200,12 +204,12 @@ class JdbcManifestLifecycleEventRepositoryTest {
                 null
         );
 
-        repository.save(review);
-        repository.save(issue);
+        repository.save(organizationId, review);
+        repository.save(organizationId, issue);
 
         assertEquals(
                 List.of(review, issue),
-                repository.findByManifestId(manifest.id())
+                repository.findByManifestId(organizationId, manifest.id())
         );
     }
 
@@ -214,7 +218,7 @@ class JdbcManifestLifecycleEventRepositoryTest {
 
         assertTrue(
                 repository.findById(
-                        UUID.randomUUID()
+                        organizationId, UUID.randomUUID()
                 ).isEmpty()
         );
     }
@@ -224,7 +228,7 @@ class JdbcManifestLifecycleEventRepositoryTest {
 
         assertTrue(
                 repository.findByManifestId(
-                        manifest.id()
+                        organizationId, manifest.id()
                 ).isEmpty()
         );
     }
@@ -234,11 +238,11 @@ class JdbcManifestLifecycleEventRepositoryTest {
 
         ManifestLifecycleEvent event = review();
 
-        repository.save(event);
+        repository.save(organizationId, event);
 
         DataIntegrityViolationException exception = assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.save(event)
+                () -> repository.save(organizationId, event)
         );
 
         assertTrue(
@@ -251,11 +255,11 @@ class JdbcManifestLifecycleEventRepositoryTest {
     @Test
     void rejectsDuplicateLifecycleTransition() {
 
-        repository.save(review());
+        repository.save(organizationId, review());
 
         DataIntegrityViolationException exception = assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.save(review())
+                () -> repository.save(organizationId, review())
         );
 
         assertTrue(
@@ -280,8 +284,8 @@ class JdbcManifestLifecycleEventRepositoryTest {
                 );
 
         assertThrows(
-                DataIntegrityViolationException.class,
-                () -> repository.save(event)
+                IllegalStateException.class,
+                () -> repository.save(organizationId, event)
         );
     }
 
@@ -320,7 +324,7 @@ class JdbcManifestLifecycleEventRepositoryTest {
 
         ManifestLifecycleEvent event = review();
 
-        repository.save(event);
+        repository.save(organizationId, event);
 
         DataAccessException exception = assertThrows(
                 DataAccessException.class,
@@ -348,7 +352,7 @@ class JdbcManifestLifecycleEventRepositoryTest {
 
         ManifestLifecycleEvent event = review();
 
-        repository.save(event);
+        repository.save(organizationId, event);
 
         DataAccessException exception = assertThrows(
                 DataAccessException.class,
@@ -372,15 +376,15 @@ class JdbcManifestLifecycleEventRepositoryTest {
     @Test
     void reconstructsLifecycleFromPersistedHistory() {
 
-        repository.save(review());
-        repository.save(issue());
-        repository.save(supersede());
+        repository.save(organizationId, review());
+        repository.save(organizationId, issue());
+        repository.save(organizationId, supersede());
 
         ManifestLifecycle lifecycle =
                 ManifestLifecycle.reconstruct(
                         manifest,
                         repository.findByManifestId(
-                                manifest.id()
+                                organizationId, manifest.id()
                         )
                 );
 

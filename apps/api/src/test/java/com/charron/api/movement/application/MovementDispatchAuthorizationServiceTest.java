@@ -21,6 +21,8 @@ import static org.mockito.Mockito.*;
 
 class MovementDispatchAuthorizationServiceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementRepository movementRepository;
 
     private MovementManifestRepository manifestRepository;
@@ -107,6 +109,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 movementRepository.findByIdForUpdate(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -115,6 +118,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 movementRepository.findById(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -123,6 +127,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 movementRepository.findOperationalRevision(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -134,6 +139,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -142,7 +148,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 lifecycleService
-                        .getLifecycle(manifestId)
+                        .getLifecycle(organizationId, manifestId)
                         .status()
         ).thenReturn(
                 ManifestStatus.ISSUED
@@ -152,7 +158,7 @@ class MovementDispatchAuthorizationServiceTest {
     private void configureReadyAssessment() {
 
         when(
-                assessmentService.assess(movementId)
+                assessmentService.assess(organizationId, movementId)
         ).thenReturn(
                 new DispatchAssessment(
                         movementId,
@@ -164,7 +170,7 @@ class MovementDispatchAuthorizationServiceTest {
     private void configureBlockingAssessment() {
 
         when(
-                assessmentService.assess(movementId)
+                assessmentService.assess(organizationId, movementId)
         ).thenReturn(
                 new DispatchAssessment(
                         movementId,
@@ -182,6 +188,7 @@ class MovementDispatchAuthorizationServiceTest {
     private MovementDispatchAuthorization authorize() {
 
         return service.authorize(
+                organizationId,
                 movementId,
                 manifestId,
                 authorizedBy,
@@ -269,7 +276,7 @@ class MovementDispatchAuthorizationServiceTest {
         );
 
         verify(authorizationRepository)
-                .save(authorization);
+                .save(organizationId, authorization);
     }
 
     @Test
@@ -278,13 +285,13 @@ class MovementDispatchAuthorizationServiceTest {
         authorize();
 
         verify(movementRepository, never())
-                .save(any());
+                .save(eq(organizationId), any());
 
         verify(movementRepository)
-                .findByIdForUpdate(movementId);
+                .findByIdForUpdate(organizationId, movementId);
 
         verify(movementRepository)
-                .findOperationalRevision(movementId);
+                .findOperationalRevision(organizationId, movementId);
 
         verifyNoMoreInteractions(movementRepository);
     }
@@ -303,26 +310,26 @@ class MovementDispatchAuthorizationServiceTest {
         );
 
         order.verify(movementRepository)
-                .findByIdForUpdate(movementId);
+                .findByIdForUpdate(organizationId, movementId);
 
         order.verify(movementRepository)
-                .findOperationalRevision(movementId);
+                .findOperationalRevision(organizationId, movementId);
 
         order.verify(manifestRepository)
-                .findByMovementId(movementId);
+                .findByMovementId(organizationId, movementId);
 
         order.verify(assessmentService)
-                .assess(movementId);
+                .assess(organizationId, movementId);
 
         order.verify(authorizationRepository)
-                .save(authorization);
+                .save(organizationId, authorization);
     }
 
     @Test
     void permitsAuthorizationWithNonBlockingFindings() {
 
         when(
-                assessmentService.assess(movementId)
+                assessmentService.assess(organizationId, movementId)
         ).thenReturn(
                 new DispatchAssessment(
                         movementId,
@@ -345,7 +352,7 @@ class MovementDispatchAuthorizationServiceTest {
                 authorize();
 
         verify(authorizationRepository)
-                .save(authorization);
+                .save(organizationId, authorization);
     }
 
     // ========================================================
@@ -358,6 +365,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.authorize(
+                        organizationId,
                         null,
                         manifestId,
                         authorizedBy,
@@ -375,6 +383,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.authorize(
+                        organizationId,
                         movementId,
                         null,
                         authorizedBy,
@@ -392,6 +401,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.authorize(
+                        organizationId,
                         movementId,
                         manifestId,
                         null,
@@ -409,6 +419,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.authorize(
+                        organizationId,
                         movementId,
                         manifestId,
                         authorizedBy,
@@ -429,6 +440,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 movementRepository.findByIdForUpdate(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(Optional.empty());
@@ -460,6 +472,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 movementRepository.findOperationalRevision(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(Optional.empty());
@@ -477,6 +490,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 movementRepository.findOperationalRevision(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -504,6 +518,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(List.of());
@@ -521,7 +536,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 lifecycleService
-                        .getLifecycle(manifestId)
+                        .getLifecycle(organizationId, manifestId)
                         .status()
         ).thenReturn(ManifestStatus.DRAFT);
 
@@ -547,6 +562,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -555,7 +571,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 lifecycleService
-                        .getLifecycle(secondManifestId)
+                        .getLifecycle(organizationId, secondManifestId)
                         .status()
         ).thenReturn(ManifestStatus.ISSUED);
 
@@ -576,6 +592,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertConflict(
                 "ISSUED_MANIFEST_CHANGED",
                 () -> service.authorize(
+                        organizationId,
                         movementId,
                         differentManifestId,
                         authorizedBy,
@@ -629,6 +646,7 @@ class MovementDispatchAuthorizationServiceTest {
         when(
                 authorizationRepository
                         .findForOperationalRevision(
+                                organizationId,
                                 movementId,
                                 manifestId,
                                 OPERATIONAL_REVISION
@@ -640,15 +658,16 @@ class MovementDispatchAuthorizationServiceTest {
         assertEquals(
                 authorization,
                 service.requireCurrentAuthorization(
+                        organizationId,
                         movementId
                 )
         );
 
         verify(assessmentService)
-                .assess(movementId);
+                .assess(organizationId, movementId);
 
         verify(authorizationRepository, never())
-                .save(any());
+                .save(eq(organizationId), any());
     }
 
     @Test
@@ -657,6 +676,7 @@ class MovementDispatchAuthorizationServiceTest {
         when(
                 authorizationRepository
                         .findForOperationalRevision(
+                                organizationId,
                                 movementId,
                                 manifestId,
                                 OPERATIONAL_REVISION
@@ -665,6 +685,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 authorizationRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(List.of());
@@ -672,6 +693,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertConflict(
                 "DISPATCH_AUTHORIZATION_REQUIRED",
                 () -> service.requireCurrentAuthorization(
+                        organizationId,
                         movementId
                 )
         );
@@ -690,6 +712,7 @@ class MovementDispatchAuthorizationServiceTest {
         when(
                 authorizationRepository
                         .findForOperationalRevision(
+                                organizationId,
                                 movementId,
                                 manifestId,
                                 OPERATIONAL_REVISION
@@ -698,6 +721,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 authorizationRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -707,6 +731,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertConflict(
                 "DISPATCH_AUTHORIZATION_STALE",
                 () -> service.requireCurrentAuthorization(
+                        organizationId,
                         movementId
                 )
         );
@@ -725,6 +750,7 @@ class MovementDispatchAuthorizationServiceTest {
         when(
                 authorizationRepository
                         .findForOperationalRevision(
+                                organizationId,
                                 movementId,
                                 manifestId,
                                 OPERATIONAL_REVISION
@@ -738,6 +764,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertConflict(
                 "DISPATCH_READINESS_BLOCKED",
                 () -> service.requireCurrentAuthorization(
+                        organizationId,
                         movementId
                 )
         );
@@ -752,6 +779,7 @@ class MovementDispatchAuthorizationServiceTest {
         assertConflict(
                 "MOVEMENT_NOT_PLANNED",
                 () -> service.requireCurrentAuthorization(
+                        organizationId,
                         movementId
                 )
         );
@@ -767,7 +795,7 @@ class MovementDispatchAuthorizationServiceTest {
     void returnsEligibleAuthorizationReviewContext() {
 
         DispatchAuthorizationContext context =
-                service.getReviewContext(movementId);
+                service.getReviewContext(organizationId, movementId);
 
         assertEquals(
                 movementId,
@@ -796,12 +824,13 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(List.of());
 
         DispatchAuthorizationContext context =
-                service.getReviewContext(movementId);
+                service.getReviewContext(organizationId, movementId);
 
         assertNull(context.manifestId());
 
@@ -816,7 +845,7 @@ class MovementDispatchAuthorizationServiceTest {
         configureBlockingAssessment();
 
         DispatchAuthorizationContext context =
-                service.getReviewContext(movementId);
+                service.getReviewContext(organizationId, movementId);
 
         assertEquals(
                 manifestId,
@@ -846,6 +875,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -854,12 +884,12 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 lifecycleService
-                        .getLifecycle(secondManifestId)
+                        .getLifecycle(organizationId, secondManifestId)
                         .status()
         ).thenReturn(ManifestStatus.ISSUED);
 
         DispatchAuthorizationContext context =
-                service.getReviewContext(movementId);
+                service.getReviewContext(organizationId, movementId);
 
         assertNull(context.manifestId());
 
@@ -872,12 +902,12 @@ class MovementDispatchAuthorizationServiceTest {
     void rejectsReviewContextForUnknownMovement() {
 
         when(
-                movementRepository.findById(movementId)
+                movementRepository.findById(organizationId, movementId)
         ).thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> service.getReviewContext(movementId)
+                () -> service.getReviewContext(organizationId, movementId)
         );
 
         verifyNoInteractions(
@@ -905,6 +935,7 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 authorizationRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -912,7 +943,7 @@ class MovementDispatchAuthorizationServiceTest {
         );
 
         List<MovementDispatchAuthorization> history =
-                service.getHistory(movementId);
+                service.getHistory(organizationId, movementId);
 
         assertEquals(
                 List.of(current, historical),
@@ -925,12 +956,13 @@ class MovementDispatchAuthorizationServiceTest {
 
         when(
                 authorizationRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(List.of());
 
         assertTrue(
-                service.getHistory(movementId).isEmpty()
+                service.getHistory(organizationId, movementId).isEmpty()
         );
     }
 
@@ -938,12 +970,12 @@ class MovementDispatchAuthorizationServiceTest {
     void rejectsHistoryRequestForUnknownMovement() {
 
         when(
-                movementRepository.findById(movementId)
+                movementRepository.findById(organizationId, movementId)
         ).thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> service.getHistory(movementId)
+                () -> service.getHistory(organizationId, movementId)
         );
 
         verifyNoInteractions(authorizationRepository);

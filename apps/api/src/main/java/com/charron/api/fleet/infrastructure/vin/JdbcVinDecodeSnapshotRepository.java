@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.infrastructure.vin;
 
 import com.charron.api.fleet.application.VinDecodeSnapshot;
@@ -44,25 +43,16 @@ public class JdbcVinDecodeSnapshotRepository
 
     @Override
     public void save(
+            UUID organizationId,
             UUID equipmentId,
             VinDecodeSnapshot snapshot
     ) {
-        Objects.requireNonNull(
-                equipmentId,
-                "Equipment ID is required"
-        );
-        Objects.requireNonNull(
-                snapshot,
-                "VIN snapshot is required"
-        );
-        Objects.requireNonNull(
-                snapshot.decodedVehicle(),
-                "Decoded vehicle is required"
-        );
-        Objects.requireNonNull(
-                snapshot.rawResponse(),
-                "Raw VIN response is required"
-        );
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipmentId);
+        Objects.requireNonNull(snapshot);
+        Objects.requireNonNull(snapshot.decodedVehicle());
+        Objects.requireNonNull(snapshot.rawResponse());
 
         String normalizedJson = jsonMapper.writeValueAsString(
                 snapshot.decodedVehicle()
@@ -72,7 +62,7 @@ public class JdbcVinDecodeSnapshotRepository
                 prepareRawResponse(snapshot.rawResponse())
         );
 
-        String sql = """
+        int rows = jdbcTemplate.update("""
                 INSERT INTO equipment_vin_decodes (
                     id,
                     equipment_id,
@@ -82,22 +72,22 @@ public class JdbcVinDecodeSnapshotRepository
                     decoded_vehicle,
                     raw_response
                 )
-                VALUES (
-                    ?, ?, ?, ?, ?,
+                SELECT
+                    ?, e.id, ?, ?, ?,
                     CAST(? AS jsonb),
                     CAST(? AS jsonb)
-                )
-                """;
-
-        int rows = jdbcTemplate.update(
-                sql,
+                FROM equipment e
+                WHERE e.organization_id = ?
+                  AND e.id = ?
+                """,
                 UUID.randomUUID(),
-                equipmentId,
                 snapshot.decodedVehicle().vin(),
                 DECODER_SOURCE,
                 decoderVersion,
                 normalizedJson,
-                rawJson
+                rawJson,
+                organizationId,
+                equipmentId
         );
 
         if (rows != 1) {
@@ -109,26 +99,26 @@ public class JdbcVinDecodeSnapshotRepository
 
     @Override
     public Optional<VinDecodeSnapshot> findLatestByEquipmentId(
+            UUID organizationId,
             UUID equipmentId
     ) {
-        Objects.requireNonNull(
-                equipmentId,
-                "Equipment ID is required"
-        );
 
-        String sql = """
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipmentId);
+
+        return jdbcTemplate.query("""
                 SELECT
-                    decoded_vehicle::text AS decoded_vehicle,
-                    raw_response::text AS raw_response
-                FROM equipment_vin_decodes
-                WHERE equipment_id = ?
-                ORDER BY decoded_at DESC, id DESC
+                    d.decoded_vehicle::text AS decoded_vehicle,
+                    d.raw_response::text AS raw_response
+                FROM equipment_vin_decodes d
+                JOIN equipment e ON e.id = d.equipment_id
+                WHERE e.organization_id = ?
+                  AND e.id = ?
+                ORDER BY d.decoded_at DESC, d.id DESC
                 LIMIT 1
-                """;
-
-        return jdbcTemplate.query(
-                sql,
+                """,
                 rs -> {
+
                     if (!rs.next()) {
                         return Optional.empty();
                     }
@@ -153,6 +143,7 @@ public class JdbcVinDecodeSnapshotRepository
                             )
                     );
                 },
+                organizationId,
                 equipmentId
         );
     }
@@ -160,12 +151,15 @@ public class JdbcVinDecodeSnapshotRepository
     private static List<Map<String, Object>> prepareRawResponse(
             List<Map<String, Object>> rawResponse
     ) {
+
         List<Map<String, Object>> result = new ArrayList<>();
 
         for (Map<String, Object> row : rawResponse) {
+
             Map<String, Object> converted = new LinkedHashMap<>();
 
             for (Map.Entry<String, Object> entry : row.entrySet()) {
+
                 Object value = entry.getValue();
 
                 if (value instanceof Timestamp timestamp) {

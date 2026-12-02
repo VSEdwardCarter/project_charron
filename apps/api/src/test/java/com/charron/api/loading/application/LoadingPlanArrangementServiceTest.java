@@ -1,10 +1,11 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.loading.domain.LoadingPlan;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
 import com.charron.api.loading.domain.LoadingPlanCargo;
+
 import tools.jackson.databind.json.JsonMapper;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -25,6 +26,7 @@ class LoadingPlanArrangementServiceTest {
     private LoadingMovementLock movementLock;
     private LoadingPlanArrangementService service;
 
+    private UUID organizationId;
     private UUID planId;
     private UUID movementId;
     private UUID cargoSpaceId;
@@ -32,6 +34,7 @@ class LoadingPlanArrangementServiceTest {
 
     @BeforeEach
     void setUp() {
+
         repository = mock(LoadingPlanArrangementRepository.class);
         loadingPlanService = mock(LoadingPlanService.class);
         cargoRepository = mock(LoadingPlanCargoRepository.class);
@@ -45,7 +48,7 @@ class LoadingPlanArrangementServiceTest {
                 movementLock
         );
 
-        planId = UUID.randomUUID();
+        organizationId = UUID.randomUUID();
         movementId = UUID.randomUUID();
         cargoSpaceId = UUID.randomUUID();
         cargoId = UUID.randomUUID();
@@ -56,19 +59,23 @@ class LoadingPlanArrangementServiceTest {
                 cargoSpaceId
         );
 
-        when(loadingPlanService.getById(planId))
+        planId = plan.id();
+
+        when(loadingPlanService.getById(organizationId, planId))
                 .thenReturn(plan);
 
-        when(movementLock.acquire(movementId))
+        when(movementLock.acquire(organizationId, movementId))
                 .thenReturn(true);
 
-        when(cargoRepository.findByLoadingPlanId(planId))
-                .thenReturn(List.of(
-                        LoadingPlanCargo.create(planId, cargoId, 3)
-                ));
+        when(cargoRepository.findByLoadingPlanId(
+                organizationId, planId
+        )).thenReturn(List.of(
+                LoadingPlanCargo.create(planId, cargoId, 3)
+        ));
     }
 
     private String request(int quantity) {
+
         return """
                 {
                   "cargoSpaceId": "%s",
@@ -88,6 +95,7 @@ class LoadingPlanArrangementServiceTest {
     }
 
     private String preview(String status) {
+
         return """
                 {
                   "cargoSpaceId": "%s",
@@ -100,7 +108,9 @@ class LoadingPlanArrangementServiceTest {
 
     @Test
     void savesMatchingArrangement() {
+
         LoadingPlanArrangement result = service.save(
+                organizationId,
                 planId,
                 request(3),
                 preview("VALID")
@@ -110,25 +120,28 @@ class LoadingPlanArrangementServiceTest {
         assertEquals("VALID", result.status());
         assertEquals(1, result.formatVersion());
 
-        verify(repository).save(result);
+        verify(repository).save(organizationId, result);
     }
 
     @Test
     void rejectsMismatchedQuantity() {
+
         assertThrows(
                 LoadingPlanConflictException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         request(2),
                         preview("VALID")
                 )
         );
 
-        verify(repository, never()).save(any());
+        verify(repository, never()).save(any(), any());
     }
 
     @Test
     void rejectsWrongRequestCargoSpace() {
+
         String invalidRequest = request(3).replace(
                 cargoSpaceId.toString(),
                 UUID.randomUUID().toString()
@@ -137,17 +150,19 @@ class LoadingPlanArrangementServiceTest {
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         invalidRequest,
                         preview("VALID")
                 )
         );
 
-        verify(repository, never()).save(any());
+        verify(repository, never()).save(any(), any());
     }
 
     @Test
     void rejectsWrongPreviewCargoSpace() {
+
         String invalidPreview = preview("VALID").replace(
                 cargoSpaceId.toString(),
                 UUID.randomUUID().toString()
@@ -156,17 +171,19 @@ class LoadingPlanArrangementServiceTest {
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         request(3),
                         invalidPreview
                 )
         );
 
-        verify(repository, never()).save(any());
+        verify(repository, never()).save(any(), any());
     }
 
     @Test
     void rejectsUnknownCargo() {
+
         String invalidRequest = request(3).replace(
                 cargoId.toString(),
                 UUID.randomUUID().toString()
@@ -175,6 +192,7 @@ class LoadingPlanArrangementServiceTest {
         assertThrows(
                 LoadingPlanConflictException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         invalidRequest,
                         preview("VALID")
@@ -184,9 +202,11 @@ class LoadingPlanArrangementServiceTest {
 
     @Test
     void rejectsUnsupportedStatus() {
+
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         request(3),
                         preview("UNKNOWN")
@@ -196,9 +216,11 @@ class LoadingPlanArrangementServiceTest {
 
     @Test
     void rejectsMalformedJson() {
+
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         "{ invalid json }",
                         preview("VALID")
@@ -208,6 +230,7 @@ class LoadingPlanArrangementServiceTest {
 
     @Test
     void rejectsMissingPlacementsArray() {
+
         String invalidPreview = """
                 {
                   "cargoSpaceId": "%s",
@@ -219,6 +242,7 @@ class LoadingPlanArrangementServiceTest {
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         request(3),
                         invalidPreview
@@ -228,6 +252,7 @@ class LoadingPlanArrangementServiceTest {
 
     @Test
     void retrievesExistingArrangement() {
+
         LoadingPlanArrangement arrangement =
                 LoadingPlanArrangement.create(
                         planId,
@@ -236,43 +261,53 @@ class LoadingPlanArrangementServiceTest {
                         "VALID"
                 );
 
-        when(repository.findByLoadingPlanId(planId))
-                .thenReturn(Optional.of(arrangement));
+        when(repository.findByLoadingPlanId(
+                organizationId, planId
+        )).thenReturn(Optional.of(arrangement));
 
         assertEquals(
                 Optional.of(arrangement),
-                service.findByLoadingPlanId(planId)
+                service.findByLoadingPlanId(
+                        organizationId, planId
+                )
         );
     }
 
     @Test
     void returnsEmptyWhenNoArrangementExists() {
+
         assertTrue(
-                service.findByLoadingPlanId(planId).isEmpty()
+                service.findByLoadingPlanId(
+                        organizationId, planId
+                ).isEmpty()
         );
     }
 
     @Test
     void rejectsUnknownLoadingPlan() {
-        when(loadingPlanService.getById(planId))
-                .thenThrow(new LoadingPlanNotFoundException(
-                        "Loading plan does not exist"
-                ));
+
+        when(loadingPlanService.getById(
+                organizationId, planId
+        )).thenThrow(new LoadingPlanNotFoundException(
+                "Loading plan does not exist"
+        ));
 
         assertThrows(
                 LoadingPlanNotFoundException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         request(3),
                         preview("VALID")
                 )
         );
 
-        verify(repository, never()).save(any());
+        verify(repository, never()).save(any(), any());
     }
 
     @Test
     void preservesOriginalSavedTimestamp() {
+
         LoadingPlanArrangement original =
                 LoadingPlanArrangement.create(
                         planId,
@@ -281,10 +316,12 @@ class LoadingPlanArrangementServiceTest {
                         "VALID"
                 );
 
-        when(repository.findByLoadingPlanId(planId))
-                .thenReturn(Optional.of(original));
+        when(repository.findByLoadingPlanId(
+                organizationId, planId
+        )).thenReturn(Optional.of(original));
 
         LoadingPlanArrangement updated = service.save(
+                organizationId,
                 planId,
                 request(3),
                 preview("INVALID")
@@ -293,13 +330,14 @@ class LoadingPlanArrangementServiceTest {
         assertEquals(original.savedAt(), updated.savedAt());
         assertEquals("INVALID", updated.status());
 
-        verify(repository).save(updated);
+        verify(repository).save(organizationId, updated);
     }
 
     @Test
     void acquiresMovementLockBeforeValidationAndPersistence() {
 
         LoadingPlanArrangement result = service.save(
+                organizationId,
                 planId,
                 request(3),
                 preview("VALID")
@@ -313,30 +351,32 @@ class LoadingPlanArrangementServiceTest {
         );
 
         order.verify(loadingPlanService)
-                .getById(planId);
+                .getById(organizationId, planId);
 
         order.verify(movementLock)
-                .acquire(movementId);
+                .acquire(organizationId, movementId);
 
         order.verify(cargoRepository)
-                .findByLoadingPlanId(planId);
+                .findByLoadingPlanId(organizationId, planId);
 
         order.verify(repository)
-                .findByLoadingPlanId(planId);
+                .findByLoadingPlanId(organizationId, planId);
 
         order.verify(repository)
-                .save(result);
+                .save(organizationId, result);
     }
 
     @Test
     void rejectsSaveWhenMovementCannotBeLocked() {
 
-        when(movementLock.acquire(movementId))
-                .thenReturn(false);
+        when(movementLock.acquire(
+                organizationId, movementId
+        )).thenReturn(false);
 
         assertThrows(
                 LoadingPlanNotFoundException.class,
                 () -> service.save(
+                        organizationId,
                         planId,
                         request(3),
                         preview("VALID")
@@ -351,7 +391,9 @@ class LoadingPlanArrangementServiceTest {
     void retrievesArrangementWithoutAcquiringMovementLock() {
 
         assertTrue(
-                service.findByLoadingPlanId(planId).isEmpty()
+                service.findByLoadingPlanId(
+                        organizationId, planId
+                ).isEmpty()
         );
 
         verifyNoInteractions(movementLock);
@@ -363,6 +405,7 @@ class LoadingPlanArrangementServiceTest {
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.save(
+                        organizationId,
                         null,
                         request(3),
                         preview("VALID")

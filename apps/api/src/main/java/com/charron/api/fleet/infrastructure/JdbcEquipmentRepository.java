@@ -1,24 +1,17 @@
-
 package com.charron.api.fleet.infrastructure;
 
-
-import com.charron.api.fleet.domain.Equipment;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
-import com.charron.api.fleet.domain.EquipmentCategory;
-import com.charron.api.fleet.application.EquipmentRepository;
 import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
-import com.charron.api.fleet.domain.EquipmentSpecifications;
-import com.charron.api.fleet.domain.WeightSpecifications;
-import com.charron.api.fleet.domain.EquipmentCapability;
-
+import com.charron.api.fleet.application.EquipmentRepository;
+import com.charron.api.fleet.domain.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
 
 import java.util.*;
 
 @Repository
 public class JdbcEquipmentRepository implements EquipmentRepository {
-
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -26,232 +19,318 @@ public class JdbcEquipmentRepository implements EquipmentRepository {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 
-
-    @Override
-    public void insertSpecifications(
-            UUID equipmentId,
-            EquipmentSpecifications specifications
-    ) {
-        Objects.requireNonNull(
-                equipmentId, "Equipment ID is required"
-        );
-        Objects.requireNonNull(
-                specifications, "Equipment specifications are required"
-        );
-
-        Dimensions dimensions = specifications.exteriorDimensions();
-        WeightSpecifications weights = specifications.weightSpecifications();
-
-        String sql = """
-            INSERT INTO equipment_specifications (
-                equipment_id,
-                length_mm,
-                width_mm,
-                height_mm,
-                weight_specifications_present,
-                empty_weight_grams,
-                gross_weight_rating_grams,
-                rated_payload_capacity_grams
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """;
-
-        int rows = jdbcTemplate.update(
-                sql,
-                equipmentId,
-                dimensions == null ? null : dimensions.lengthMm(),
-                dimensions == null ? null : dimensions.widthMm(),
-                dimensions == null ? null : dimensions.heightMm(),
-                weights != null,
-                weights == null ? null : gramsOrNull(weights.emptyWeight()),
-                weights == null ? null : gramsOrNull(weights.grossWeightRating()),
-                weights == null ? null : gramsOrNull(weights.ratedPayloadCapacity())
-        );
-
-        if (rows != 1) {
-            throw new IllegalStateException(
-                    "Expected exactly one equipment specifications row"
+    private static final RowMapper<Equipment> EQUIPMENT_MAPPER =
+            (rs, rowNum) -> new Equipment(
+                    rs.getObject("id", UUID.class),
+                    rs.getString("name"),
+                    EquipmentCategory.valueOf(
+                            rs.getString("category")
+                    ),
+                    rs.getString("vin")
             );
-        }
-    }
-
-    private static Long gramsOrNull(Weight weight) {
-        return weight == null ? null : weight.grams();
-    }
-
 
     @Override
-    public void insertIdentity(Equipment equipment) {
-        Objects.requireNonNull(
-                equipment,
-                "Equipment is required"
-        );
+    public void insertIdentity(
+            UUID organizationId,
+            Equipment equipment
+    ) {
 
-        String sql = """
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipment);
+
+        int rows = jdbcTemplate.update("""
                 INSERT INTO equipment (
+                    organization_id,
                     id,
                     name,
                     category,
                     vin
                 )
-                VALUES (?, ?, ?, ?)
-                """;
-
-        int rows = jdbcTemplate.update(
-                sql,
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                organizationId,
                 equipment.getId(),
                 equipment.getName(),
                 equipment.getCategory().name(),
                 equipment.getVin()
         );
 
-        if (rows != 1) {
-            throw new IllegalStateException(
-                    "Expected exactly one equipment row to be inserted"
-            );
-        }
-
+        requireSingleRow(rows);
     }
 
     @Override
-    public Optional<Equipment> findIdentityById(UUID id) {
-        Objects.requireNonNull(id, "Equipment ID is required");
+    public Optional<Equipment> findIdentityById(
+            UUID organizationId,
+            UUID id
+    ) {
 
-        String sql = """
-            SELECT id, name, category, vin
-            FROM equipment
-            WHERE id = ?
-            """;
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(id);
 
-        List<Equipment> results = jdbcTemplate.query(
-                sql,
-                (rs, rowNum) -> new Equipment(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("name"),
-                        EquipmentCategory.valueOf(
-                                rs.getString("category")
-                        ),
-                        rs.getString("vin")
-                ),
+        return jdbcTemplate.query("""
+                SELECT id, name, category, vin
+                FROM equipment
+                WHERE organization_id = ?
+                  AND id = ?
+                """,
+                EQUIPMENT_MAPPER,
+                organizationId,
                 id
-        );
-
-        return results.stream().findFirst();
+        ).stream().findFirst();
     }
 
-
     @Override
-    public Optional<EquipmentSpecifications> findSpecificationsByEquipmentId(
-            UUID equipmentId
+    public List<Equipment> findAllIdentities(
+            UUID organizationId
     ) {
-        Objects.requireNonNull(
-                equipmentId, "Equipment ID is required"
+
+        Objects.requireNonNull(organizationId);
+
+        return jdbcTemplate.query("""
+                SELECT id, name, category, vin
+                FROM equipment
+                WHERE organization_id = ?
+                ORDER BY name ASC, id ASC
+                """,
+                EQUIPMENT_MAPPER,
+                organizationId
         );
-
-        String sql = """
-            SELECT
-                length_mm,
-                width_mm,
-                height_mm,
-                weight_specifications_present,
-                empty_weight_grams,
-                gross_weight_rating_grams,
-                rated_payload_capacity_grams
-            FROM equipment_specifications
-            WHERE equipment_id = ?
-            """;
-
-        List<EquipmentSpecifications> results = jdbcTemplate.query(
-                sql,
-                (rs, rowNum) -> {
-                    Long lengthMm = rs.getObject("length_mm", Long.class);
-                    Long widthMm = rs.getObject("width_mm", Long.class);
-                    Long heightMm = rs.getObject("height_mm", Long.class);
-
-                    Dimensions dimensions = lengthMm == null
-                            ? null
-                            : new Dimensions(lengthMm, widthMm, heightMm);
-
-                    WeightSpecifications weights =
-                            rs.getBoolean("weight_specifications_present")
-                                    ? new WeightSpecifications(
-                                    weightOrNull(rs.getObject(
-                                            "empty_weight_grams", Long.class)),
-                                    weightOrNull(rs.getObject(
-                                            "gross_weight_rating_grams", Long.class)),
-                                    weightOrNull(rs.getObject(
-                                            "rated_payload_capacity_grams", Long.class))
-                            )
-                                    : null;
-
-                    return new EquipmentSpecifications(dimensions, weights);
-                },
-                equipmentId
-        );
-
-        return results.stream().findFirst();
     }
-
-    private static Weight weightOrNull(Long grams) {
-        return grams == null ? null : new Weight(grams);
-    }
-
 
     @Override
-    public void insertCapability(
+    public void insertSpecifications(
+            UUID organizationId,
             UUID equipmentId,
-            EquipmentCapability capability
+            EquipmentSpecifications specifications
     ) {
-        Objects.requireNonNull(
-                equipmentId, "Equipment ID is required"
+
+        persistSpecifications(
+                organizationId,
+                equipmentId,
+                specifications,
+                false
         );
-        Objects.requireNonNull(
-                capability, "Equipment capability is required"
+    }
+
+    @Override
+    public void saveSpecifications(
+            UUID organizationId,
+            UUID equipmentId,
+            EquipmentSpecifications specifications
+    ) {
+
+        persistSpecifications(
+                organizationId,
+                equipmentId,
+                specifications,
+                true
         );
+    }
+
+    private void persistSpecifications(
+            UUID organizationId,
+            UUID equipmentId,
+            EquipmentSpecifications specifications,
+            boolean upsert
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipmentId);
+        Objects.requireNonNull(specifications);
+
+        Dimensions dimensions =
+                specifications.exteriorDimensions();
+
+        WeightSpecifications weights =
+                specifications.weightSpecifications();
 
         String sql = """
-            INSERT INTO equipment_capabilities (
-                equipment_id,
-                capability
-            )
-            VALUES (?, ?)
-            """;
+                INSERT INTO equipment_specifications (
+                    equipment_id,
+                    length_mm,
+                    width_mm,
+                    height_mm,
+                    weight_specifications_present,
+                    empty_weight_grams,
+                    gross_weight_rating_grams,
+                    rated_payload_capacity_grams
+                )
+                SELECT
+                    e.id,
+                    ?, ?, ?, ?, ?, ?, ?
+                FROM equipment e
+                WHERE e.organization_id = ?
+                  AND e.id = ?
+                """;
+
+        if (upsert) {
+
+            sql += """
+                    ON CONFLICT (equipment_id)
+                    DO UPDATE SET
+                        length_mm = EXCLUDED.length_mm,
+                        width_mm = EXCLUDED.width_mm,
+                        height_mm = EXCLUDED.height_mm,
+                        weight_specifications_present =
+                            EXCLUDED.weight_specifications_present,
+                        empty_weight_grams =
+                            EXCLUDED.empty_weight_grams,
+                        gross_weight_rating_grams =
+                            EXCLUDED.gross_weight_rating_grams,
+                        rated_payload_capacity_grams =
+                            EXCLUDED.rated_payload_capacity_grams
+                    """;
+        }
 
         int rows = jdbcTemplate.update(
                 sql,
-                equipmentId,
-                capability.name()
+                dimensions == null
+                        ? null : dimensions.lengthMm(),
+                dimensions == null
+                        ? null : dimensions.widthMm(),
+                dimensions == null
+                        ? null : dimensions.heightMm(),
+                weights != null,
+                weights == null
+                        ? null : gramsOrNull(weights.emptyWeight()),
+                weights == null
+                        ? null : gramsOrNull(weights.grossWeightRating()),
+                weights == null
+                        ? null : gramsOrNull(weights.ratedPayloadCapacity()),
+                organizationId,
+                equipmentId
         );
 
-        if (rows != 1) {
-            throw new IllegalStateException(
-                    "Expected exactly one equipment capability row"
-            );
-        }
+        requireSingleRow(rows);
     }
 
+    @Override
+    public Optional<EquipmentSpecifications> findSpecificationsByEquipmentId(
+            UUID organizationId,
+            UUID equipmentId
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipmentId);
+
+        return jdbcTemplate.query("""
+                SELECT
+                    s.length_mm,
+                    s.width_mm,
+                    s.height_mm,
+                    s.weight_specifications_present,
+                    s.empty_weight_grams,
+                    s.gross_weight_rating_grams,
+                    s.rated_payload_capacity_grams
+                FROM equipment_specifications s
+                JOIN equipment e ON e.id = s.equipment_id
+                WHERE e.organization_id = ?
+                  AND e.id = ?
+                """,
+                (rs, rowNum) -> {
+
+                    Long lengthMm =
+                            rs.getObject("length_mm", Long.class);
+
+                    Long widthMm =
+                            rs.getObject("width_mm", Long.class);
+
+                    Long heightMm =
+                            rs.getObject("height_mm", Long.class);
+
+                    Dimensions dimensions =
+                            lengthMm == null
+                                    ? null
+                                    : new Dimensions(
+                                    lengthMm,
+                                    widthMm,
+                                    heightMm
+                            );
+
+                    WeightSpecifications weights =
+                            rs.getBoolean(
+                                    "weight_specifications_present"
+                            )
+                                    ? new WeightSpecifications(
+                                    weightOrNull(rs.getObject(
+                                            "empty_weight_grams",
+                                            Long.class
+                                    )),
+                                    weightOrNull(rs.getObject(
+                                            "gross_weight_rating_grams",
+                                            Long.class
+                                    )),
+                                    weightOrNull(rs.getObject(
+                                            "rated_payload_capacity_grams",
+                                            Long.class
+                                    ))
+                            )
+                                    : null;
+
+                    return new EquipmentSpecifications(
+                            dimensions,
+                            weights
+                    );
+                },
+                organizationId,
+                equipmentId
+        ).stream().findFirst();
+    }
+
+    @Override
+    public void insertCapability(
+            UUID organizationId,
+            UUID equipmentId,
+            EquipmentCapability capability
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipmentId);
+        Objects.requireNonNull(capability);
+
+        int rows = jdbcTemplate.update("""
+                INSERT INTO equipment_capabilities (
+                    equipment_id,
+                    capability
+                )
+                SELECT e.id, ?
+                FROM equipment e
+                WHERE e.organization_id = ?
+                  AND e.id = ?
+                """,
+                capability.name(),
+                organizationId,
+                equipmentId
+        );
+
+        requireSingleRow(rows);
+    }
 
     @Override
     public Set<EquipmentCapability> findCapabilitiesByEquipmentId(
+            UUID organizationId,
             UUID equipmentId
     ) {
-        Objects.requireNonNull(
-                equipmentId, "Equipment ID is required"
-        );
 
-        String sql = """
-            SELECT capability
-            FROM equipment_capabilities
-            WHERE equipment_id = ?
-            """;
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipmentId);
 
-        List<EquipmentCapability> results = jdbcTemplate.query(
-                sql,
-                (rs, rowNum) -> EquipmentCapability.valueOf(
-                        rs.getString("capability")
-                ),
-                equipmentId
-        );
+        List<EquipmentCapability> results =
+                jdbcTemplate.query("""
+                        SELECT c.capability
+                        FROM equipment_capabilities c
+                        JOIN equipment e
+                          ON e.id = c.equipment_id
+                        WHERE e.organization_id = ?
+                          AND e.id = ?
+                        """,
+                        (rs, rowNum) ->
+                                EquipmentCapability.valueOf(
+                                        rs.getString("capability")
+                                ),
+                        organizationId,
+                        equipmentId
+                );
 
         Set<EquipmentCapability> capabilities =
                 EnumSet.noneOf(EquipmentCapability.class);
@@ -261,27 +340,26 @@ public class JdbcEquipmentRepository implements EquipmentRepository {
         return capabilities;
     }
 
-
     @Override
     public boolean removeCapability(
+            UUID organizationId,
             UUID equipmentId,
             EquipmentCapability capability
     ) {
-        Objects.requireNonNull(
-                equipmentId, "Equipment ID is required"
-        );
-        Objects.requireNonNull(
-                capability, "Equipment capability is required"
-        );
 
-        String sql = """
-            DELETE FROM equipment_capabilities
-            WHERE equipment_id = ?
-              AND capability = ?
-            """;
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipmentId);
+        Objects.requireNonNull(capability);
 
-        int rows = jdbcTemplate.update(
-                sql,
+        int rows = jdbcTemplate.update("""
+                DELETE FROM equipment_capabilities c
+                USING equipment e
+                WHERE c.equipment_id = e.id
+                  AND e.organization_id = ?
+                  AND e.id = ?
+                  AND c.capability = ?
+                """,
+                organizationId,
                 equipmentId,
                 capability.name()
         );
@@ -289,87 +367,20 @@ public class JdbcEquipmentRepository implements EquipmentRepository {
         return rows == 1;
     }
 
-
-    @Override
-    public List<Equipment> findAllIdentities() {
-        String sql = """
-            SELECT id, name, category, vin
-            FROM equipment
-            ORDER BY name ASC, id ASC
-            """;
-
-        return jdbcTemplate.query(
-                sql,
-                (rs, rowNum) -> new Equipment(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("name"),
-                        EquipmentCategory.valueOf(
-                                rs.getString("category")
-                        ),
-                        rs.getString("vin")
-                )
-        );
-    }
-
-
-    @Override
-    public void saveSpecifications(
-            UUID equipmentId,
-            EquipmentSpecifications specifications
-    ) {
-        Objects.requireNonNull(
-                equipmentId, "Equipment ID is required"
-        );
-        Objects.requireNonNull(
-                specifications, "Equipment specifications are required"
-        );
-
-        Dimensions dimensions = specifications.exteriorDimensions();
-        WeightSpecifications weights = specifications.weightSpecifications();
-
-        String sql = """
-            INSERT INTO equipment_specifications (
-                equipment_id,
-                length_mm,
-                width_mm,
-                height_mm,
-                weight_specifications_present,
-                empty_weight_grams,
-                gross_weight_rating_grams,
-                rated_payload_capacity_grams
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (equipment_id)
-            DO UPDATE SET
-                length_mm = EXCLUDED.length_mm,
-                width_mm = EXCLUDED.width_mm,
-                height_mm = EXCLUDED.height_mm,
-                weight_specifications_present =
-                    EXCLUDED.weight_specifications_present,
-                empty_weight_grams =
-                    EXCLUDED.empty_weight_grams,
-                gross_weight_rating_grams =
-                    EXCLUDED.gross_weight_rating_grams,
-                rated_payload_capacity_grams =
-                    EXCLUDED.rated_payload_capacity_grams
-            """;
-
-        int rows = jdbcTemplate.update(
-                sql,
-                equipmentId,
-                dimensions == null ? null : dimensions.lengthMm(),
-                dimensions == null ? null : dimensions.widthMm(),
-                dimensions == null ? null : dimensions.heightMm(),
-                weights != null,
-                weights == null ? null : gramsOrNull(weights.emptyWeight()),
-                weights == null ? null : gramsOrNull(weights.grossWeightRating()),
-                weights == null ? null : gramsOrNull(weights.ratedPayloadCapacity())
-        );
+    private static void requireSingleRow(int rows) {
 
         if (rows != 1) {
             throw new IllegalStateException(
-                    "Expected exactly one equipment specifications row"
+                    "Expected exactly one equipment record"
             );
         }
+    }
+
+    private static Long gramsOrNull(Weight weight) {
+        return weight == null ? null : weight.grams();
+    }
+
+    private static Weight weightOrNull(Long grams) {
+        return grams == null ? null : new Weight(grams);
     }
 }

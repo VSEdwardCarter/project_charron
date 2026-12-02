@@ -23,6 +23,8 @@ import static org.mockito.Mockito.*;
 
 class MovementQualityVerificationServiceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementRepository movementRepository;
 
     private MovementManifestRepository manifestRepository;
@@ -133,7 +135,7 @@ class MovementQualityVerificationServiceTest {
                 )
         );
 
-        verify(verificationRepository).save(verification);
+        verify(verificationRepository).save(organizationId, verification);
     }
 
     @Test
@@ -155,28 +157,28 @@ class MovementQualityVerificationServiceTest {
         );
 
         order.verify(movementRepository)
-                .findByIdForUpdate(movementId);
+                .findByIdForUpdate(organizationId, movementId);
 
         order.verify(movementRepository)
-                .findOperationalRevision(movementId);
+                .findOperationalRevision(organizationId, movementId);
 
         order.verify(manifestRepository)
-                .findById(manifestId);
+                .findById(organizationId, manifestId);
 
         order.verify(lifecycleService)
-                .getLifecycle(manifestId);
+                .getLifecycle(organizationId, manifestId);
 
         order.verify(manifestService)
-                .assessFreshness(manifestId);
+                .assessFreshness(organizationId, manifestId);
 
         order.verify(verificationRepository)
-                .save(verification);
+                .save(organizationId, verification);
     }
 
     @Test
     void rejectsMissingMovement() {
 
-        when(movementRepository.findByIdForUpdate(movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
@@ -200,7 +202,7 @@ class MovementQualityVerificationServiceTest {
 
         configureMovement();
 
-        when(manifestRepository.findById(manifestId))
+        when(manifestRepository.findById(organizationId, manifestId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
@@ -223,7 +225,7 @@ class MovementQualityVerificationServiceTest {
 
         configureMovement();
 
-        when(manifestRepository.findById(manifestId))
+        when(manifestRepository.findById(organizationId, manifestId))
                 .thenReturn(Optional.of(manifest));
 
         when(manifest.movementId())
@@ -260,7 +262,7 @@ class MovementQualityVerificationServiceTest {
         configureMovement();
         configureManifest();
 
-        when(lifecycleService.getLifecycle(manifestId))
+        when(lifecycleService.getLifecycle(organizationId, manifestId))
                 .thenReturn(lifecycle);
 
         when(lifecycle.status())
@@ -296,7 +298,7 @@ class MovementQualityVerificationServiceTest {
         configureManifest();
         configureIssuedLifecycle();
 
-        when(manifestService.assessFreshness(manifestId))
+        when(manifestService.assessFreshness(organizationId, manifestId))
                 .thenReturn(freshness);
 
         when(freshness.manifestId())
@@ -351,6 +353,7 @@ class MovementQualityVerificationServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.complete(
+                        organizationId,
                         movementId,
                         manifestId,
                         null,
@@ -378,10 +381,11 @@ class MovementQualityVerificationServiceTest {
         MovementQualityVerification verification =
                 mock(MovementQualityVerification.class);
 
-        when(verificationRepository.findByManifestId(manifestId))
+        when(verificationRepository.findByManifestId(organizationId, manifestId))
                 .thenReturn(List.of(verification));
 
         var history = service.getHistory(
+                organizationId,
                 movementId,
                 manifestId
         );
@@ -397,7 +401,7 @@ class MovementQualityVerificationServiceTest {
     @Test
     void rejectsHistoricalRetrievalForDifferentMovement() {
 
-        when(manifestRepository.findById(manifestId))
+        when(manifestRepository.findById(organizationId, manifestId))
                 .thenReturn(Optional.of(manifest));
 
         when(manifest.movementId())
@@ -406,6 +410,7 @@ class MovementQualityVerificationServiceTest {
         assertThrows(
                 ManifestNotFoundException.class,
                 () -> service.getHistory(
+                        organizationId,
                         movementId,
                         manifestId
                 )
@@ -436,23 +441,23 @@ class MovementQualityVerificationServiceTest {
                 second.manifestId()
         );
 
-        verify(verificationRepository).save(first);
+        verify(verificationRepository).save(organizationId, first);
 
-        verify(verificationRepository).save(second);
+        verify(verificationRepository).save(organizationId, second);
     }
 
     private void configureMovement() {
 
-        when(movementRepository.findByIdForUpdate(movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.of(movement));
 
-        when(movementRepository.findOperationalRevision(movementId))
+        when(movementRepository.findOperationalRevision(organizationId, movementId))
                 .thenReturn(Optional.of(EXPECTED_REVISION));
     }
 
     private void configureManifest() {
 
-        when(manifestRepository.findById(manifestId))
+        when(manifestRepository.findById(organizationId, manifestId))
                 .thenReturn(Optional.of(manifest));
 
         when(manifest.movementId())
@@ -461,7 +466,7 @@ class MovementQualityVerificationServiceTest {
 
     private void configureIssuedLifecycle() {
 
-        when(lifecycleService.getLifecycle(manifestId))
+        when(lifecycleService.getLifecycle(organizationId, manifestId))
                 .thenReturn(lifecycle);
 
         when(lifecycle.status())
@@ -474,7 +479,7 @@ class MovementQualityVerificationServiceTest {
         configureManifest();
         configureIssuedLifecycle();
 
-        when(manifestService.assessFreshness(manifestId))
+        when(manifestService.assessFreshness(organizationId, manifestId))
                 .thenReturn(freshness);
 
         when(freshness.isCurrent())
@@ -495,6 +500,7 @@ class MovementQualityVerificationServiceTest {
     ) {
 
         return service.complete(
+                organizationId,
                 movementId,
                 manifestId,
                 reviewerId,
@@ -514,7 +520,7 @@ class MovementQualityVerificationServiceTest {
 
         configureMovement();
 
-        when(movementRepository.findOperationalRevision(movementId))
+        when(movementRepository.findOperationalRevision(organizationId, movementId))
                 .thenReturn(Optional.of(EXPECTED_REVISION + 1));
 
         var exception = assertThrows(
@@ -551,6 +557,7 @@ class MovementQualityVerificationServiceTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.complete(
+                        organizationId,
                         movementId,
                         manifestId,
                         reviewerId,
@@ -575,7 +582,7 @@ class MovementQualityVerificationServiceTest {
 
         configureMovement();
 
-        when(movementRepository.findOperationalRevision(movementId))
+        when(movementRepository.findOperationalRevision(organizationId, movementId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
@@ -597,10 +604,11 @@ class MovementQualityVerificationServiceTest {
         configureEligibleManifest();
 
         when(verificationRepository
-                .existsForCurrentOperationalRevision(manifestId))
+                .existsForCurrentOperationalRevision(organizationId, manifestId))
                 .thenReturn(true);
 
         var context = service.getReviewContext(
+                organizationId,
                 movementId,
                 manifestId
         );

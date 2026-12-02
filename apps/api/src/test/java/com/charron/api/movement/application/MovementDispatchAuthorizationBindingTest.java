@@ -21,6 +21,8 @@ import static org.mockito.Mockito.*;
 
 class MovementDispatchAuthorizationBindingTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementRepository movementRepository;
 
     private MovementManifestRepository manifestRepository;
@@ -125,6 +127,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 movementRepository.findByIdForUpdate(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -133,6 +136,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 movementRepository.findOperationalRevision(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -144,6 +148,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -152,7 +157,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 lifecycleService
-                        .getLifecycle(manifestId)
+                        .getLifecycle(organizationId, manifestId)
                         .status()
         ).thenReturn(
                 ManifestStatus.ISSUED
@@ -162,7 +167,7 @@ class MovementDispatchAuthorizationBindingTest {
     private void configureReadyAssessment() {
 
         when(
-                assessmentService.assess(movementId)
+                assessmentService.assess(organizationId, movementId)
         ).thenReturn(
                 new DispatchAssessment(
                         movementId,
@@ -174,7 +179,7 @@ class MovementDispatchAuthorizationBindingTest {
     private void configureBlockingAssessment() {
 
         when(
-                assessmentService.assess(movementId)
+                assessmentService.assess(organizationId, movementId)
         ).thenReturn(
                 new DispatchAssessment(
                         movementId,
@@ -214,6 +219,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 authorizationRepository.findById(
+                        organizationId,
                         record.id()
                 )
         ).thenReturn(
@@ -224,6 +230,7 @@ class MovementDispatchAuthorizationBindingTest {
     private MovementDispatchAuthorization validateAuthorization() {
 
         return service.requireCurrentAuthorization(
+                organizationId,
                 movementId,
                 authorizationId,
                 OPERATIONAL_REVISION
@@ -252,7 +259,7 @@ class MovementDispatchAuthorizationBindingTest {
         );
 
         verify(authorizationRepository, never())
-                .save(any());
+                .save(eq(organizationId), any());
 
         return exception;
     }
@@ -278,16 +285,17 @@ class MovementDispatchAuthorizationBindingTest {
         );
 
         verify(authorizationRepository)
-                .findById(authorizationId);
+                .findById(organizationId, authorizationId);
 
         verify(assessmentService)
-                .assess(movementId);
+                .assess(organizationId, movementId);
 
         verify(authorizationRepository, never())
-                .save(any());
+                .save(eq(organizationId), any());
 
         verify(authorizationRepository, never())
                 .findForOperationalRevision(
+                        eq(organizationId),
                         any(),
                         any(),
                         anyLong()
@@ -314,6 +322,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 authorizationRepository.findForOperationalRevision(
+                        organizationId,
                         movementId,
                         manifestId,
                         OPERATIONAL_REVISION
@@ -336,13 +345,14 @@ class MovementDispatchAuthorizationBindingTest {
         );
 
         verify(authorizationRepository)
-                .findById(authorizationId);
+                .findById(organizationId, authorizationId);
 
         verify(authorizationRepository, never())
-                .findById(newerAuthorization.id());
+                .findById(organizationId, newerAuthorization.id());
 
         verify(authorizationRepository, never())
                 .findForOperationalRevision(
+                        eq(organizationId),
                         any(),
                         any(),
                         anyLong()
@@ -358,6 +368,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 authorizationRepository.findById(
+                        organizationId,
                         authorizationId
                 )
         ).thenReturn(
@@ -407,6 +418,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 movementRepository.findOperationalRevision(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -498,10 +510,10 @@ class MovementDispatchAuthorizationBindingTest {
         );
 
         verify(authorizationRepository)
-                .findById(authorizationId);
+                .findById(organizationId, authorizationId);
 
         verify(assessmentService)
-                .assess(movementId);
+                .assess(organizationId, movementId);
     }
 
     // ========================================================
@@ -513,7 +525,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 lifecycleService
-                        .getLifecycle(manifestId)
+                        .getLifecycle(organizationId, manifestId)
                         .status()
         ).thenReturn(
                 ManifestStatus.DRAFT
@@ -547,6 +559,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -555,7 +568,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 lifecycleService
-                        .getLifecycle(secondManifestId)
+                        .getLifecycle(organizationId, secondManifestId)
                         .status()
         ).thenReturn(
                 ManifestStatus.ISSUED
@@ -603,6 +616,7 @@ class MovementDispatchAuthorizationBindingTest {
 
         when(
                 movementRepository.findByIdForUpdate(
+                        organizationId,
                         movementId
                 )
         ).thenReturn(
@@ -631,6 +645,7 @@ class MovementDispatchAuthorizationBindingTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.requireCurrentAuthorization(
+                        organizationId,
                         movementId,
                         null,
                         OPERATIONAL_REVISION
@@ -655,6 +670,7 @@ class MovementDispatchAuthorizationBindingTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.requireCurrentAuthorization(
+                        organizationId,
                         null,
                         authorizationId,
                         OPERATIONAL_REVISION
@@ -679,6 +695,7 @@ class MovementDispatchAuthorizationBindingTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.requireCurrentAuthorization(
+                        organizationId,
                         movementId,
                         authorizationId,
                         -1L
@@ -717,25 +734,26 @@ class MovementDispatchAuthorizationBindingTest {
         );
 
         order.verify(movementRepository)
-                .findByIdForUpdate(movementId);
+                .findByIdForUpdate(organizationId, movementId);
 
         order.verify(manifestRepository)
-                .findByMovementId(movementId);
+                .findByMovementId(organizationId, movementId);
 
         order.verify(lifecycleService)
-                .getLifecycle(manifestId);
+                .getLifecycle(organizationId, manifestId);
 
         order.verify(movementRepository)
-                .findOperationalRevision(movementId);
+                .findOperationalRevision(organizationId, movementId);
 
         order.verify(authorizationRepository)
-                .findById(authorizationId);
+                .findById(organizationId, authorizationId);
 
         order.verify(assessmentService)
-                .assess(movementId);
+                .assess(organizationId, movementId);
 
         verify(movementRepository, never())
                 .updateStatus(
+                        eq(organizationId),
                         any(),
                         any(),
                         any(),
@@ -743,6 +761,6 @@ class MovementDispatchAuthorizationBindingTest {
                 );
 
         verify(authorizationRepository, never())
-                .save(any());
+                .save(eq(organizationId), any());
     }
 }

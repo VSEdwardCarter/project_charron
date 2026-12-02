@@ -1,5 +1,6 @@
 package com.charron.api.movement.infrastructure;
 
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
 import com.charron.api.movement.domain.MovementEquipmentRole;
@@ -23,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class JdbcMovementManifestRepositoryTest {
+    private UUID organizationId;
+
 
     @Autowired
     private JdbcMovementManifestRepository repository;
@@ -39,6 +42,7 @@ class JdbcMovementManifestRepositoryTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-MANIFEST-" + UUID.randomUUID(),
@@ -48,7 +52,7 @@ class JdbcMovementManifestRepositoryTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
     }
 
     private MovementManifest createManifest(
@@ -118,10 +122,10 @@ class JdbcMovementManifestRepositoryTest {
 
         MovementManifest manifest = createManifest(1, 10);
 
-        repository.save(manifest);
+        repository.save(organizationId, manifest);
 
         MovementManifest restored =
-                repository.findById(manifest.id())
+                repository.findById(organizationId, manifest.id())
                         .orElseThrow();
 
         assertEquals(manifest, restored);
@@ -138,13 +142,13 @@ class JdbcMovementManifestRepositoryTest {
         MovementManifest first = createManifest(1, 10);
         MovementManifest second = createManifest(2, 20);
 
-        repository.save(first);
-        repository.save(second);
+        repository.save(organizationId, first);
+        repository.save(organizationId, second);
 
         assertEquals(
                 first,
                 repository.findByMovementIdAndVersion(
-                        movement.id(),
+                        organizationId, movement.id(),
                         1
                 ).orElseThrow()
         );
@@ -152,7 +156,7 @@ class JdbcMovementManifestRepositoryTest {
         assertEquals(
                 second,
                 repository.findByMovementIdAndVersion(
-                        movement.id(),
+                        organizationId, movement.id(),
                         2
                 ).orElseThrow()
         );
@@ -165,14 +169,14 @@ class JdbcMovementManifestRepositoryTest {
         MovementManifest second = createManifest(2, 20);
         MovementManifest third = createManifest(3, 30);
 
-        repository.save(first);
-        repository.save(second);
-        repository.save(third);
+        repository.save(organizationId, first);
+        repository.save(organizationId, second);
+        repository.save(organizationId, third);
 
         assertEquals(
                 third,
                 repository.findLatestByMovementId(
-                        movement.id()
+                        organizationId, movement.id()
                 ).orElseThrow()
         );
     }
@@ -184,12 +188,12 @@ class JdbcMovementManifestRepositoryTest {
         MovementManifest second = createManifest(2, 20);
         MovementManifest third = createManifest(3, 30);
 
-        repository.save(first);
-        repository.save(second);
-        repository.save(third);
+        repository.save(organizationId, first);
+        repository.save(organizationId, second);
+        repository.save(organizationId, third);
 
         List<MovementManifest> history =
-                repository.findByMovementId(movement.id());
+                repository.findByMovementId(organizationId, movement.id());
 
         assertEquals(
                 List.of(third, second, first),
@@ -202,20 +206,20 @@ class JdbcMovementManifestRepositoryTest {
 
         assertEquals(
                 0,
-                repository.findLatestVersion(movement.id())
+                repository.findLatestVersion(organizationId, movement.id())
         );
     }
 
     @Test
     void returnsHighestExistingVersion() {
 
-        repository.save(createManifest(1, 10));
-        repository.save(createManifest(2, 20));
-        repository.save(createManifest(3, 30));
+        repository.save(organizationId, createManifest(1, 10));
+        repository.save(organizationId, createManifest(2, 20));
+        repository.save(organizationId, createManifest(3, 30));
 
         assertEquals(
                 3,
-                repository.findLatestVersion(movement.id())
+                repository.findLatestVersion(organizationId, movement.id())
         );
     }
 
@@ -224,7 +228,7 @@ class JdbcMovementManifestRepositoryTest {
 
         assertTrue(
                 repository.findById(
-                        UUID.randomUUID()
+                        organizationId, UUID.randomUUID()
                 ).isEmpty()
         );
     }
@@ -234,19 +238,19 @@ class JdbcMovementManifestRepositoryTest {
 
         assertTrue(
                 repository.findByMovementId(
-                        movement.id()
+                        organizationId, movement.id()
                 ).isEmpty()
         );
 
         assertTrue(
                 repository.findLatestByMovementId(
-                        movement.id()
+                        organizationId, movement.id()
                 ).isEmpty()
         );
 
         assertTrue(
                 repository.findByMovementIdAndVersion(
-                        movement.id(),
+                        organizationId, movement.id(),
                         1
                 ).isEmpty()
         );
@@ -258,11 +262,11 @@ class JdbcMovementManifestRepositoryTest {
         MovementManifest first = createManifest(1, 10);
         MovementManifest duplicate = createManifest(1, 20);
 
-        repository.save(first);
+        repository.save(organizationId, first);
 
         assertThrows(
                 DuplicateKeyException.class,
-                () -> repository.save(duplicate)
+                () -> repository.save(organizationId, duplicate)
         );
     }
 
@@ -271,11 +275,11 @@ class JdbcMovementManifestRepositoryTest {
 
         MovementManifest manifest = createManifest(1, 10);
 
-        repository.save(manifest);
+        repository.save(organizationId, manifest);
 
         assertThrows(
                 DuplicateKeyException.class,
-                () -> repository.save(manifest)
+                () -> repository.save(organizationId, manifest)
         );
     }
 
@@ -285,18 +289,18 @@ class JdbcMovementManifestRepositoryTest {
         MovementManifest original = createManifest(1, 10);
         MovementManifest revised = createManifest(2, 25);
 
-        repository.save(original);
-        repository.save(revised);
+        repository.save(organizationId, original);
+        repository.save(organizationId, revised);
 
         MovementManifest historical =
                 repository.findByMovementIdAndVersion(
-                        movement.id(),
+                        organizationId, movement.id(),
                         1
                 ).orElseThrow();
 
         MovementManifest latest =
                 repository.findLatestByMovementId(
-                        movement.id()
+                        organizationId, movement.id()
                 ).orElseThrow();
 
         assertEquals(original, historical);
@@ -317,7 +321,7 @@ class JdbcMovementManifestRepositoryTest {
 
         MovementManifest manifest = createManifest(1, 10);
 
-        repository.save(manifest);
+        repository.save(organizationId, manifest);
 
         DataAccessException exception = assertThrows(
                 DataAccessException.class,
@@ -343,7 +347,7 @@ class JdbcMovementManifestRepositoryTest {
 
         MovementManifest manifest = createManifest(1, 10);
 
-        repository.save(manifest);
+        repository.save(organizationId, manifest);
 
         DataAccessException exception = assertThrows(
                 DataAccessException.class,

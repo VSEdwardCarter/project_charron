@@ -19,6 +19,8 @@ import static org.mockito.Mockito.*;
 
 class MovementTransitionServiceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementRepository repository;
 
     private MovementDispatchAuthorizationService
@@ -75,6 +77,7 @@ class MovementTransitionServiceTest {
 
         when(
                 repository.findByIdForUpdate(
+                        organizationId,
                         movement.id()
                 )
         ).thenReturn(
@@ -99,6 +102,7 @@ class MovementTransitionServiceTest {
 
         when(
                 authorizationService.requireCurrentAuthorization(
+                        organizationId,
                         movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
@@ -113,6 +117,7 @@ class MovementTransitionServiceTest {
 
         when(
                 repository.updateStatus(
+                        eq(organizationId),
                         eq(movement.id()),
                         eq(movement.status()),
                         eq(targetStatus),
@@ -126,6 +131,7 @@ class MovementTransitionServiceTest {
     ) {
 
         return service.dispatch(
+                organizationId,
                 movement.id(),
                 authorizationId,
                 OPERATIONAL_REVISION
@@ -136,6 +142,7 @@ class MovementTransitionServiceTest {
 
         verify(repository, never())
                 .updateStatus(
+                        eq(organizationId),
                         any(),
                         any(),
                         any(),
@@ -147,6 +154,7 @@ class MovementTransitionServiceTest {
 
         verify(authorizationService, never())
                 .requireCurrentAuthorization(
+                        eq(organizationId),
                         any(UUID.class)
                 );
     }
@@ -159,6 +167,7 @@ class MovementTransitionServiceTest {
 
         when(
                 authorizationService.requireCurrentAuthorization(
+                        organizationId,
                         movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
@@ -195,6 +204,7 @@ class MovementTransitionServiceTest {
 
         verify(authorizationService)
                 .requireCurrentAuthorization(
+                        organizationId,
                         movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
@@ -237,17 +247,20 @@ class MovementTransitionServiceTest {
 
         verify(repository)
                 .findByIdForUpdate(
+                        organizationId,
                         movement.id()
                 );
 
         verify(authorizationService)
                 .requireCurrentAuthorization(
+                        organizationId,
                         movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
                 );
 
         verify(repository).updateStatus(
+                eq(organizationId),
                 eq(movement.id()),
                 eq(MovementStatus.PLANNED),
                 eq(MovementStatus.DISPATCHED),
@@ -284,11 +297,13 @@ class MovementTransitionServiceTest {
 
         order.verify(repository)
                 .findByIdForUpdate(
+                        organizationId,
                         movement.id()
                 );
 
         order.verify(authorizationService)
                 .requireCurrentAuthorization(
+                        organizationId,
                         movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
@@ -296,6 +311,7 @@ class MovementTransitionServiceTest {
 
         order.verify(repository)
                 .updateStatus(
+                        organizationId,
                         movement.id(),
                         MovementStatus.PLANNED,
                         MovementStatus.DISPATCHED,
@@ -417,6 +433,7 @@ class MovementTransitionServiceTest {
         );
 
         Movement result = service.transition(
+                organizationId,
                 dispatched.id(),
                 MovementStatus.IN_TRANSIT
         );
@@ -452,6 +469,7 @@ class MovementTransitionServiceTest {
         );
 
         Movement result = service.transition(
+                organizationId,
                 movement.id(),
                 MovementStatus.COMPLETED
         );
@@ -481,6 +499,7 @@ class MovementTransitionServiceTest {
         );
 
         Movement result = service.transition(
+                organizationId,
                 movement.id(),
                 MovementStatus.CANCELLED
         );
@@ -507,6 +526,7 @@ class MovementTransitionServiceTest {
         assertThrows(
                 IllegalStateException.class,
                 () -> service.transition(
+                        organizationId,
                         movement.id(),
                         MovementStatus.COMPLETED
                 )
@@ -551,7 +571,7 @@ class MovementTransitionServiceTest {
         UUID missingId = UUID.randomUUID();
 
         when(
-                repository.findByIdForUpdate(missingId)
+                repository.findByIdForUpdate(organizationId, missingId)
         ).thenReturn(
                 Optional.empty()
         );
@@ -559,6 +579,7 @@ class MovementTransitionServiceTest {
         assertThrows(
                 MovementNotFoundException.class,
                 () -> service.dispatch(
+                        organizationId,
                         missingId,
                         authorizationId,
                         OPERATIONAL_REVISION
@@ -585,6 +606,7 @@ class MovementTransitionServiceTest {
 
         when(
                 repository.updateStatus(
+                        eq(organizationId),
                         eq(movement.id()),
                         eq(MovementStatus.PLANNED),
                         eq(MovementStatus.DISPATCHED),
@@ -599,6 +621,7 @@ class MovementTransitionServiceTest {
 
         verify(authorizationService)
                 .requireCurrentAuthorization(
+                        organizationId,
                         movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
@@ -606,6 +629,7 @@ class MovementTransitionServiceTest {
 
         verify(repository)
                 .updateStatus(
+                        eq(organizationId),
                         eq(movement.id()),
                         eq(MovementStatus.PLANNED),
                         eq(MovementStatus.DISPATCHED),
@@ -627,6 +651,7 @@ class MovementTransitionServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.transition(
+                        organizationId,
                         movement.id(),
                         null
                 )
@@ -648,6 +673,7 @@ class MovementTransitionServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.transition(
+                        organizationId,
                         null,
                         MovementStatus.DISPATCHED
                 )
@@ -672,6 +698,7 @@ class MovementTransitionServiceTest {
                 assertThrows(
                         DispatchAuthorizationConflictException.class,
                         () -> service.transition(
+                                organizationId,
                                 movement.id(),
                                 MovementStatus.DISPATCHED
                         )
@@ -728,6 +755,7 @@ class MovementTransitionServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.dispatch(
+                        organizationId,
                         movement.id(),
                         null,
                         OPERATIONAL_REVISION
@@ -752,6 +780,7 @@ class MovementTransitionServiceTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.dispatch(
+                        organizationId,
                         movement.id(),
                         authorizationId,
                         -1L
@@ -774,6 +803,7 @@ class MovementTransitionServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.dispatch(
+                        organizationId,
                         null,
                         authorizationId,
                         OPERATIONAL_REVISION

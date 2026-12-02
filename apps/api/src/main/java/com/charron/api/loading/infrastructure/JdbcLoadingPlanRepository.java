@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.application.LoadingPlanRepository;
@@ -18,7 +17,7 @@ public class JdbcLoadingPlanRepository implements LoadingPlanRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
-    private final RowMapper<LoadingPlan> rowMapper =
+    private static final RowMapper<LoadingPlan> ROW_MAPPER =
             (rs, rowNum) -> new LoadingPlan(
                     rs.getObject("id", UUID.class),
                     rs.getObject("movement_id", UUID.class),
@@ -33,12 +32,17 @@ public class JdbcLoadingPlanRepository implements LoadingPlanRepository {
     }
 
     @Override
-    public void insert(LoadingPlan plan) {
+    public void insert(
+            UUID organizationId,
+            LoadingPlan plan
+    ) {
+
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(plan, "Loading plan is required");
 
-        jdbcTemplate.update(
-                """
+        int rows = jdbcTemplate.update("""
                 INSERT INTO loading_plans (
+                    organization_id,
                     id,
                     movement_id,
                     equipment_id,
@@ -46,8 +50,9 @@ public class JdbcLoadingPlanRepository implements LoadingPlanRepository {
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 plan.id(),
                 plan.movementId(),
                 plan.equipmentId(),
@@ -55,12 +60,24 @@ public class JdbcLoadingPlanRepository implements LoadingPlanRepository {
                 Timestamp.from(plan.createdAt()),
                 Timestamp.from(plan.updatedAt())
         );
+
+        if (rows != 1) {
+            throw new IllegalStateException(
+                    "Expected exactly one loading plan row"
+            );
+        }
     }
 
     @Override
-    public Optional<LoadingPlan> findById(UUID id) {
-        List<LoadingPlan> results = jdbcTemplate.query(
-                """
+    public Optional<LoadingPlan> findById(
+            UUID organizationId,
+            UUID id
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(id);
+
+        return jdbcTemplate.query("""
                 SELECT
                     id,
                     movement_id,
@@ -69,19 +86,25 @@ public class JdbcLoadingPlanRepository implements LoadingPlanRepository {
                     created_at,
                     updated_at
                 FROM loading_plans
-                WHERE id = ?
+                WHERE organization_id = ?
+                  AND id = ?
                 """,
-                rowMapper,
+                ROW_MAPPER,
+                organizationId,
                 id
-        );
-
-        return results.stream().findFirst();
+        ).stream().findFirst();
     }
 
     @Override
-    public List<LoadingPlan> findByMovementId(UUID movementId) {
-        return jdbcTemplate.query(
-                """
+    public List<LoadingPlan> findByMovementId(
+            UUID organizationId,
+            UUID movementId
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId);
+
+        return jdbcTemplate.query("""
                 SELECT
                     id,
                     movement_id,
@@ -90,31 +113,42 @@ public class JdbcLoadingPlanRepository implements LoadingPlanRepository {
                     created_at,
                     updated_at
                 FROM loading_plans
-                WHERE movement_id = ?
+                WHERE organization_id = ?
+                  AND movement_id = ?
                 ORDER BY created_at, id
                 """,
-                rowMapper,
+                ROW_MAPPER,
+                organizationId,
                 movementId
         );
     }
 
     @Override
     public boolean existsByMovementAndCargoSpace(
+            UUID organizationId,
             UUID movementId,
             UUID cargoSpaceId
     ) {
-        Integer count = jdbcTemplate.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM loading_plans
-                WHERE movement_id = ?
-                  AND cargo_space_id = ?
-                """,
-                Integer.class,
-                movementId,
-                cargoSpaceId
-        );
 
-        return count != null && count > 0;
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId);
+        Objects.requireNonNull(cargoSpaceId);
+
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM loading_plans
+                            WHERE organization_id = ?
+                              AND movement_id = ?
+                              AND cargo_space_id = ?
+                        )
+                        """,
+                        Boolean.class,
+                        organizationId,
+                        movementId,
+                        cargoSpaceId
+                )
+        );
     }
 }

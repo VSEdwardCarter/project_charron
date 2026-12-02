@@ -7,19 +7,28 @@ import java.util.UUID;
 
 public interface MovementQualityVerificationRepository {
 
-    void save(MovementQualityVerification verification);
+    void save(
+            UUID organizationId,
+            MovementQualityVerification verification
+    );
 
     List<MovementQualityVerification> findByManifestId(
+            UUID organizationId,
             UUID manifestId
     );
 
     List<MovementQualityVerification> findByReviewerId(
+            UUID organizationId,
             UUID reviewerId
     );
 
-    boolean existsByManifestId(UUID manifestId);
+    boolean existsByManifestId(
+            UUID organizationId,
+            UUID manifestId
+    );
 
     boolean existsForCurrentOperationalRevision(
+            UUID organizationId,
             UUID manifestId
     );
 }

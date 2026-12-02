@@ -1,4 +1,3 @@
-
 package com.charron.api.movement.application;
 
 import org.junit.jupiter.api.Test;

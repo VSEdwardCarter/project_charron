@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.api;
 
 import com.charron.api.loading.application.InvalidLoadingPlanException;
@@ -6,11 +5,18 @@ import com.charron.api.loading.application.LoadingPlanArrangementGenerationServi
 import com.charron.api.loading.application.LoadingPlanArrangementService;
 import com.charron.api.loading.application.LoadingPlanNotFoundException;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,6 +30,16 @@ class LoadingPlanArrangementControllerTest {
     private LoadingPlanArrangementGenerationService generationService;
     private LoadingPlanArrangementService arrangementService;
     private MockMvc mockMvc;
+    private final UUID organizationId = UUID.randomUUID();
+    private final CharronNativePrincipal principal =
+            new CharronNativePrincipal(UUID.randomUUID());
+    private final OrganizationAuthorizationService authorizationService =
+            mock(OrganizationAuthorizationService.class);
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     private UUID planId;
     private UUID cargoSpaceId;
@@ -37,13 +53,21 @@ class LoadingPlanArrangementControllerTest {
         arrangementService =
                 mock(LoadingPlanArrangementService.class);
 
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        principal, null, List.of()
+                )
+        );
+
         mockMvc = MockMvcBuilders
                 .standaloneSetup(
                         new LoadingPlanArrangementController(
                                 generationService,
-                                arrangementService
+                                arrangementService,
+                                authorizationService
                         )
                 )
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .setControllerAdvice(new LoadingPlanExceptionHandler())
                 .build();
 
@@ -76,13 +100,13 @@ class LoadingPlanArrangementControllerTest {
 
     @Test
     void generatesAndSavesArrangement() throws Exception {
-        when(generationService.generateAndSave(planId))
+        when(generationService.generateAndSave(organizationId, planId))
                 .thenReturn(arrangement);
 
         mockMvc.perform(
                         post(
-                                "/api/loading-plans/{planId}/arrangement/generate",
-                                planId
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/generate",
+                                organizationId, planId
                         )
                 )
                 .andExpect(status().isOk())
@@ -93,18 +117,18 @@ class LoadingPlanArrangementControllerTest {
                 .andExpect(jsonPath("$.requestSnapshot").isString())
                 .andExpect(jsonPath("$.previewSnapshot").isString());
 
-        verify(generationService).generateAndSave(planId);
+        verify(generationService).generateAndSave(organizationId, planId);
     }
 
     @Test
     void retrievesSavedArrangement() throws Exception {
-        when(arrangementService.findByLoadingPlanId(planId))
+        when(arrangementService.findByLoadingPlanId(organizationId, planId))
                 .thenReturn(Optional.of(arrangement));
 
         mockMvc.perform(
                         get(
-                                "/api/loading-plans/{planId}/arrangement",
-                                planId
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement",
+                                organizationId, planId
                         )
                 )
                 .andExpect(status().isOk())
@@ -113,18 +137,18 @@ class LoadingPlanArrangementControllerTest {
                 .andExpect(jsonPath("$.status").value("VALID"))
                 .andExpect(jsonPath("$.savedAt").exists());
 
-        verify(arrangementService).findByLoadingPlanId(planId);
+        verify(arrangementService).findByLoadingPlanId(organizationId, planId);
     }
 
     @Test
     void returns404WhenArrangementDoesNotExist() throws Exception {
-        when(arrangementService.findByLoadingPlanId(planId))
+        when(arrangementService.findByLoadingPlanId(organizationId, planId))
                 .thenReturn(Optional.empty());
 
         mockMvc.perform(
                         get(
-                                "/api/loading-plans/{planId}/arrangement",
-                                planId
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement",
+                                organizationId, planId
                         )
                 )
                 .andExpect(status().isNotFound());
@@ -132,15 +156,15 @@ class LoadingPlanArrangementControllerTest {
 
     @Test
     void returns404WhenLoadingPlanDoesNotExist() throws Exception {
-        when(arrangementService.findByLoadingPlanId(planId))
+        when(arrangementService.findByLoadingPlanId(organizationId, planId))
                 .thenThrow(new LoadingPlanNotFoundException(
                         "Loading plan does not exist"
                 ));
 
         mockMvc.perform(
                         get(
-                                "/api/loading-plans/{planId}/arrangement",
-                                planId
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement",
+                                organizationId, planId
                         )
                 )
                 .andExpect(status().isNotFound())
@@ -150,15 +174,15 @@ class LoadingPlanArrangementControllerTest {
 
     @Test
     void rejectsGenerationWithoutAssignedCargo() throws Exception {
-        when(generationService.generateAndSave(planId))
+        when(generationService.generateAndSave(organizationId, planId))
                 .thenThrow(new InvalidLoadingPlanException(
                         "Add cargo to the loading plan before generating an arrangement"
                 ));
 
         mockMvc.perform(
                         post(
-                                "/api/loading-plans/{planId}/arrangement/generate",
-                                planId
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/generate",
+                                organizationId, planId
                         )
                 )
                 .andExpect(status().isBadRequest())
@@ -170,15 +194,15 @@ class LoadingPlanArrangementControllerTest {
 
     @Test
     void returns404WhenGeneratingForUnknownPlan() throws Exception {
-        when(generationService.generateAndSave(planId))
+        when(generationService.generateAndSave(organizationId, planId))
                 .thenThrow(new LoadingPlanNotFoundException(
                         "Loading plan does not exist"
                 ));
 
         mockMvc.perform(
                         post(
-                                "/api/loading-plans/{planId}/arrangement/generate",
-                                planId
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/generate",
+                                organizationId, planId
                         )
                 )
                 .andExpect(status().isNotFound())
@@ -190,8 +214,8 @@ class LoadingPlanArrangementControllerTest {
     void rejectsInvalidPlanId() throws Exception {
         mockMvc.perform(
                         get(
-                                "/api/loading-plans/{planId}/arrangement",
-                                "not-a-uuid"
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement",
+                                organizationId, "not-a-uuid"
                         )
                 )
                 .andExpect(status().isBadRequest());
@@ -215,18 +239,18 @@ class LoadingPlanArrangementControllerTest {
                         "INVALID"
                 );
 
-        when(generationService.generateAndSave(planId))
+        when(generationService.generateAndSave(organizationId, planId))
                 .thenReturn(invalidArrangement);
 
         mockMvc.perform(
                         post(
-                                "/api/loading-plans/{planId}/arrangement/generate",
-                                planId
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/generate",
+                                organizationId, planId
                         )
                 )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("INVALID"));
 
-        verify(generationService).generateAndSave(planId);
+        verify(generationService).generateAndSave(organizationId, planId);
     }
 }

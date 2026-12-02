@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.loading.domain.LoadingPlan;
@@ -26,9 +25,7 @@ public class LoadingPlanArrangementGenerationService {
     private final LoadingCargoCatalogLookup catalogLookup;
     private final LoadingPreviewService previewService;
     private final LoadingPlanArrangementService arrangementService;
-
     private final JsonMapper objectMapper;
-
 
     public LoadingPlanArrangementGenerationService(
             LoadingPlanService loadingPlanService,
@@ -36,41 +33,55 @@ public class LoadingPlanArrangementGenerationService {
             LoadingCargoCatalogLookup catalogLookup,
             LoadingPreviewService previewService,
             LoadingPlanArrangementService arrangementService,
-
             JsonMapper objectMapper
-
     ) {
+
         this.loadingPlanService =
                 Objects.requireNonNull(loadingPlanService);
+
         this.cargoRepository =
                 Objects.requireNonNull(cargoRepository);
+
         this.catalogLookup =
                 Objects.requireNonNull(catalogLookup);
+
         this.previewService =
                 Objects.requireNonNull(previewService);
+
         this.arrangementService =
                 Objects.requireNonNull(arrangementService);
+
         this.objectMapper =
                 Objects.requireNonNull(objectMapper);
     }
 
     @Transactional
     public LoadingPlanArrangement generateAndSave(
+            UUID organizationId,
             UUID loadingPlanId
     ) {
+
+        Objects.requireNonNull(organizationId);
+
         if (loadingPlanId == null) {
             throw new InvalidLoadingPlanException(
                     "Loading plan ID is required"
             );
         }
 
-        LoadingPlan plan =
-                loadingPlanService.getById(loadingPlanId);
+        LoadingPlan plan = loadingPlanService.getById(
+                organizationId,
+                loadingPlanId
+        );
 
         List<LoadingPlanCargo> assignedCargo =
-                cargoRepository.findByLoadingPlanId(loadingPlanId);
+                cargoRepository.findByLoadingPlanId(
+                        organizationId,
+                        loadingPlanId
+                );
 
         if (assignedCargo.isEmpty()) {
+
             throw new InvalidLoadingPlanException(
                     "Add cargo to the loading plan before generating an arrangement"
             );
@@ -80,8 +91,12 @@ public class LoadingPlanArrangementGenerationService {
                 new ArrayList<>();
 
         for (LoadingPlanCargo line : assignedCargo) {
+
             LoadingCargoCatalogLookup.CargoDetails cargo =
-                    catalogLookup.findById(line.cargoId())
+                    catalogLookup.findById(
+                                    organizationId,
+                                    line.cargoId()
+                            )
                             .orElseThrow(() ->
                                     new LoadingPlanNotFoundException(
                                             "Catalog cargo does not exist: "
@@ -95,6 +110,7 @@ public class LoadingPlanArrangementGenerationService {
                     || cargo.lengthMm() <= 0
                     || cargo.widthMm() <= 0
                     || cargo.heightMm() <= 0) {
+
                 throw new InvalidLoadingPlanException(
                         "Cargo requires complete positive dimensions: "
                                 + cargo.name()
@@ -120,16 +136,17 @@ public class LoadingPlanArrangementGenerationService {
                         List.copyOf(requestCargo)
                 );
 
-        // Reuse CHARRON's existing placement generator
-        // and validation engine.
         LoadingPreviewResponse preview =
-                previewService.preview(request);
+                previewService.preview(
+                        organizationId,
+                        request
+                );
 
-        // The backend, not the browser, generated this result.
         String requestJson = serialize(request);
         String previewJson = serialize(preview);
 
         return arrangementService.save(
+                organizationId,
                 loadingPlanId,
                 requestJson,
                 previewJson
@@ -137,7 +154,9 @@ public class LoadingPlanArrangementGenerationService {
     }
 
     private String serialize(Object value) {
+
         try {
+
             return objectMapper.writeValueAsString(value);
 
         } catch (JacksonException exception) {

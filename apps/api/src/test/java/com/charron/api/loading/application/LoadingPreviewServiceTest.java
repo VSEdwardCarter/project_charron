@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.fleet.application.EquipmentCargoSpaceRepository;
@@ -23,10 +22,12 @@ class LoadingPreviewServiceTest {
     private final LoadingPreviewService service =
             new LoadingPreviewService(repository);
 
+    private final UUID organizationId = UUID.randomUUID();
     private final UUID equipmentId = UUID.randomUUID();
     private final UUID cargoSpaceId = UUID.randomUUID();
 
     private void registerTestCargoSpace() {
+
         var specifications = new CargoSpaceSpecifications(
                 CargoSpaceType.ENCLOSED,
                 7000,
@@ -41,12 +42,13 @@ class LoadingPreviewServiceTest {
                 specifications
         );
 
-        when(repository.findById(cargoSpaceId))
+        when(repository.findById(organizationId, cargoSpaceId))
                 .thenReturn(Optional.of(stored));
     }
 
     @Test
     void generatesValidMixedCargoPreview() {
+
         registerTestCargoSpace();
 
         var request = new LoadingPreviewRequest(
@@ -73,7 +75,7 @@ class LoadingPreviewServiceTest {
                 )
         );
 
-        var response = service.preview(request);
+        var response = service.preview(organizationId, request);
 
         assertEquals("VALID", response.status(), response.reason());
         assertEquals(cargoSpaceId, response.cargoSpaceId());
@@ -85,11 +87,15 @@ class LoadingPreviewServiceTest {
             assertNotNull(placement.loadCargoLineId());
         }
 
-        verify(repository).findById(cargoSpaceId);
+        verify(repository).findById(
+                organizationId,
+                cargoSpaceId
+        );
     }
 
     @Test
     void rejectsUnknownCargoSpace() {
+
         UUID unknownSpaceId = UUID.randomUUID();
 
         var request = new LoadingPreviewRequest(
@@ -107,7 +113,7 @@ class LoadingPreviewServiceTest {
                 )
         );
 
-        var response = service.preview(request);
+        var response = service.preview(organizationId, request);
 
         assertEquals("INVALID", response.status());
         assertTrue(response.reason().contains("not found"));
@@ -116,6 +122,7 @@ class LoadingPreviewServiceTest {
 
     @Test
     void reportsIndeterminateWhenDimensionsAreMissing() {
+
         registerTestCargoSpace();
 
         var request = new LoadingPreviewRequest(
@@ -133,7 +140,7 @@ class LoadingPreviewServiceTest {
                 )
         );
 
-        var response = service.preview(request);
+        var response = service.preview(organizationId, request);
 
         assertEquals("INDETERMINATE", response.status());
         assertTrue(response.placements().isEmpty());
@@ -141,6 +148,7 @@ class LoadingPreviewServiceTest {
 
     @Test
     void reportsWhenPlacementStrategyCannotFitCargo() {
+
         registerTestCargoSpace();
 
         var request = new LoadingPreviewRequest(
@@ -158,10 +166,11 @@ class LoadingPreviewServiceTest {
                 )
         );
 
-        var response = service.preview(request);
+        var response = service.preview(organizationId, request);
 
         assertEquals("NOT_PLACED", response.status());
         assertTrue(response.placements().isEmpty());
+
         assertTrue(
                 response.reason().contains("Unable to place")
         );
@@ -169,22 +178,70 @@ class LoadingPreviewServiceTest {
 
     @Test
     void rejectsEmptyCargoRequest() {
+
         var request = new LoadingPreviewRequest(
                 cargoSpaceId,
                 List.of()
         );
 
-        var response = service.preview(request);
+        var response = service.preview(organizationId, request);
 
         assertEquals("INVALID", response.status());
+
         assertTrue(
                 response.reason().contains(
                         "At least one cargo item"
                 )
         );
+
         assertTrue(response.placements().isEmpty());
 
         verifyNoInteractions(repository);
     }
 
+    @Test
+    void rejectsCargoSpaceFromAnotherOrganization() {
+
+        registerTestCargoSpace();
+
+        UUID otherOrganizationId = UUID.randomUUID();
+
+        var request = new LoadingPreviewRequest(
+                cargoSpaceId,
+                List.of(
+                        new LoadingPreviewRequest.CargoItem(
+                                UUID.randomUUID(),
+                                "Generator",
+                                1,
+                                1200,
+                                800,
+                                1000,
+                                150000L
+                        )
+                )
+        );
+
+        when(repository.findById(
+                otherOrganizationId,
+                cargoSpaceId
+        )).thenReturn(Optional.empty());
+
+        var response = service.preview(
+                otherOrganizationId,
+                request
+        );
+
+        assertEquals("INVALID", response.status());
+        assertTrue(response.placements().isEmpty());
+
+        verify(repository).findById(
+                otherOrganizationId,
+                cargoSpaceId
+        );
+
+        verify(repository, never()).findById(
+                organizationId,
+                cargoSpaceId
+        );
+    }
 }

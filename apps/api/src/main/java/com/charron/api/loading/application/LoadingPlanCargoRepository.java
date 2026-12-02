@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.loading.domain.LoadingPlanCargo;
@@ -9,18 +8,34 @@ import java.util.UUID;
 
 public interface LoadingPlanCargoRepository {
 
-    void insert(LoadingPlanCargo cargoLine);
+    void insert(
+            UUID organizationId,
+            LoadingPlanCargo cargoLine
+    );
 
-    Optional<LoadingPlanCargo> findById(UUID id);
+    Optional<LoadingPlanCargo> findById(
+            UUID organizationId,
+            UUID id
+    );
 
-    List<LoadingPlanCargo> findByLoadingPlanId(UUID loadingPlanId);
+    List<LoadingPlanCargo> findByLoadingPlanId(
+            UUID organizationId,
+            UUID loadingPlanId
+    );
 
     boolean existsByLoadingPlanAndCargo(
+            UUID organizationId,
             UUID loadingPlanId,
             UUID cargoId
     );
 
-    void updateQuantity(LoadingPlanCargo cargoLine);
+    void updateQuantity(
+            UUID organizationId,
+            LoadingPlanCargo cargoLine
+    );
 
-    void deleteById(UUID id);
+    void deleteById(
+            UUID organizationId,
+            UUID id
+    );
 }

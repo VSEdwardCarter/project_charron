@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.application.CargoSpaceOwnershipChecker;
@@ -23,24 +22,32 @@ public class JdbcCargoSpaceOwnershipChecker
 
     @Override
     public boolean belongsToEquipment(
+            UUID organizationId,
             UUID cargoSpaceId,
             UUID equipmentId
     ) {
+
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(cargoSpaceId);
         Objects.requireNonNull(equipmentId);
 
-        Integer count = jdbcTemplate.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM equipment_cargo_spaces
-                WHERE id = ?
-                  AND equipment_id = ?
-                """,
-                Integer.class,
-                cargoSpaceId,
-                equipmentId
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM equipment_cargo_spaces cs
+                            JOIN equipment e
+                              ON e.id = cs.equipment_id
+                            WHERE e.organization_id = ?
+                              AND cs.id = ?
+                              AND e.id = ?
+                        )
+                        """,
+                        Boolean.class,
+                        organizationId,
+                        cargoSpaceId,
+                        equipmentId
+                )
         );
-
-        return count != null && count > 0;
     }
 }

@@ -33,18 +33,17 @@ public class MovementService {
                 Objects.requireNonNull(authorizationService);
     }
 
-    // ========================================================
-    // Movement creation
-    // ========================================================
-
     @Transactional
     public Movement create(
+            UUID organizationId,
             String reference,
             String origin,
             String destination,
             Instant plannedDeparture,
             Instant plannedArrival
     ) {
+
+        Objects.requireNonNull(organizationId);
 
         Movement movement = Movement.plan(
                 reference,
@@ -55,6 +54,7 @@ public class MovementService {
         );
 
         if (repository.existsByReference(
+                organizationId,
                 movement.reference()
         )) {
 
@@ -63,21 +63,23 @@ public class MovementService {
             );
         }
 
-        repository.save(movement);
+        repository.save(
+                organizationId,
+                movement
+        );
 
         return movement;
     }
 
-    // ========================================================
-    // Execute explicitly authorized dispatch
-    // ========================================================
-
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Movement dispatch(
+            UUID organizationId,
             UUID movementId,
             UUID expectedAuthorizationId,
             long expectedOperationalRevision
     ) {
+
+        Objects.requireNonNull(organizationId);
 
         Objects.requireNonNull(
                 movementId,
@@ -96,51 +98,38 @@ public class MovementService {
             );
         }
 
-        // Serialize dispatch execution against concurrent
-        // lifecycle transitions and operational modifications.
-
-        Movement current = lockMovement(movementId);
-
-        // Validate the domain transition before applying
-        // dispatch-specific operational requirements.
+        Movement current = lockMovement(
+                organizationId,
+                movementId
+        );
 
         Movement updated =
                 current.transitionTo(
                         MovementStatus.DISPATCHED
                 );
 
-        // Validate the exact authorization reviewed by
-        // the operator.
-        //
-        // This service participates in the existing
-        // transaction. The movement lock remains held
-        // through validation and status persistence.
-
         authorizationService.requireCurrentAuthorization(
+                organizationId,
                 movementId,
                 expectedAuthorizationId,
                 expectedOperationalRevision
         );
 
-        // Persist only after the bound authorization,
-        // manifest, operational revision and readiness
-        // requirements have been satisfied.
-
         return persistTransition(
+                organizationId,
                 current,
                 updated
         );
     }
 
-    // ========================================================
-    // Non-dispatch lifecycle transitions
-    // ========================================================
-
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Movement transition(
+            UUID organizationId,
             UUID movementId,
             MovementStatus targetStatus
     ) {
+
+        Objects.requireNonNull(organizationId);
 
         Objects.requireNonNull(
                 movementId,
@@ -153,10 +142,6 @@ public class MovementService {
         );
 
         // Dispatch must use the dedicated execution method.
-        //
-        // The generic lifecycle transition method must never
-        // provide an alternative dispatch execution path.
-
         if (targetStatus == MovementStatus.DISPATCHED) {
 
             throw new DispatchAuthorizationConflictException(
@@ -167,24 +152,30 @@ public class MovementService {
             );
         }
 
-        Movement current = lockMovement(movementId);
+        Movement current = lockMovement(
+                organizationId,
+                movementId
+        );
 
         Movement updated =
                 current.transitionTo(targetStatus);
 
         return persistTransition(
+                organizationId,
                 current,
                 updated
         );
     }
 
-    // ========================================================
-    // Movement locking
-    // ========================================================
+    private Movement lockMovement(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
-    private Movement lockMovement(UUID movementId) {
-
-        return repository.findByIdForUpdate(movementId)
+        return repository.findByIdForUpdate(
+                        organizationId,
+                        movementId
+                )
                 .orElseThrow(
                         () -> new MovementNotFoundException(
                                 movementId
@@ -192,16 +183,14 @@ public class MovementService {
                 );
     }
 
-    // ========================================================
-    // Persist validated lifecycle transition
-    // ========================================================
-
     private Movement persistTransition(
+            UUID organizationId,
             Movement current,
             Movement updated
     ) {
 
         boolean persisted = repository.updateStatus(
+                organizationId,
                 current.id(),
                 current.status(),
                 updated.status(),
@@ -220,19 +209,27 @@ public class MovementService {
         return updated;
     }
 
-    // ========================================================
-    // Movement retrieval
-    // ========================================================
-
     @Transactional(readOnly = true)
-    public Optional<Movement> findById(UUID id) {
+    public Optional<Movement> findById(
+            UUID organizationId,
+            UUID id
+    ) {
 
-        return repository.findById(id);
+        Objects.requireNonNull(organizationId);
+
+        return repository.findById(
+                organizationId,
+                id
+        );
     }
 
     @Transactional(readOnly = true)
-    public List<Movement> findAll() {
+    public List<Movement> findAll(
+            UUID organizationId
+    ) {
 
-        return repository.findAll();
+        Objects.requireNonNull(organizationId);
+
+        return repository.findAll(organizationId);
     }
 }

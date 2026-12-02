@@ -25,6 +25,8 @@ import static org.mockito.Mockito.*;
 
 class ManifestReviewServiceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementManifestRepository manifestRepository;
     private ManifestLifecycleEventRepository eventRepository;
     private MovementRepository movementRepository;
@@ -69,19 +71,19 @@ class ManifestReviewServiceTest {
                 Instant.now().minusSeconds(60)
         );
 
-        when(manifestRepository.findById(manifest.id()))
+        when(manifestRepository.findById(organizationId, manifest.id()))
                 .thenReturn(Optional.of(manifest));
 
-        when(movementRepository.findByIdForUpdate(movement.id()))
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of());
 
-        when(manifestService.assessFreshness(any(UUID.class)))
+        when(manifestService.assessFreshness(eq(organizationId), any(UUID.class)))
                 .thenAnswer(invocation ->
                         new ManifestFreshnessAssessment(
-                                invocation.getArgument(0, UUID.class),
+                                invocation.getArgument(1, UUID.class),
                                 ManifestFreshnessStatus.CURRENT,
                                 Set.of(),
                                 Instant.now(),
@@ -130,6 +132,7 @@ class ManifestReviewServiceTest {
     void transitionsDraftManifestToReviewed() {
 
         ManifestLifecycle lifecycle = service.review(
+                organizationId,
                 manifest.id(),
                 actorId,
                 "Manifest verified"
@@ -148,6 +151,7 @@ class ManifestReviewServiceTest {
     void persistsCompleteReviewEvent() {
 
         service.review(
+                organizationId,
                 manifest.id(),
                 actorId,
                 "Manifest verified"
@@ -158,7 +162,7 @@ class ManifestReviewServiceTest {
                         ManifestLifecycleEvent.class
                 );
 
-        verify(eventRepository).save(captor.capture());
+        verify(eventRepository).save(eq(organizationId), captor.capture());
 
         ManifestLifecycleEvent event = captor.getValue();
 
@@ -179,7 +183,7 @@ class ManifestReviewServiceTest {
     @Test
     void acquiresMovementLockBeforeReadingLifecycle() {
 
-        service.review(manifest.id(), actorId, null);
+        service.review(organizationId, manifest.id(), actorId, null);
 
         InOrder order = inOrder(
                 manifestRepository,
@@ -188,32 +192,32 @@ class ManifestReviewServiceTest {
         );
 
         order.verify(manifestRepository)
-                .findById(manifest.id());
+                .findById(organizationId, manifest.id());
 
         order.verify(movementRepository)
-                .findByIdForUpdate(movement.id());
+                .findByIdForUpdate(organizationId, movement.id());
 
         order.verify(eventRepository)
-                .findByManifestId(manifest.id());
+                .findByManifestId(organizationId, manifest.id());
 
         order.verify(eventRepository)
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
     void preservesOriginalManifestSnapshot() {
 
-        service.review(manifest.id(), actorId, null);
+        service.review(organizationId, manifest.id(), actorId, null);
 
         verify(manifestRepository, never())
-                .save(any(MovementManifest.class));
+                .save(eq(organizationId), any(MovementManifest.class));
     }
 
     @Test
     void permitsReviewWithoutRemarks() {
 
         ManifestLifecycle lifecycle =
-                service.review(manifest.id(), actorId, null);
+                service.review(organizationId, manifest.id(), actorId, null);
 
         assertNull(
                 lifecycle.events().getFirst().remarks()
@@ -223,7 +227,7 @@ class ManifestReviewServiceTest {
     @Test
     void rejectsRepeatedReview() {
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of(
                         event(
                                 ManifestStatus.DRAFT,
@@ -235,6 +239,7 @@ class ManifestReviewServiceTest {
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.review(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -242,13 +247,13 @@ class ManifestReviewServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
     void rejectsReviewOfIssuedManifest() {
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of(
                         event(
                                 ManifestStatus.DRAFT,
@@ -265,6 +270,7 @@ class ManifestReviewServiceTest {
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.review(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -272,13 +278,13 @@ class ManifestReviewServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
     void rejectsReviewOfSupersededManifest() {
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of(
                         event(
                                 ManifestStatus.DRAFT,
@@ -300,6 +306,7 @@ class ManifestReviewServiceTest {
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.review(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -307,7 +314,7 @@ class ManifestReviewServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
@@ -315,12 +322,13 @@ class ManifestReviewServiceTest {
 
         UUID unknownId = UUID.randomUUID();
 
-        when(manifestRepository.findById(unknownId))
+        when(manifestRepository.findById(organizationId, unknownId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 ManifestNotFoundException.class,
                 () -> service.review(
+                        organizationId,
                         unknownId,
                         actorId,
                         null
@@ -334,12 +342,13 @@ class ManifestReviewServiceTest {
     @Test
     void rejectsMissingParentMovement() {
 
-        when(movementRepository.findByIdForUpdate(movement.id()))
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
                 () -> service.review(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -355,6 +364,7 @@ class ManifestReviewServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.review(
+                        organizationId,
                         manifest.id(),
                         null,
                         null
@@ -372,6 +382,7 @@ class ManifestReviewServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.review(
+                        organizationId,
                         null,
                         actorId,
                         null
@@ -391,15 +402,16 @@ class ManifestReviewServiceTest {
                         Instant.now().plusSeconds(3600)
                 );
 
-        when(manifestRepository.findById(futureManifest.id()))
+        when(manifestRepository.findById(organizationId, futureManifest.id()))
                 .thenReturn(Optional.of(futureManifest));
 
-        when(eventRepository.findByManifestId(futureManifest.id()))
+        when(eventRepository.findByManifestId(organizationId, futureManifest.id()))
                 .thenReturn(List.of());
 
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.review(
+                        organizationId,
                         futureManifest.id(),
                         actorId,
                         null
@@ -407,6 +419,6 @@ class ManifestReviewServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 }

@@ -28,27 +28,14 @@ import java.util.UUID;
 public class DispatchAssessmentService {
 
     private final MovementRepository movementRepository;
-
-    private final MovementEquipmentAssignmentRepository
-            equipmentRepository;
-
+    private final MovementEquipmentAssignmentRepository equipmentRepository;
     private final LoadingPlanService loadingPlanService;
-
     private final LoadingPlanCargoRepository cargoRepository;
-
-    private final LoadingPlanArrangementRepository
-            arrangementRepository;
-
-    private final LoadingPlanArrangementFreshnessService
-            freshnessService;
-
+    private final LoadingPlanArrangementRepository arrangementRepository;
+    private final LoadingPlanArrangementFreshnessService freshnessService;
     private final MovementManifestRepository manifestRepository;
-
-    private final MovementQualityVerificationRepository
-            verificationRepository;
-
+    private final MovementQualityVerificationRepository verificationRepository;
     private final ManifestLifecycleService lifecycleService;
-
     private final MovementManifestService manifestService;
 
     public DispatchAssessmentService(
@@ -63,50 +50,32 @@ public class DispatchAssessmentService {
             MovementManifestService manifestService,
             MovementQualityVerificationRepository verificationRepository
     ) {
-        this.movementRepository =
-                Objects.requireNonNull(movementRepository);
-
-        this.equipmentRepository =
-                Objects.requireNonNull(equipmentRepository);
-
-        this.loadingPlanService =
-                Objects.requireNonNull(loadingPlanService);
-
-        this.cargoRepository =
-                Objects.requireNonNull(cargoRepository);
-
-        this.arrangementRepository =
-                Objects.requireNonNull(arrangementRepository);
-
-        this.freshnessService =
-                Objects.requireNonNull(freshnessService);
-
-        this.manifestRepository =
-                Objects.requireNonNull(manifestRepository);
-
-        this.lifecycleService =
-                Objects.requireNonNull(lifecycleService);
-
-        this.manifestService =
-                Objects.requireNonNull(manifestService);
-
-        this.verificationRepository =
-                Objects.requireNonNull(verificationRepository);
+        this.movementRepository = Objects.requireNonNull(movementRepository);
+        this.equipmentRepository = Objects.requireNonNull(equipmentRepository);
+        this.loadingPlanService = Objects.requireNonNull(loadingPlanService);
+        this.cargoRepository = Objects.requireNonNull(cargoRepository);
+        this.arrangementRepository = Objects.requireNonNull(arrangementRepository);
+        this.freshnessService = Objects.requireNonNull(freshnessService);
+        this.manifestRepository = Objects.requireNonNull(manifestRepository);
+        this.lifecycleService = Objects.requireNonNull(lifecycleService);
+        this.manifestService = Objects.requireNonNull(manifestService);
+        this.verificationRepository = Objects.requireNonNull(verificationRepository);
     }
 
     @Transactional(
             readOnly = true,
             isolation = Isolation.REPEATABLE_READ
     )
-    public DispatchAssessment assess(UUID movementId) {
+    public DispatchAssessment assess(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
-        Objects.requireNonNull(
-                movementId,
-                "Movement ID is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId, "Movement ID is required");
 
         Movement movement = movementRepository
-                .findById(movementId)
+                .findById(organizationId, movementId)
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
@@ -124,7 +93,10 @@ public class DispatchAssessmentService {
         }
 
         List<MovementEquipmentAssignment> assignments =
-                equipmentRepository.findByMovementId(movementId);
+                equipmentRepository.findByMovementId(
+                        organizationId,
+                        movementId
+                );
 
         if (assignments.isEmpty()) {
 
@@ -138,14 +110,14 @@ public class DispatchAssessmentService {
         Set<UUID> assignedEquipment = new HashSet<>();
 
         for (MovementEquipmentAssignment assignment : assignments) {
-
-            assignedEquipment.add(
-                    assignment.equipmentId()
-            );
+            assignedEquipment.add(assignment.equipmentId());
         }
 
         List<LoadingPlan> plans =
-                loadingPlanService.getByMovementId(movementId);
+                loadingPlanService.getByMovementId(
+                        organizationId,
+                        movementId
+                );
 
         if (plans.isEmpty()) {
 
@@ -159,6 +131,7 @@ public class DispatchAssessmentService {
         for (LoadingPlan plan : plans) {
 
             assessLoadingPlan(
+                    organizationId,
                     plan,
                     assignedEquipment,
                     findings
@@ -166,17 +139,16 @@ public class DispatchAssessmentService {
         }
 
         assessManifest(
+                organizationId,
                 movementId,
                 findings
         );
 
-        return new DispatchAssessment(
-                movementId,
-                findings
-        );
+        return new DispatchAssessment(movementId, findings);
     }
 
     private void assessLoadingPlan(
+            UUID organizationId,
             LoadingPlan plan,
             Set<UUID> assignedEquipment,
             List<DispatchAssessment.Finding> findings
@@ -195,8 +167,10 @@ public class DispatchAssessmentService {
             );
         }
 
-        var cargoLines =
-                cargoRepository.findByLoadingPlanId(planId);
+        var cargoLines = cargoRepository.findByLoadingPlanId(
+                organizationId,
+                planId
+        );
 
         if (cargoLines.isEmpty()) {
 
@@ -209,7 +183,10 @@ public class DispatchAssessmentService {
         }
 
         var savedArrangement =
-                arrangementRepository.findByLoadingPlanId(planId);
+                arrangementRepository.findByLoadingPlanId(
+                        organizationId,
+                        planId
+                );
 
         if (savedArrangement.isEmpty()) {
 
@@ -239,7 +216,10 @@ public class DispatchAssessmentService {
             return;
         }
 
-        if (!freshnessService.isCurrent(arrangement)) {
+        if (!freshnessService.isCurrent(
+                organizationId,
+                arrangement
+        )) {
 
             addBlocker(
                     findings,
@@ -251,6 +231,7 @@ public class DispatchAssessmentService {
     }
 
     private void assessManifest(
+            UUID organizationId,
             UUID movementId,
             List<DispatchAssessment.Finding> findings
     ) {
@@ -259,14 +240,16 @@ public class DispatchAssessmentService {
                 new ArrayList<>();
 
         for (MovementManifest manifest :
-                manifestRepository.findByMovementId(movementId)) {
+                manifestRepository.findByMovementId(
+                        organizationId,
+                        movementId
+                )) {
 
             ManifestStatus status = lifecycleService
-                    .getLifecycle(manifest.id())
+                    .getLifecycle(organizationId, manifest.id())
                     .status();
 
             if (status == ManifestStatus.ISSUED) {
-
                 issuedManifests.add(manifest);
             }
         }
@@ -300,6 +283,7 @@ public class DispatchAssessmentService {
 
         ManifestFreshnessAssessment assessment =
                 manifestService.assessFreshness(
+                        organizationId,
                         issuedManifest.id()
                 );
 
@@ -308,6 +292,7 @@ public class DispatchAssessmentService {
             case CURRENT -> {
 
                 if (!verificationRepository.existsForCurrentOperationalRevision(
+                        organizationId,
                         issuedManifest.id()
                 )) {
 

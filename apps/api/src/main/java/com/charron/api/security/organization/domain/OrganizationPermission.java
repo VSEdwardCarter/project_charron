@@ -1,0 +1,26 @@
+package com.charron.api.security.organization.domain;
+
+public enum OrganizationPermission {
+
+    READ_OPERATIONAL_DATA,
+
+    MANAGE_EQUIPMENT,
+
+    MANAGE_CARGO,
+
+    MANAGE_MOVEMENTS,
+
+    MANAGE_LOADING_PLANS,
+
+    ISSUE_MANIFESTS,
+
+    DELETE_OPERATIONAL_DATA,
+
+    MANAGE_MEMBERS,
+
+    MANAGE_ORGANIZATION,
+
+    TRANSFER_OWNERSHIP,
+
+    DEACTIVATE_ORGANIZATION
+}

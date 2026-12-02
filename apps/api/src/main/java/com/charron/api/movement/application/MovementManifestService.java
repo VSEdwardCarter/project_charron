@@ -1,4 +1,3 @@
-
 package com.charron.api.movement.application;
 
 import com.charron.api.fleet.application.EquipmentRepository;
@@ -25,14 +24,12 @@ public class MovementManifestService {
 
     private final MovementRepository movementRepository;
     private final MovementManifestRepository manifestRepository;
-    private final MovementEquipmentAssignmentRepository
-            assignmentRepository;
+    private final MovementEquipmentAssignmentRepository assignmentRepository;
     private final EquipmentRepository equipmentRepository;
     private final LoadingPlanService loadingPlanService;
     private final LoadingPlanCargoRepository cargoRepository;
     private final LoadingCargoCatalogLookup cargoCatalog;
-    private final LoadingPlanArrangementRepository
-            arrangementRepository;
+    private final LoadingPlanArrangementRepository arrangementRepository;
 
     public MovementManifestService(
             MovementRepository movementRepository,
@@ -44,42 +41,68 @@ public class MovementManifestService {
             LoadingCargoCatalogLookup cargoCatalog,
             LoadingPlanArrangementRepository arrangementRepository
     ) {
+
         this.movementRepository =
                 Objects.requireNonNull(movementRepository);
+
         this.manifestRepository =
                 Objects.requireNonNull(manifestRepository);
+
         this.assignmentRepository =
                 Objects.requireNonNull(assignmentRepository);
+
         this.equipmentRepository =
                 Objects.requireNonNull(equipmentRepository);
+
         this.loadingPlanService =
                 Objects.requireNonNull(loadingPlanService);
+
         this.cargoRepository =
                 Objects.requireNonNull(cargoRepository);
+
         this.cargoCatalog =
                 Objects.requireNonNull(cargoCatalog);
+
         this.arrangementRepository =
                 Objects.requireNonNull(arrangementRepository);
     }
 
     @Transactional(readOnly = true)
-    public MovementManifest generateDraft(UUID movementId) {
+    public MovementManifest generateDraft(
+            UUID organizationId,
+            UUID movementId
+    ) {
+
+        Objects.requireNonNull(organizationId);
+
         Objects.requireNonNull(
                 movementId,
                 "Movement ID is required"
         );
 
         Movement movement = movementRepository
-                .findById(movementId)
+                .findById(
+                        organizationId,
+                        movementId
+                )
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
 
-        return buildManifest(movement, 1);
+        return buildManifest(
+                organizationId,
+                movement,
+                1
+        );
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public MovementManifest generateAndPersist(UUID movementId) {
+    public MovementManifest generateAndPersist(
+            UUID organizationId,
+            UUID movementId
+    ) {
+
+        Objects.requireNonNull(organizationId);
 
         Objects.requireNonNull(
                 movementId,
@@ -87,19 +110,31 @@ public class MovementManifestService {
         );
 
         Movement movement = movementRepository
-                .findByIdForUpdate(movementId)
+                .findByIdForUpdate(
+                        organizationId,
+                        movementId
+                )
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
 
         int version = Math.incrementExact(
-                manifestRepository.findLatestVersion(movementId)
+                manifestRepository.findLatestVersion(
+                        organizationId,
+                        movementId
+                )
         );
 
-        MovementManifest manifest =
-                buildManifest(movement, version);
+        MovementManifest manifest = buildManifest(
+                organizationId,
+                movement,
+                version
+        );
 
-        manifestRepository.save(manifest);
+        manifestRepository.save(
+                organizationId,
+                manifest
+        );
 
         return manifest;
     }
@@ -109,8 +144,11 @@ public class MovementManifestService {
             isolation = Isolation.REPEATABLE_READ
     )
     public ManifestFreshnessAssessment assessFreshness(
+            UUID organizationId,
             UUID manifestId
     ) {
+
+        Objects.requireNonNull(organizationId);
 
         Objects.requireNonNull(
                 manifestId,
@@ -118,12 +156,16 @@ public class MovementManifestService {
         );
 
         MovementManifest persisted = manifestRepository
-                .findById(manifestId)
+                .findById(
+                        organizationId,
+                        manifestId
+                )
                 .orElseThrow(
                         () -> new ManifestNotFoundException(manifestId)
                 );
 
         var movement = movementRepository.findById(
+                organizationId,
                 persisted.movementId()
         );
 
@@ -140,6 +182,7 @@ public class MovementManifestService {
         try {
 
             current = buildManifest(
+                    organizationId,
                     movement.get(),
                     persisted.version()
             );
@@ -172,9 +215,8 @@ public class MovementManifestService {
         );
     }
 
-
-
     private MovementManifest buildManifest(
+            UUID organizationId,
             Movement movement,
             int version
     ) {
@@ -185,17 +227,25 @@ public class MovementManifestService {
                 new ArrayList<>();
 
         List<MovementEquipmentAssignment> assignments =
-                assignmentRepository.findByMovementId(movementId);
+                assignmentRepository.findByMovementId(
+                        organizationId,
+                        movementId
+                );
 
         for (MovementEquipmentAssignment assignment : assignments) {
+
             Equipment item = equipmentRepository
-                    .findIdentityById(assignment.equipmentId())
+                    .findIdentityById(
+                            organizationId,
+                            assignment.equipmentId()
+                    )
                     .orElseThrow(
                             () -> new ManifestSnapshotUnavailableException(
                                     "Assigned equipment not found: "
                                             + assignment.equipmentId()
                             )
                     );
+
             equipment.add(
                     new MovementManifest.EquipmentEntry(
                             item.getId(),
@@ -213,15 +263,26 @@ public class MovementManifestService {
                 new ArrayList<>();
 
         List<LoadingPlan> plans =
-                loadingPlanService.getByMovementId(movementId);
+                loadingPlanService.getByMovementId(
+                        organizationId,
+                        movementId
+                );
 
         for (LoadingPlan plan : plans) {
+
             List<LoadingPlanCargo> cargoLines =
-                    cargoRepository.findByLoadingPlanId(plan.id());
+                    cargoRepository.findByLoadingPlanId(
+                            organizationId,
+                            plan.id()
+                    );
 
             for (LoadingPlanCargo line : cargoLines) {
+
                 var item = cargoCatalog
-                        .findById(line.cargoId())
+                        .findById(
+                                organizationId,
+                                line.cargoId()
+                        )
                         .orElseThrow(
                                 () -> new ManifestSnapshotUnavailableException(
                                         "Cargo catalog entry not found: "
@@ -245,7 +306,10 @@ public class MovementManifestService {
 
             LoadingPlanArrangement arrangement =
                     arrangementRepository
-                            .findByLoadingPlanId(plan.id())
+                            .findByLoadingPlanId(
+                                    organizationId,
+                                    plan.id()
+                            )
                             .orElseThrow(
                                     () -> new ManifestSnapshotUnavailableException(
                                             "No saved loading arrangement for plan: "
@@ -279,5 +343,4 @@ public class MovementManifestService {
                 Instant.now().truncatedTo(ChronoUnit.MICROS)
         );
     }
-
 }

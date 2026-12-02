@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.loading.application.LoadingPlanService;
 import com.charron.api.loading.application.LoadingPlanCargoService;
 import com.charron.api.loading.application.LoadingPlanArrangementGenerationService;
@@ -29,6 +31,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class MovementDispatchEnforcementIntegrationTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -92,6 +97,7 @@ class MovementDispatchEnforcementIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         assertEquals(
                 "charron_test",
@@ -114,7 +120,7 @@ class MovementDispatchEnforcementIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         equipmentId = registerEquipment(
                 "Dispatch Enforcement Trailer"
@@ -148,6 +154,7 @@ class MovementDispatchEnforcementIntegrationTest {
         );
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -155,6 +162,7 @@ class MovementDispatchEnforcementIntegrationTest {
 
         UUID loadingPlanId =
                 loadingPlanService.create(
+                        organizationId,
                         movement.id(),
                         equipmentId,
                         cargoSpaceId
@@ -167,6 +175,7 @@ class MovementDispatchEnforcementIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO cargo (
+                            organization_id,
                             id,
                             name,
                             weight_grams,
@@ -174,8 +183,9 @@ class MovementDispatchEnforcementIntegrationTest {
                             width_mm,
                             height_mm
                         )
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
+                        organizationId,
                         cargoId,
                         "Dispatch Enforcement Cargo",
                         25000L,
@@ -186,6 +196,7 @@ class MovementDispatchEnforcementIntegrationTest {
         );
 
         loadingPlanCargoService.addCargo(
+                organizationId,
                 loadingPlanId,
                 cargoId,
                 2
@@ -193,6 +204,7 @@ class MovementDispatchEnforcementIntegrationTest {
 
         var arrangement =
                 arrangementGenerationService.generateAndSave(
+                        organizationId,
                         loadingPlanId
                 );
 
@@ -205,6 +217,7 @@ class MovementDispatchEnforcementIntegrationTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );
@@ -223,10 +236,12 @@ class MovementDispatchEnforcementIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
+                            organization_id,
                             id, name, category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         id,
                         name,
                         "TRAILER"
@@ -240,16 +255,19 @@ class MovementDispatchEnforcementIntegrationTest {
 
         MovementManifest generated =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         lifecycleService.review(
+                organizationId,
                 generated.id(),
                 reviewerId,
                 "Dispatch enforcement manifest review"
         );
 
         lifecycleService.issue(
+                organizationId,
                 generated.id(),
                 issuerId,
                 "Dispatch enforcement manifest issuance"
@@ -261,14 +279,14 @@ class MovementDispatchEnforcementIntegrationTest {
     private long currentOperationalRevision() {
 
         return movementRepository
-                .findOperationalRevision(movement.id())
+                .findOperationalRevision(organizationId, movement.id())
                 .orElseThrow();
     }
 
     private Movement currentMovement() {
 
         return movementRepository
-                .findById(movement.id())
+                .findById(organizationId, movement.id())
                 .orElseThrow();
     }
 
@@ -277,6 +295,7 @@ class MovementDispatchEnforcementIntegrationTest {
     ) {
 
         verificationService.complete(
+                organizationId,
                 movement.id(),
                 target.id(),
                 reviewerId,
@@ -292,7 +311,7 @@ class MovementDispatchEnforcementIntegrationTest {
         completeVerification(manifest);
 
         DispatchAssessment assessment =
-                assessmentService.assess(movement.id());
+                assessmentService.assess(organizationId, movement.id());
 
         assertFalse(
                 assessment.hasBlockingFindings(),
@@ -304,6 +323,7 @@ class MovementDispatchEnforcementIntegrationTest {
     private MovementDispatchAuthorization authorize() {
 
         return authorizationService.authorize(
+                organizationId,
                 movement.id(),
                 manifest.id(),
                 authorizedBy,
@@ -335,6 +355,7 @@ class MovementDispatchEnforcementIntegrationTest {
     ) {
 
         return movementService.dispatch(
+                organizationId,
                 movement.id(),
                 expectedAuthorizationId,
                 expectedOperationalRevision
@@ -344,7 +365,7 @@ class MovementDispatchEnforcementIntegrationTest {
     private long authorizationCount() {
 
         return authorizationRepository
-                .findByMovementId(movement.id())
+                .findByMovementId(organizationId, movement.id())
                 .size();
     }
 
@@ -355,6 +376,7 @@ class MovementDispatchEnforcementIntegrationTest {
         assertEquals(
                 authorization,
                 authorizationRepository.findById(
+                        organizationId,
                         authorization.id()
                 ).orElseThrow()
         );
@@ -600,7 +622,7 @@ class MovementDispatchEnforcementIntegrationTest {
     void rejectsDispatchWithoutPhysicalVerification() {
 
         assertTrue(
-                assessmentService.assess(movement.id())
+                assessmentService.assess(organizationId, movement.id())
                         .findings()
                         .stream()
                         .anyMatch(finding ->
@@ -639,14 +661,16 @@ class MovementDispatchEnforcementIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(unissuedMovement);
+        movementRepository.save(organizationId, unissuedMovement);
 
         manifestService.generateAndPersist(
+                organizationId,
                 unissuedMovement.id()
         );
 
         long revision =
                 movementRepository.findOperationalRevision(
+                        organizationId,
                         unissuedMovement.id()
                 ).orElseThrow();
 
@@ -654,6 +678,7 @@ class MovementDispatchEnforcementIntegrationTest {
                 assertThrows(
                         DispatchAuthorizationConflictException.class,
                         () -> movementService.dispatch(
+                                organizationId,
                                 unissuedMovement.id(),
                                 UUID.randomUUID(),
                                 revision
@@ -668,6 +693,7 @@ class MovementDispatchEnforcementIntegrationTest {
         assertEquals(
                 MovementStatus.PLANNED,
                 movementRepository.findById(
+                        organizationId,
                         unissuedMovement.id()
                 ).orElseThrow().status()
         );
@@ -727,6 +753,7 @@ class MovementDispatchEnforcementIntegrationTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );
@@ -734,7 +761,7 @@ class MovementDispatchEnforcementIntegrationTest {
         completeVerification(manifest);
 
         assertFalse(
-                assessmentService.assess(movement.id())
+                assessmentService.assess(organizationId, movement.id())
                         .hasBlockingFindings()
         );
 
@@ -764,7 +791,7 @@ class MovementDispatchEnforcementIntegrationTest {
         completeVerification(replacement);
 
         assertFalse(
-                assessmentService.assess(movement.id())
+                assessmentService.assess(organizationId, movement.id())
                         .hasBlockingFindings()
         );
 
@@ -952,6 +979,7 @@ class MovementDispatchEnforcementIntegrationTest {
         assertEquals(
                 authorization,
                 authorizationService.requireCurrentAuthorization(
+                        organizationId,
                         movement.id(),
                         authorization.id(),
                         authorization.operationalRevision()
@@ -981,6 +1009,7 @@ class MovementDispatchEnforcementIntegrationTest {
 
         Movement cancelled =
                 movementService.transition(
+                        organizationId,
                         movement.id(),
                         MovementStatus.CANCELLED
                 );
@@ -1018,6 +1047,7 @@ class MovementDispatchEnforcementIntegrationTest {
 
         Movement inTransit =
                 movementService.transition(
+                        organizationId,
                         movement.id(),
                         MovementStatus.IN_TRANSIT
                 );
@@ -1029,6 +1059,7 @@ class MovementDispatchEnforcementIntegrationTest {
 
         Movement completed =
                 movementService.transition(
+                        organizationId,
                         movement.id(),
                         MovementStatus.COMPLETED
                 );
@@ -1317,6 +1348,7 @@ class MovementDispatchEnforcementIntegrationTest {
         assertEquals(
                 original,
                 authorizationService.requireCurrentAuthorization(
+                        organizationId,
                         movement.id(),
                         original.id(),
                         original.operationalRevision()
@@ -1396,6 +1428,7 @@ class MovementDispatchEnforcementIntegrationTest {
         assertEquals(
                 MovementStatus.PLANNED,
                 movementRepository.findById(
+                        organizationId,
                         foreignAuthorization.movementId()
                 ).orElseThrow().status()
         );
@@ -1469,6 +1502,7 @@ class MovementDispatchEnforcementIntegrationTest {
                 assertThrows(
                         DispatchAuthorizationConflictException.class,
                         () -> movementService.transition(
+                                organizationId,
                                 movement.id(),
                                 MovementStatus.DISPATCHED
                         )

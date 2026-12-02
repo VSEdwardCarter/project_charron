@@ -23,6 +23,8 @@ import static org.mockito.Mockito.*;
 
 class MovementManifestPersistenceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementRepository movementRepository;
     private MovementManifestRepository manifestRepository;
     private MovementEquipmentAssignmentRepository assignmentRepository;
@@ -68,77 +70,77 @@ class MovementManifestPersistenceTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        when(movementRepository.findById(movement.id()))
+        when(movementRepository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
-        when(movementRepository.findByIdForUpdate(movement.id()))
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
-        when(assignmentRepository.findByMovementId(movement.id()))
+        when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of());
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of());
     }
 
     @Test
     void allocatesFirstManifestVersion() {
 
-        when(manifestRepository.findLatestVersion(movement.id()))
+        when(manifestRepository.findLatestVersion(organizationId, movement.id()))
                 .thenReturn(0);
 
         MovementManifest manifest =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(1, manifest.version());
         assertEquals(movement.id(), manifest.movementId());
 
-        verify(manifestRepository).save(manifest);
+        verify(manifestRepository).save(organizationId, manifest);
     }
 
     @Test
     void incrementsExistingManifestVersion() {
 
-        when(manifestRepository.findLatestVersion(movement.id()))
+        when(manifestRepository.findLatestVersion(organizationId, movement.id()))
                 .thenReturn(4);
 
         MovementManifest manifest =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(5, manifest.version());
 
-        verify(manifestRepository).save(manifest);
+        verify(manifestRepository).save(organizationId, manifest);
     }
 
     @Test
     void generatesDistinctManifestIdentities() {
 
-        when(manifestRepository.findLatestVersion(movement.id()))
+        when(manifestRepository.findLatestVersion(organizationId, movement.id()))
                 .thenReturn(0, 1);
 
         MovementManifest first =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest second =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertNotEquals(first.id(), second.id());
 
         assertEquals(1, first.version());
         assertEquals(2, second.version());
 
-        verify(manifestRepository).save(first);
-        verify(manifestRepository).save(second);
+        verify(manifestRepository).save(organizationId, first);
+        verify(manifestRepository).save(organizationId, second);
     }
 
     @Test
     void acquiresMovementLockBeforeAllocatingVersion() {
 
-        when(manifestRepository.findLatestVersion(movement.id()))
+        when(manifestRepository.findLatestVersion(organizationId, movement.id()))
                 .thenReturn(0);
 
         MovementManifest manifest =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         InOrder order = inOrder(
                 movementRepository,
@@ -146,20 +148,20 @@ class MovementManifestPersistenceTest {
         );
 
         order.verify(movementRepository)
-                .findByIdForUpdate(movement.id());
+                .findByIdForUpdate(organizationId, movement.id());
 
         order.verify(manifestRepository)
-                .findLatestVersion(movement.id());
+                .findLatestVersion(organizationId, movement.id());
 
         order.verify(manifestRepository)
-                .save(manifest);
+                .save(organizationId, manifest);
     }
 
     @Test
     void persistsCompleteMovementDetails() {
 
         MovementManifest manifest =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(movement.id(), manifest.movementId());
 
@@ -184,21 +186,21 @@ class MovementManifestPersistenceTest {
         assertNotNull(manifest.id());
         assertNotNull(manifest.generatedAt());
 
-        verify(manifestRepository).save(manifest);
+        verify(manifestRepository).save(organizationId, manifest);
     }
 
     @Test
     void draftGenerationDoesNotPersistManifest() {
 
         MovementManifest draft =
-                service.generateDraft(movement.id());
+                service.generateDraft(organizationId, movement.id());
 
         assertNotNull(draft);
 
         verifyNoInteractions(manifestRepository);
 
         verify(movementRepository, never())
-                .findByIdForUpdate(any(UUID.class));
+                .findByIdForUpdate(eq(organizationId), any(UUID.class));
     }
 
     @Test
@@ -206,12 +208,12 @@ class MovementManifestPersistenceTest {
 
         UUID unknownMovementId = UUID.randomUUID();
 
-        when(movementRepository.findByIdForUpdate(unknownMovementId))
+        when(movementRepository.findByIdForUpdate(organizationId, unknownMovementId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> service.generateAndPersist(unknownMovementId)
+                () -> service.generateAndPersist(organizationId, unknownMovementId)
         );
 
         verifyNoInteractions(manifestRepository);
@@ -226,37 +228,37 @@ class MovementManifestPersistenceTest {
                 UUID.randomUUID()
         );
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(plan));
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of());
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 IllegalStateException.class,
-                () -> service.generateAndPersist(movement.id())
+                () -> service.generateAndPersist(organizationId, movement.id())
         );
 
         verify(manifestRepository, never())
-                .save(any(MovementManifest.class));
+                .save(eq(organizationId), any(MovementManifest.class));
     }
 
     @Test
     void preventsManifestVersionOverflow() {
 
-        when(manifestRepository.findLatestVersion(movement.id()))
+        when(manifestRepository.findLatestVersion(organizationId, movement.id()))
                 .thenReturn(Integer.MAX_VALUE);
 
         assertThrows(
                 ArithmeticException.class,
-                () -> service.generateAndPersist(movement.id())
+                () -> service.generateAndPersist(organizationId, movement.id())
         );
 
         verify(manifestRepository, never())
-                .save(any(MovementManifest.class));
+                .save(eq(organizationId), any(MovementManifest.class));
     }
 
     @Test
@@ -264,7 +266,7 @@ class MovementManifestPersistenceTest {
 
         assertThrows(
                 NullPointerException.class,
-                () -> service.generateAndPersist(null)
+                () -> service.generateAndPersist(organizationId, null)
         );
 
         verifyNoInteractions(manifestRepository);

@@ -1,4 +1,3 @@
-
 package com.charron.api.cargo.application;
 
 import com.charron.api.cargo.domain.Cargo;
@@ -9,9 +8,12 @@ import java.util.UUID;
 
 public interface CargoRepository {
 
-    void insert(Cargo cargo);
+    void insert(UUID organizationId, Cargo cargo);
 
-    Optional<Cargo> findById(UUID cargoId);
+    Optional<Cargo> findById(
+            UUID organizationId,
+            UUID cargoId
+    );
 
-    List<Cargo> findAll();
+    List<Cargo> findAll(UUID organizationId);
 }

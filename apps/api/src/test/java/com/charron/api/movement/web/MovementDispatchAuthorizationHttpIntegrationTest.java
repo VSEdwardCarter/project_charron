@@ -1,5 +1,14 @@
 package com.charron.api.movement.web;
 
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.loading.application.LoadingPlanService;
 import com.charron.api.loading.application.LoadingPlanCargoService;
 import com.charron.api.loading.application.LoadingPlanArrangementGenerationService;
@@ -35,7 +44,18 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
+@ActiveProfiles({"test", "security-test"})
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.BEFORE_CLASS
+)
 class MovementDispatchAuthorizationHttpIntegrationTest {
+    private UUID organizationId;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+    private UUID userId;
+    private String csrfToken;
+    private static final String TEST_PASSWORD = "Charron-Movement-Test-Only";
+
 
     @LocalServerPort
     private int port;
@@ -80,8 +100,46 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
 
     private final HttpClient httpClient =
             HttpClient.newBuilder()
+                    .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
                     .connectTimeout(Duration.ofSeconds(5))
                     .build();
+
+    private URI localUri(String path) {
+        return URI.create("http://127.0.0.1:" + port + path);
+    }
+
+    private String loginPageCsrf() throws Exception {
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder(localUri("/login"))
+                        .timeout(Duration.ofSeconds(5)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        var inputs = Pattern.compile("(?is)<input\\b[^>]*>").matcher(response.body());
+        while (inputs.find()) {
+            String input = inputs.group();
+            if (Pattern.compile("\\bname=\"_csrf\"").matcher(input).find()) {
+                var value = Pattern.compile("\\bvalue=\"([^\"]+)\"").matcher(input);
+                if (value.find()) return value.group(1);
+            }
+        }
+        throw new AssertionError("Login form did not contain a CSRF token");
+    }
+
+    private void authenticate(String email) throws Exception {
+        String form = "username=" + URLEncoder.encode(email, StandardCharsets.UTF_8)
+                + "&password=" + URLEncoder.encode(TEST_PASSWORD, StandardCharsets.UTF_8)
+                + "&_csrf=" + URLEncoder.encode(loginPageCsrf(), StandardCharsets.UTF_8);
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder(localUri("/login"))
+                        .timeout(Duration.ofSeconds(10))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(form)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        assertEquals("CHARRON authentication successful.", response.body());
+        // Authentication rotates the CSRF token; obtain the new token.
+        csrfToken = loginPageCsrf();
+    }
 
     private Movement movement;
 
@@ -91,7 +149,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
 
     private final UUID issuerId = UUID.randomUUID();
 
-    private final UUID authorizedBy = UUID.randomUUID();
+    private UUID authorizedBy;
 
     private static final String REMARKS =
             "HTTP dispatch authorization review";
@@ -101,7 +159,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
     // ========================================================
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
 
         assertEquals(
                 "charron_test",
@@ -111,6 +169,28 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
                 )
         );
 
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+        userId = UUID.randomUUID();
+        String email = userId + "@example.test";
+
+        jdbcTemplate.update("""
+                INSERT INTO users (id, email, display_name, status, created_at, updated_at)
+                VALUES (?, ?, 'Movement HTTP Test', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, userId, email);
+        jdbcTemplate.update("""
+                INSERT INTO user_password_credentials (user_id, password_hash, created_at, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, userId, passwordEncoder.encode(TEST_PASSWORD));
+        jdbcTemplate.update("""
+                INSERT INTO organization_memberships
+                    (id, organization_id, user_id, role, status, joined_at, updated_at)
+                VALUES (?, ?, ?, 'OWNER', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, UUID.randomUUID(), organizationId, userId);
+
+        authorizedBy = userId;
+        authenticate(email);
+
+
         movement = Movement.plan(
                 "TEST-HTTP-DISPATCH-AUTH-" + UUID.randomUUID(),
                 "Denver, CO",
@@ -119,7 +199,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         UUID equipmentId = UUID.randomUUID();
         UUID cargoSpaceId = UUID.randomUUID();
@@ -130,10 +210,11 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
-                            id, name, category
+                            organization_id, id, name, category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         equipmentId,
                         "HTTP Authorization Trailer",
                         "TRAILER"
@@ -166,14 +247,14 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
         );
 
         assignmentService.assign(
-                movement.id(),
+                organizationId, movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
         );
 
         UUID loadingPlanId =
                 loadingPlanService.create(
-                        movement.id(),
+                        organizationId, movement.id(),
                         equipmentId,
                         cargoSpaceId
                 ).id();
@@ -183,15 +264,16 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO cargo (
-                            id,
+                            organization_id, id,
                             name,
                             weight_grams,
                             length_mm,
                             width_mm,
                             height_mm
                         )
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
+                        organizationId,
                         cargoId,
                         "HTTP Authorization Cargo",
                         25000L,
@@ -202,14 +284,14 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
         );
 
         loadingPlanCargoService.addCargo(
-                loadingPlanId,
+                organizationId, loadingPlanId,
                 cargoId,
                 2
         );
 
         var arrangement =
                 arrangementGenerationService.generateAndSave(
-                        loadingPlanId
+                        organizationId, loadingPlanId
                 );
 
         assertEquals(
@@ -221,7 +303,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
 
         assertTrue(
                 manifestService.assessFreshness(
-                        manifest.id()
+                        organizationId, manifest.id()
                 ).isCurrent()
         );
     }
@@ -234,17 +316,17 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
 
         MovementManifest generated =
                 manifestService.generateAndPersist(
-                        movement.id()
+                        organizationId, movement.id()
                 );
 
         lifecycleService.review(
-                generated.id(),
+                organizationId, generated.id(),
                 reviewerId,
                 "HTTP authorization manifest review"
         );
 
         lifecycleService.issue(
-                generated.id(),
+                organizationId, generated.id(),
                 issuerId,
                 "HTTP authorization manifest issuance"
         );
@@ -255,7 +337,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
     private long currentOperationalRevision() {
 
         return movementRepository
-                .findOperationalRevision(movement.id())
+                .findOperationalRevision(organizationId, movement.id())
                 .orElseThrow();
     }
 
@@ -264,7 +346,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
     ) {
 
         verificationService.complete(
-                movement.id(),
+                organizationId, movement.id(),
                 target.id(),
                 reviewerId,
                 currentOperationalRevision(),
@@ -279,7 +361,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
         completeVerification(manifest);
 
         DispatchAssessment assessment =
-                assessmentService.assess(movement.id());
+                assessmentService.assess(organizationId, movement.id());
 
         assertFalse(
                 assessment.hasBlockingFindings(),
@@ -291,14 +373,14 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
     private long authorizationCount() {
 
         return authorizationRepository
-                .findByMovementId(movement.id())
+                .findByMovementId(organizationId, movement.id())
                 .size();
     }
 
     private MovementStatus currentMovementStatus() {
 
         return movementRepository
-                .findById(movement.id())
+                .findById(organizationId, movement.id())
                 .orElseThrow()
                 .status();
     }
@@ -311,7 +393,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
 
         return "http://127.0.0.1:"
                 + port
-                + "/api/movements/"
+                + "/api/organizations/" + organizationId + "/movements/"
                 + selectedMovementId
                 + "/dispatch-authorization";
     }
@@ -323,6 +405,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
 
         HttpRequest request =
                 HttpRequest.newBuilder()
+                        .header("X-CSRF-TOKEN", csrfToken)
                         .uri(
                                 URI.create(
                                         endpoint(selectedMovementId)
@@ -350,6 +433,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
 
         HttpRequest request =
                 HttpRequest.newBuilder()
+                        .header("X-CSRF-TOKEN", csrfToken)
                         .uri(
                                 URI.create(
                                         endpoint(selectedMovementId)
@@ -665,7 +749,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
 
         assertTrue(
                 authorizationRepository.findById(
-                        authorizationId
+                        organizationId, authorizationId
                 ).isPresent()
         );
 
@@ -739,15 +823,58 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
     // ========================================================
 
     @Test
-    void rejectsMissingAuthorizingIndividual()
+    void usesAuthenticatedAuthorizerWhenIdentityIsOmitted()
             throws Exception {
+
+        prepareDispatchReadyMovement();
 
         String request = validRequest().replace(
                 "\"authorizedBy\": \"" + authorizedBy + "\",",
                 ""
         );
 
-        assertBadRequest(request);
+        JsonNode json = responseJson(
+                post(movement.id(), request),
+                201
+        );
+
+        assertEquals(
+                userId.toString(),
+                json.path("authorizedBy").asText()
+        );
+
+        assertEquals(1L, authorizationCount());
+    }
+
+    @Test
+    void preventsAuthorizerIdentitySpoofing()
+            throws Exception {
+
+        prepareDispatchReadyMovement();
+
+        UUID spoofedIdentity = UUID.randomUUID();
+
+        String request = validRequest().replace(
+                authorizedBy.toString(),
+                spoofedIdentity.toString()
+        );
+
+        JsonNode json = responseJson(
+                post(movement.id(), request),
+                201
+        );
+
+        assertEquals(
+                userId.toString(),
+                json.path("authorizedBy").asText()
+        );
+
+        assertNotEquals(
+                spoofedIdentity.toString(),
+                json.path("authorizedBy").asText()
+        );
+
+        assertEquals(1L, authorizationCount());
     }
 
     // ========================================================
@@ -1054,16 +1181,16 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(unissuedMovement);
+        movementRepository.save(organizationId, unissuedMovement);
 
         MovementManifest draft =
                 manifestService.generateAndPersist(
-                        unissuedMovement.id()
+                        organizationId, unissuedMovement.id()
                 );
 
         long revision = movementRepository
                 .findOperationalRevision(
-                        unissuedMovement.id()
+                        organizationId, unissuedMovement.id()
                 )
                 .orElseThrow();
 
@@ -1084,7 +1211,7 @@ class MovementDispatchAuthorizationHttpIntegrationTest {
         assertTrue(
                 authorizationRepository
                         .findByMovementId(
-                                unissuedMovement.id()
+                                organizationId, unissuedMovement.id()
                         )
                         .isEmpty()
         );

@@ -19,22 +19,30 @@ public class LoadingMovementLockAdapter
     public LoadingMovementLockAdapter(
             MovementRepository movementRepository
     ) {
-
         this.movementRepository =
                 Objects.requireNonNull(movementRepository);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean acquire(UUID movementId) {
+    public boolean acquire(
+            UUID organizationId,
+            UUID movementId
+    ) {
+
+        Objects.requireNonNull(
+                organizationId,
+                "Organization ID is required"
+        );
 
         Objects.requireNonNull(
                 movementId,
                 "Movement ID is required"
         );
 
-        return movementRepository
-                .findByIdForUpdate(movementId)
-                .isPresent();
+        return movementRepository.findByIdForUpdate(
+                organizationId,
+                movementId
+        ).isPresent();
     }
 }

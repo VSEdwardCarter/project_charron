@@ -1,8 +1,10 @@
-
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.domain.LoadingPlanArrangement;
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,7 @@ class JdbcLoadingPlanArrangementRepositoryTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    private UUID organizationId;
     private UUID loadingPlanId;
 
     private static final String REQUEST = """
@@ -60,6 +63,10 @@ class JdbcLoadingPlanArrangementRepositoryTest {
 
     @BeforeEach
     void setUp() {
+
+        organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
         UUID movementId = UUID.randomUUID();
         UUID equipmentId = UUID.randomUUID();
         UUID cargoSpaceId = UUID.randomUUID();
@@ -69,15 +76,16 @@ class JdbcLoadingPlanArrangementRepositoryTest {
         Instant now = Instant.now()
                 .truncatedTo(ChronoUnit.MICROS);
 
-        jdbcTemplate.update(
-                """
+        jdbcTemplate.update("""
                 INSERT INTO movements (
+                    organization_id,
                     id, reference, origin, destination,
                     planned_departure, planned_arrival,
                     status, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 movementId,
                 "ARR-TEST-" + movementId,
                 "Denver, CO",
@@ -89,18 +97,19 @@ class JdbcLoadingPlanArrangementRepositoryTest {
                 Timestamp.from(now)
         );
 
-        jdbcTemplate.update(
-                """
-                INSERT INTO equipment (id, name, category)
-                VALUES (?, ?, ?)
+        jdbcTemplate.update("""
+                INSERT INTO equipment (
+                    organization_id, id, name, category
+                )
+                VALUES (?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "Arrangement Test Trailer",
                 "TRAILER"
         );
 
-        jdbcTemplate.update(
-                """
+        jdbcTemplate.update("""
                 INSERT INTO equipment_cargo_spaces (
                     id, equipment_id, name, space_type,
                     usable_length_mm, usable_width_mm,
@@ -117,14 +126,15 @@ class JdbcLoadingPlanArrangementRepositoryTest {
                 2500L
         );
 
-        jdbcTemplate.update(
-                """
+        jdbcTemplate.update("""
                 INSERT INTO loading_plans (
+                    organization_id,
                     id, movement_id, equipment_id,
                     cargo_space_id, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 loadingPlanId,
                 movementId,
                 equipmentId,
@@ -135,6 +145,7 @@ class JdbcLoadingPlanArrangementRepositoryTest {
     }
 
     private LoadingPlanArrangement newArrangement() {
+
         return LoadingPlanArrangement.create(
                 loadingPlanId,
                 REQUEST,
@@ -145,25 +156,29 @@ class JdbcLoadingPlanArrangementRepositoryTest {
 
     @Test
     void insertsArrangement() {
+
         LoadingPlanArrangement arrangement = newArrangement();
 
-        repository.save(arrangement);
+        repository.save(organizationId, arrangement);
 
         assertTrue(
-                repository.findByLoadingPlanId(loadingPlanId)
-                        .isPresent()
+                repository.findByLoadingPlanId(
+                        organizationId, loadingPlanId
+                ).isPresent()
         );
     }
 
     @Test
     void retrievesSavedArrangement() throws Exception {
+
         LoadingPlanArrangement arrangement = newArrangement();
 
-        repository.save(arrangement);
+        repository.save(organizationId, arrangement);
 
-        LoadingPlanArrangement found = repository
-                .findByLoadingPlanId(loadingPlanId)
-                .orElseThrow();
+        LoadingPlanArrangement found =
+                repository.findByLoadingPlanId(
+                        organizationId, loadingPlanId
+                ).orElseThrow();
 
         assertEquals(arrangement.loadingPlanId(), found.loadingPlanId());
         assertEquals(arrangement.formatVersion(), found.formatVersion());
@@ -172,7 +187,6 @@ class JdbcLoadingPlanArrangementRepositoryTest {
         assertEquals(arrangement.savedAt(), found.savedAt());
         assertEquals(arrangement.updatedAt(), found.updatedAt());
 
-        // PostgreSQL JSONB normalizes JSON formatting and key order.
         assertEquals(
                 objectMapper.readTree(arrangement.requestSnapshot()),
                 objectMapper.readTree(found.requestSnapshot())
@@ -186,9 +200,10 @@ class JdbcLoadingPlanArrangementRepositoryTest {
 
     @Test
     void replacesExistingArrangement() throws Exception {
+
         LoadingPlanArrangement original = newArrangement();
 
-        repository.save(original);
+        repository.save(organizationId, original);
 
         String updatedPreview = """
                 {
@@ -213,11 +228,12 @@ class JdbcLoadingPlanArrangementRepositoryTest {
                         later
                 );
 
-        repository.save(replacement);
+        repository.save(organizationId, replacement);
 
-        LoadingPlanArrangement found = repository
-                .findByLoadingPlanId(loadingPlanId)
-                .orElseThrow();
+        LoadingPlanArrangement found =
+                repository.findByLoadingPlanId(
+                        organizationId, loadingPlanId
+                ).orElseThrow();
 
         assertEquals("INVALID", found.status());
         assertEquals(original.savedAt(), found.savedAt());
@@ -229,8 +245,7 @@ class JdbcLoadingPlanArrangementRepositoryTest {
                 objectMapper.readTree(found.previewSnapshot())
         );
 
-        Integer count = jdbcTemplate.queryForObject(
-                """
+        Integer count = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                 FROM loading_plan_arrangements
                 WHERE loading_plan_id = ?
@@ -244,22 +259,30 @@ class JdbcLoadingPlanArrangementRepositoryTest {
 
     @Test
     void deletesArrangementWithoutDeletingPlan() {
-        repository.save(newArrangement());
 
-        repository.deleteByLoadingPlanId(loadingPlanId);
-
-        assertTrue(
-                repository.findByLoadingPlanId(loadingPlanId)
-                        .isEmpty()
+        repository.save(
+                organizationId,
+                newArrangement()
         );
 
-        Integer planCount = jdbcTemplate.queryForObject(
-                """
+        repository.deleteByLoadingPlanId(
+                organizationId, loadingPlanId
+        );
+
+        assertTrue(
+                repository.findByLoadingPlanId(
+                        organizationId, loadingPlanId
+                ).isEmpty()
+        );
+
+        Integer planCount = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                 FROM loading_plans
-                WHERE id = ?
+                WHERE organization_id = ?
+                  AND id = ?
                 """,
                 Integer.class,
+                organizationId,
                 loadingPlanId
         );
 
@@ -268,14 +291,18 @@ class JdbcLoadingPlanArrangementRepositoryTest {
 
     @Test
     void returnsEmptyForUnknownArrangement() {
+
         assertTrue(
-                repository.findByLoadingPlanId(UUID.randomUUID())
-                        .isEmpty()
+                repository.findByLoadingPlanId(
+                        organizationId,
+                        UUID.randomUUID()
+                ).isEmpty()
         );
     }
 
     @Test
     void rejectsUnknownLoadingPlan() {
+
         LoadingPlanArrangement invalid =
                 LoadingPlanArrangement.create(
                         UUID.randomUUID(),
@@ -285,13 +312,16 @@ class JdbcLoadingPlanArrangementRepositoryTest {
                 );
 
         assertThrows(
-                DataIntegrityViolationException.class,
-                () -> repository.save(invalid)
+                IllegalStateException.class,
+                () -> repository.save(
+                        organizationId, invalid
+                )
         );
     }
 
     @Test
     void rejectsInvalidJsonSnapshot() {
+
         LoadingPlanArrangement invalid =
                 LoadingPlanArrangement.create(
                         loadingPlanId,
@@ -302,7 +332,61 @@ class JdbcLoadingPlanArrangementRepositoryTest {
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.save(invalid)
+                () -> repository.save(
+                        organizationId, invalid
+                )
+        );
+    }
+
+    @Test
+    void preventsCrossOrganizationArrangementAccess()
+            throws Exception {
+
+        UUID otherOrganizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
+        LoadingPlanArrangement original = newArrangement();
+
+        repository.save(organizationId, original);
+
+        assertTrue(
+                repository.findByLoadingPlanId(
+                        otherOrganizationId,
+                        loadingPlanId
+                ).isEmpty()
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> repository.save(
+                        otherOrganizationId,
+                        original
+                )
+        );
+
+        repository.deleteByLoadingPlanId(
+                otherOrganizationId,
+                loadingPlanId
+        );
+
+        LoadingPlanArrangement found =
+                repository.findByLoadingPlanId(
+                        organizationId,
+                        loadingPlanId
+                ).orElseThrow();
+
+        assertEquals(original.status(), found.status());
+        assertEquals(original.savedAt(), found.savedAt());
+        assertEquals(original.updatedAt(), found.updatedAt());
+
+        assertEquals(
+                objectMapper.readTree(original.requestSnapshot()),
+                objectMapper.readTree(found.requestSnapshot())
+        );
+
+        assertEquals(
+                objectMapper.readTree(original.previewSnapshot()),
+                objectMapper.readTree(found.previewSnapshot())
         );
     }
 }

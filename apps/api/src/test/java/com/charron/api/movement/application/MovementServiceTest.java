@@ -18,6 +18,8 @@ import static org.mockito.Mockito.*;
 
 class MovementServiceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementRepository repository;
 
     private MovementDispatchAuthorizationService
@@ -66,10 +68,11 @@ class MovementServiceTest {
     @Test
     void createsAndPersistsPlannedMovement() {
 
-        when(repository.existsByReference("MOV-001"))
+        when(repository.existsByReference(organizationId, "MOV-001"))
                 .thenReturn(false);
 
         Movement movement = service.create(
+                organizationId,
                 "MOV-001",
                 "Denver, CO",
                 "Dallas, TX",
@@ -87,18 +90,19 @@ class MovementServiceTest {
                 movement.status()
         );
 
-        verify(repository).save(movement);
+        verify(repository).save(organizationId, movement);
     }
 
     @Test
     void rejectsDuplicateReference() {
 
-        when(repository.existsByReference("MOV-001"))
+        when(repository.existsByReference(organizationId, "MOV-001"))
                 .thenReturn(true);
 
         assertThrows(
                 DuplicateMovementReferenceException.class,
                 () -> service.create(
+                        organizationId,
                         "MOV-001",
                         "Denver, CO",
                         "Dallas, TX",
@@ -107,7 +111,7 @@ class MovementServiceTest {
                 )
         );
 
-        verify(repository, never()).save(any());
+        verify(repository, never()).save(eq(organizationId), any());
     }
 
     @Test
@@ -115,12 +119,12 @@ class MovementServiceTest {
 
         Movement movement = createMovement();
 
-        when(repository.findById(movement.id()))
+        when(repository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
         assertEquals(
                 movement,
-                service.findById(movement.id()).orElseThrow()
+                service.findById(organizationId, movement.id()).orElseThrow()
         );
     }
 
@@ -129,24 +133,25 @@ class MovementServiceTest {
 
         Movement movement = createMovement();
 
-        when(repository.findAll())
+        when(repository.findAll(organizationId))
                 .thenReturn(List.of(movement));
 
         assertEquals(
                 List.of(movement),
-                service.findAll()
+                service.findAll(organizationId)
         );
     }
 
     @Test
     void normalizesReferenceBeforeCheckingDuplicates() {
 
-        when(repository.existsByReference("MOV-001"))
+        when(repository.existsByReference(organizationId, "MOV-001"))
                 .thenReturn(true);
 
         assertThrows(
                 DuplicateMovementReferenceException.class,
                 () -> service.create(
+                        organizationId,
                         " MOV-001 ",
                         "Denver, CO",
                         "Dallas, TX",
@@ -156,8 +161,8 @@ class MovementServiceTest {
         );
 
         verify(repository)
-                .existsByReference("MOV-001");
+                .existsByReference(organizationId, "MOV-001");
 
-        verify(repository, never()).save(any());
+        verify(repository, never()).save(eq(organizationId), any());
     }
 }

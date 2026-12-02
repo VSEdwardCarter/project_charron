@@ -1,4 +1,3 @@
-
 package com.charron.api.movement.application;
 
 import com.charron.api.loading.application.*;
@@ -16,6 +15,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class DispatchAssessmentServiceTest {
+
+    private final UUID organizationId = UUID.randomUUID();
 
     private MovementRepository movementRepository;
     private MovementEquipmentAssignmentRepository equipmentRepository;
@@ -80,10 +81,10 @@ class DispatchAssessmentServiceTest {
 
         Movement movement = movement(MovementStatus.PLANNED);
 
-        when(movementRepository.findById(movementId))
+        when(movementRepository.findById(organizationId, movementId))
                 .thenReturn(Optional.of(movement));
 
-        when(equipmentRepository.findByMovementId(movementId))
+        when(equipmentRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(
                         MovementEquipmentAssignment.assign(
                                 movementId,
@@ -92,10 +93,10 @@ class DispatchAssessmentServiceTest {
                         )
                 ));
 
-        when(loadingPlanService.getByMovementId(movementId))
+        when(loadingPlanService.getByMovementId(organizationId, movementId))
                 .thenReturn(List.of(plan));
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(
                         LoadingPlanCargo.create(
                                 plan.id(),
@@ -107,10 +108,10 @@ class DispatchAssessmentServiceTest {
         LoadingPlanArrangement arrangement =
                 arrangement(plan.id(), "VALID");
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.of(arrangement));
 
-        when(freshnessService.isCurrent(arrangement))
+        when(freshnessService.isCurrent(organizationId, arrangement))
                 .thenReturn(true);
     }
 
@@ -124,19 +125,19 @@ class DispatchAssessmentServiceTest {
         when(issuedManifest.id()).thenReturn(manifestId);
         when(issuedManifest.version()).thenReturn(1);
 
-        when(verificationRepository.existsForCurrentOperationalRevision(manifestId))
+        when(verificationRepository.existsForCurrentOperationalRevision(organizationId, manifestId))
                 .thenReturn(true);
 
-        when(manifestRepository.findByMovementId(movementId))
+        when(manifestRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(issuedManifest));
 
-        when(lifecycleService.getLifecycle(manifestId))
+        when(lifecycleService.getLifecycle(organizationId, manifestId))
                 .thenReturn(issuedLifecycle);
 
         when(issuedLifecycle.status())
                 .thenReturn(ManifestStatus.ISSUED);
 
-        when(manifestService.assessFreshness(manifestId))
+        when(manifestService.assessFreshness(organizationId, manifestId))
                 .thenReturn(new ManifestFreshnessAssessment(
                         manifestId,
                         ManifestFreshnessStatus.CURRENT,
@@ -185,7 +186,7 @@ class DispatchAssessmentServiceTest {
 
     @Test
     void validPlanHasNoAutomatedBlockers() {
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertFalse(result.hasBlockingFindings());
         assertEquals(movementId, result.movementId());
@@ -194,50 +195,50 @@ class DispatchAssessmentServiceTest {
 
     @Test
     void missingMovementThrowsNotFound() {
-        when(movementRepository.findById(movementId))
+        when(movementRepository.findById(organizationId, movementId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> service.assess(movementId)
+                () -> service.assess(organizationId, movementId)
         );
     }
 
     @Test
     void movementNotPlannedIsBlocked() {
-        when(movementRepository.findById(movementId))
+        when(movementRepository.findById(organizationId, movementId))
                 .thenReturn(Optional.of(
                         movement(MovementStatus.DISPATCHED)
                 ));
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(result, "MOVEMENT_NOT_PLANNED"));
     }
 
     @Test
     void missingEquipmentIsBlocked() {
-        when(equipmentRepository.findByMovementId(movementId))
+        when(equipmentRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of());
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(result, "EQUIPMENT_NOT_ASSIGNED"));
     }
 
     @Test
     void missingLoadingPlanIsBlocked() {
-        when(loadingPlanService.getByMovementId(movementId))
+        when(loadingPlanService.getByMovementId(organizationId, movementId))
                 .thenReturn(List.of());
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(result, "LOADING_PLAN_MISSING"));
     }
 
     @Test
     void unassignedLoadingEquipmentIsBlocked() {
-        when(equipmentRepository.findByMovementId(movementId))
+        when(equipmentRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(
                         MovementEquipmentAssignment.assign(
                                 movementId,
@@ -246,7 +247,7 @@ class DispatchAssessmentServiceTest {
                         )
                 ));
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(
                 result,
@@ -256,20 +257,20 @@ class DispatchAssessmentServiceTest {
 
     @Test
     void missingCargoIsBlocked() {
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of());
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(result, "LOADING_CARGO_MISSING"));
     }
 
     @Test
     void missingArrangementIsBlocked() {
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.empty());
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(
                 result,
@@ -282,17 +283,17 @@ class DispatchAssessmentServiceTest {
         LoadingPlanArrangement invalid =
                 arrangement(plan.id(), "INVALID");
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.of(invalid));
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(
                 result,
                 "LOADING_ARRANGEMENT_INVALID"
         ));
 
-        verify(freshnessService, never()).isCurrent(invalid);
+        verify(freshnessService, never()).isCurrent(organizationId, invalid);
     }
 
     @Test
@@ -300,13 +301,13 @@ class DispatchAssessmentServiceTest {
         LoadingPlanArrangement saved =
                 arrangement(plan.id(), "VALID");
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.of(saved));
 
-        when(freshnessService.isCurrent(saved))
+        when(freshnessService.isCurrent(organizationId, saved))
                 .thenReturn(false);
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(
                 result,
@@ -322,16 +323,16 @@ class DispatchAssessmentServiceTest {
                 UUID.randomUUID()
         );
 
-        when(loadingPlanService.getByMovementId(movementId))
+        when(loadingPlanService.getByMovementId(organizationId, movementId))
                 .thenReturn(List.of(plan, secondPlan));
 
-        when(cargoRepository.findByLoadingPlanId(secondPlan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, secondPlan.id()))
                 .thenReturn(List.of());
 
-        when(arrangementRepository.findByLoadingPlanId(secondPlan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, secondPlan.id()))
                 .thenReturn(Optional.empty());
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(hasFinding(result, "LOADING_CARGO_MISSING"));
         assertTrue(hasFinding(result, "LOADING_ARRANGEMENT_MISSING"));
@@ -339,13 +340,13 @@ class DispatchAssessmentServiceTest {
 
     @Test
     void missingEquipmentAndLoadingPlanReturnMultipleFindings() {
-        when(equipmentRepository.findByMovementId(movementId))
+        when(equipmentRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of());
 
-        when(loadingPlanService.getByMovementId(movementId))
+        when(loadingPlanService.getByMovementId(organizationId, movementId))
                 .thenReturn(List.of());
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertEquals(2, result.findings().size());
         assertTrue(result.hasBlockingFindings());
@@ -353,7 +354,7 @@ class DispatchAssessmentServiceTest {
 
     private void assertManifestBlocker(String code) {
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertTrue(result.hasBlockingFindings());
 
@@ -388,7 +389,7 @@ class DispatchAssessmentServiceTest {
 
         when(lifecycle.status()).thenReturn(status);
 
-        when(lifecycleService.getLifecycle(manifestId))
+        when(lifecycleService.getLifecycle(organizationId, manifestId))
                 .thenReturn(lifecycle);
 
         return manifest;
@@ -397,7 +398,7 @@ class DispatchAssessmentServiceTest {
     @Test
     void missingManifestIsBlocked() {
 
-        when(manifestRepository.findByMovementId(movementId))
+        when(manifestRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of());
 
         assertManifestBlocker("MANIFEST_NOT_ISSUED");
@@ -442,13 +443,13 @@ class DispatchAssessmentServiceTest {
     void currentVerifiedIssuedManifestDoesNotCreateBlocker() {
 
         DispatchAssessment result =
-                service.assess(movementId);
+                service.assess(organizationId, movementId);
 
         assertFalse(result.hasBlockingFindings());
         assertTrue(result.findings().isEmpty());
 
         verify(manifestService)
-                .assessFreshness(issuedManifest.id());
+                .assessFreshness(organizationId, issuedManifest.id());
     }
 
     @Test
@@ -457,6 +458,7 @@ class DispatchAssessmentServiceTest {
         UUID manifestId = issuedManifest.id();
 
         when(manifestService.assessFreshness(
+                organizationId,
                 issuedManifest.id()
         )).thenReturn(new ManifestFreshnessAssessment(
                 manifestId,
@@ -475,6 +477,7 @@ class DispatchAssessmentServiceTest {
         UUID manifestId = issuedManifest.id();
 
         when(manifestService.assessFreshness(
+                organizationId,
                 issuedManifest.id()
         )).thenReturn(new ManifestFreshnessAssessment(
                 manifestId,
@@ -496,7 +499,7 @@ class DispatchAssessmentServiceTest {
                         ManifestStatus.ISSUED
                 );
 
-        when(manifestRepository.findByMovementId(movementId))
+        when(manifestRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(second, issuedManifest));
 
         assertManifestBlocker("MANIFEST_ISSUANCE_CONFLICT");
@@ -513,19 +516,19 @@ class DispatchAssessmentServiceTest {
                         ManifestStatus.DRAFT
                 );
 
-        when(manifestRepository.findByMovementId(movementId))
+        when(manifestRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(draft, issuedManifest));
 
         DispatchAssessment result =
-                service.assess(movementId);
+                service.assess(organizationId, movementId);
 
         assertTrue(result.findings().isEmpty());
 
         verify(manifestService)
-                .assessFreshness(issuedManifest.id());
+                .assessFreshness(organizationId, issuedManifest.id());
 
         verify(manifestService, never())
-                .assessFreshness(draft.id());
+                .assessFreshness(organizationId, draft.id());
     }
 
     @Test
@@ -537,19 +540,19 @@ class DispatchAssessmentServiceTest {
                         ManifestStatus.REVIEWED
                 );
 
-        when(manifestRepository.findByMovementId(movementId))
+        when(manifestRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(reviewed, issuedManifest));
 
         DispatchAssessment result =
-                service.assess(movementId);
+                service.assess(organizationId, movementId);
 
         assertTrue(result.findings().isEmpty());
 
         verify(manifestService)
-                .assessFreshness(issuedManifest.id());
+                .assessFreshness(organizationId, issuedManifest.id());
 
         verify(manifestService, never())
-                .assessFreshness(reviewed.id());
+                .assessFreshness(organizationId, reviewed.id());
     }
 
     @Test
@@ -557,7 +560,7 @@ class DispatchAssessmentServiceTest {
 
         UUID manifestId = issuedManifest.id();
 
-        when(verificationRepository.existsForCurrentOperationalRevision(manifestId))
+        when(verificationRepository.existsForCurrentOperationalRevision(organizationId, manifestId))
                 .thenReturn(false);
 
         assertManifestBlocker("QUALITY_VERIFICATION_REQUIRED");
@@ -568,16 +571,16 @@ class DispatchAssessmentServiceTest {
 
         UUID manifestId = issuedManifest.id();
 
-        when(verificationRepository.existsForCurrentOperationalRevision(manifestId))
+        when(verificationRepository.existsForCurrentOperationalRevision(organizationId, manifestId))
                 .thenReturn(true);
 
-        DispatchAssessment result = service.assess(movementId);
+        DispatchAssessment result = service.assess(organizationId, movementId);
 
         assertFalse(result.hasBlockingFindings());
         assertTrue(result.findings().isEmpty());
 
         verify(verificationRepository)
-                .existsForCurrentOperationalRevision(manifestId);
+                .existsForCurrentOperationalRevision(organizationId, manifestId);
     }
 
     @Test
@@ -585,7 +588,7 @@ class DispatchAssessmentServiceTest {
 
         UUID manifestId = issuedManifest.id();
 
-        when(manifestService.assessFreshness(manifestId))
+        when(manifestService.assessFreshness(organizationId, manifestId))
                 .thenReturn(new ManifestFreshnessAssessment(
                         manifestId,
                         ManifestFreshnessStatus.STALE,
@@ -613,10 +616,10 @@ class DispatchAssessmentServiceTest {
         when(issuedLifecycle.status())
                 .thenReturn(ManifestStatus.SUPERSEDED);
 
-        when(manifestRepository.findByMovementId(movementId))
+        when(manifestRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(replacement, issuedManifest));
 
-        when(manifestService.assessFreshness(replacementId))
+        when(manifestService.assessFreshness(organizationId, replacementId))
                 .thenReturn(new ManifestFreshnessAssessment(
                         replacementId,
                         ManifestFreshnessStatus.CURRENT,
@@ -625,16 +628,16 @@ class DispatchAssessmentServiceTest {
                         null
                 ));
 
-        when(verificationRepository.existsForCurrentOperationalRevision(replacementId))
+        when(verificationRepository.existsForCurrentOperationalRevision(organizationId, replacementId))
                 .thenReturn(false);
 
         assertManifestBlocker("QUALITY_VERIFICATION_REQUIRED");
 
         verify(verificationRepository)
-                .existsForCurrentOperationalRevision(replacementId);
+                .existsForCurrentOperationalRevision(organizationId, replacementId);
 
         verify(verificationRepository, never())
-                .existsForCurrentOperationalRevision(issuedManifest.id());
+                .existsForCurrentOperationalRevision(organizationId, issuedManifest.id());
     }
 
 }

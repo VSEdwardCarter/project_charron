@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementEquipmentRole;
 
@@ -22,6 +24,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 class OperationalRevisionCatalogConcurrencyTest {
 
+    private UUID organizationId;
+
+
     @Autowired
     private MovementRepository movementRepository;
 
@@ -40,6 +45,7 @@ class OperationalRevisionCatalogConcurrencyTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         assertEquals(
                 "charron_test",
@@ -57,7 +63,7 @@ class OperationalRevisionCatalogConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         equipmentId = UUID.randomUUID();
 
@@ -66,12 +72,14 @@ class OperationalRevisionCatalogConcurrencyTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
+                            organization_id,
                             id,
                             name,
                             category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         equipmentId,
                         "Original Catalog Trailer",
                         "TRAILER"
@@ -109,6 +117,7 @@ class OperationalRevisionCatalogConcurrencyTest {
     private void assignEquipment() {
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -634,12 +643,14 @@ class OperationalRevisionCatalogConcurrencyTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
+                            organization_id,
                             id,
                             name,
                             category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         unrelatedEquipmentId,
                         "Independent Catalog Trailer",
                         "TRAILER"
@@ -677,6 +688,7 @@ class OperationalRevisionCatalogConcurrencyTest {
             Future<?> independentAssignment =
                     executor.submit(
                             () -> assignmentService.assign(
+                                    organizationId,
                                     movement.id(),
                                     unrelatedEquipmentId,
                                     MovementEquipmentRole.CARGO_CARRIER
@@ -811,8 +823,8 @@ class OperationalRevisionCatalogConcurrencyTest {
                 Instant.parse("2026-12-04T08:00:00Z")
         );
 
-        movementRepository.save(secondMovement);
-        movementRepository.save(unrelatedMovement);
+        movementRepository.save(organizationId, secondMovement);
+        movementRepository.save(organizationId, unrelatedMovement);
 
         UUID unrelatedEquipmentId = UUID.randomUUID();
 
@@ -821,12 +833,14 @@ class OperationalRevisionCatalogConcurrencyTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
+                            organization_id,
                             id,
                             name,
                             category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         unrelatedEquipmentId,
                         "Unrelated Movement Trailer",
                         "TRAILER"
@@ -836,12 +850,14 @@ class OperationalRevisionCatalogConcurrencyTest {
         assignEquipment();
 
         assignmentService.assign(
+                organizationId,
                 secondMovement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
         );
 
         assignmentService.assign(
+                organizationId,
                 unrelatedMovement.id(),
                 unrelatedEquipmentId,
                 MovementEquipmentRole.CARGO_CARRIER

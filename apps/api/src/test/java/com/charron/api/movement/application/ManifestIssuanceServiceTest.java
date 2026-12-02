@@ -27,6 +27,8 @@ import static org.mockito.Mockito.*;
 
 class ManifestIssuanceServiceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementManifestRepository manifestRepository;
     private ManifestLifecycleEventRepository eventRepository;
     private MovementRepository movementRepository;
@@ -73,22 +75,22 @@ class ManifestIssuanceServiceTest {
 
         manifest = createManifest(2);
 
-        when(manifestRepository.findById(manifest.id()))
+        when(manifestRepository.findById(organizationId, manifest.id()))
                 .thenReturn(Optional.of(manifest));
 
-        when(movementRepository.findByIdForUpdate(movement.id()))
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
-        when(manifestRepository.findByMovementId(movement.id()))
+        when(manifestRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(manifest));
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of(review(manifest)));
 
-        when(manifestService.assessFreshness(any(UUID.class)))
+        when(manifestService.assessFreshness(eq(organizationId), any(UUID.class)))
                 .thenAnswer(invocation ->
                         new ManifestFreshnessAssessment(
-                                invocation.getArgument(0, UUID.class),
+                                invocation.getArgument(1, UUID.class),
                                 ManifestFreshnessStatus.CURRENT,
                                 Set.of(),
                                 Instant.now(),
@@ -173,7 +175,7 @@ class ManifestIssuanceServiceTest {
             MovementManifest target
     ) {
 
-        when(eventRepository.findByManifestId(target.id()))
+        when(eventRepository.findByManifestId(organizationId, target.id()))
                 .thenReturn(List.of(
                         review(target),
                         issuance(target)
@@ -184,6 +186,7 @@ class ManifestIssuanceServiceTest {
     void issuesReviewedManifest() {
 
         ManifestLifecycle result = service.issue(
+                organizationId,
                 manifest.id(),
                 actorId,
                 "Approved for issuance"
@@ -198,13 +201,14 @@ class ManifestIssuanceServiceTest {
         assertEquals(2, result.events().size());
 
         verify(eventRepository)
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
     void persistsCompleteIssuanceEvent() {
 
         service.issue(
+                organizationId,
                 manifest.id(),
                 actorId,
                 "Approved"
@@ -215,7 +219,7 @@ class ManifestIssuanceServiceTest {
                         ManifestLifecycleEvent.class
                 );
 
-        verify(eventRepository).save(captor.capture());
+        verify(eventRepository).save(eq(organizationId), captor.capture());
 
         ManifestLifecycleEvent saved = captor.getValue();
 
@@ -245,12 +249,13 @@ class ManifestIssuanceServiceTest {
     @Test
     void rejectsIssuanceOfDraftManifest() {
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of());
 
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.issue(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -258,7 +263,7 @@ class ManifestIssuanceServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
@@ -269,6 +274,7 @@ class ManifestIssuanceServiceTest {
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.issue(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -276,13 +282,13 @@ class ManifestIssuanceServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
     void rejectsIssuanceOfSupersededManifest() {
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of(
                         review(manifest),
                         issuance(manifest),
@@ -292,6 +298,7 @@ class ManifestIssuanceServiceTest {
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.issue(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -299,7 +306,7 @@ class ManifestIssuanceServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
@@ -309,10 +316,11 @@ class ManifestIssuanceServiceTest {
 
         configureIssuedManifest(previous);
 
-        when(manifestRepository.findByMovementId(movement.id()))
+        when(manifestRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(manifest, previous));
 
         ManifestLifecycle result = service.issue(
+                organizationId,
                 manifest.id(),
                 actorId,
                 "Replacement issued"
@@ -329,7 +337,7 @@ class ManifestIssuanceServiceTest {
                 );
 
         verify(eventRepository, times(2))
-                .save(captor.capture());
+                .save(eq(organizationId), captor.capture());
 
         List<ManifestLifecycleEvent> saved =
                 captor.getAllValues();
@@ -383,12 +391,13 @@ class ManifestIssuanceServiceTest {
 
         configureIssuedManifest(newer);
 
-        when(manifestRepository.findByMovementId(movement.id()))
+        when(manifestRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(newer, manifest));
 
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.issue(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -396,7 +405,7 @@ class ManifestIssuanceServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
@@ -404,19 +413,20 @@ class ManifestIssuanceServiceTest {
 
         MovementManifest newer = createManifest(3);
 
-        when(eventRepository.findByManifestId(newer.id()))
+        when(eventRepository.findByManifestId(organizationId, newer.id()))
                 .thenReturn(List.of(
                         review(newer),
                         issuance(newer),
                         supersession(newer)
                 ));
 
-        when(manifestRepository.findByMovementId(movement.id()))
+        when(manifestRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(newer, manifest));
 
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> service.issue(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
@@ -424,7 +434,7 @@ class ManifestIssuanceServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
@@ -432,13 +442,14 @@ class ManifestIssuanceServiceTest {
 
         MovementManifest newer = createManifest(3);
 
-        when(eventRepository.findByManifestId(newer.id()))
+        when(eventRepository.findByManifestId(organizationId, newer.id()))
                 .thenReturn(List.of());
 
-        when(manifestRepository.findByMovementId(movement.id()))
+        when(manifestRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(newer, manifest));
 
         ManifestLifecycle result = service.issue(
+                organizationId,
                 manifest.id(),
                 actorId,
                 null
@@ -450,7 +461,7 @@ class ManifestIssuanceServiceTest {
         );
 
         verify(eventRepository, times(1))
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
@@ -462,7 +473,7 @@ class ManifestIssuanceServiceTest {
         configureIssuedManifest(previous);
         configureIssuedManifest(another);
 
-        when(manifestRepository.findByMovementId(movement.id()))
+        when(manifestRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(
                         manifest,
                         previous,
@@ -473,6 +484,7 @@ class ManifestIssuanceServiceTest {
                 assertThrows(
                         ManifestLifecycleConflictException.class,
                         () -> service.issue(
+                                organizationId,
                                 manifest.id(),
                                 actorId,
                                 null
@@ -486,13 +498,13 @@ class ManifestIssuanceServiceTest {
         );
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
     void acquiresMovementLockBeforeInspectingHistory() {
 
-        service.issue(manifest.id(), actorId, null);
+        service.issue(organizationId, manifest.id(), actorId, null);
 
         InOrder order = inOrder(
                 manifestRepository,
@@ -501,19 +513,19 @@ class ManifestIssuanceServiceTest {
         );
 
         order.verify(manifestRepository)
-                .findById(manifest.id());
+                .findById(organizationId, manifest.id());
 
         order.verify(movementRepository)
-                .findByIdForUpdate(movement.id());
+                .findByIdForUpdate(organizationId, movement.id());
 
         order.verify(eventRepository)
-                .findByManifestId(manifest.id());
+                .findByManifestId(organizationId, manifest.id());
 
         order.verify(manifestRepository)
-                .findByMovementId(movement.id());
+                .findByMovementId(organizationId, movement.id());
 
         order.verify(eventRepository)
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 
     @Test
@@ -523,13 +535,13 @@ class ManifestIssuanceServiceTest {
 
         configureIssuedManifest(previous);
 
-        when(manifestRepository.findByMovementId(movement.id()))
+        when(manifestRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(manifest, previous));
 
-        service.issue(manifest.id(), actorId, null);
+        service.issue(organizationId, manifest.id(), actorId, null);
 
         verify(manifestRepository, never())
-                .save(any(MovementManifest.class));
+                .save(eq(organizationId), any(MovementManifest.class));
     }
 
     @Test
@@ -537,12 +549,13 @@ class ManifestIssuanceServiceTest {
 
         UUID unknownId = UUID.randomUUID();
 
-        when(manifestRepository.findById(unknownId))
+        when(manifestRepository.findById(organizationId, unknownId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 ManifestNotFoundException.class,
                 () -> service.issue(
+                        organizationId,
                         unknownId,
                         actorId,
                         null
@@ -559,6 +572,7 @@ class ManifestIssuanceServiceTest {
         assertThrows(
                 NullPointerException.class,
                 () -> service.issue(
+                        organizationId,
                         manifest.id(),
                         null,
                         null
@@ -573,12 +587,13 @@ class ManifestIssuanceServiceTest {
     @Test
     void rejectsMissingParentMovement() {
 
-        when(movementRepository.findByIdForUpdate(movement.id()))
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
                 () -> service.issue(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null

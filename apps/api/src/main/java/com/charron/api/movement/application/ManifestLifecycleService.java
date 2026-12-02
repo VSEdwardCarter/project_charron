@@ -21,11 +21,8 @@ import java.util.UUID;
 public class ManifestLifecycleService {
 
     private final MovementManifestRepository manifestRepository;
-
     private final ManifestLifecycleEventRepository eventRepository;
-
     private final MovementRepository movementRepository;
-
     private final MovementManifestService manifestService;
 
     public ManifestLifecycleService(
@@ -34,62 +31,52 @@ public class ManifestLifecycleService {
             MovementRepository movementRepository,
             MovementManifestService manifestService
     ) {
-
-        this.manifestRepository = Objects.requireNonNull(
-                manifestRepository,
-                "Manifest repository is required"
-        );
-
-        this.eventRepository = Objects.requireNonNull(
-                eventRepository,
-                "Lifecycle event repository is required"
-        );
-
-        this.movementRepository = Objects.requireNonNull(
-                movementRepository,
-                "Movement repository is required"
-        );
-
-        this.manifestService = Objects.requireNonNull(
-                manifestService,
-                "Manifest service is required"
-        );
+        this.manifestRepository = Objects.requireNonNull(manifestRepository);
+        this.eventRepository = Objects.requireNonNull(eventRepository);
+        this.movementRepository = Objects.requireNonNull(movementRepository);
+        this.manifestService = Objects.requireNonNull(manifestService);
     }
 
     @Transactional(readOnly = true)
-    public ManifestLifecycle getLifecycle(UUID manifestId) {
+    public ManifestLifecycle getLifecycle(
+            UUID organizationId,
+            UUID manifestId
+    ) {
 
-        MovementManifest manifest = requireManifest(manifestId);
+        MovementManifest manifest = requireManifest(
+                organizationId,
+                manifestId
+        );
 
-        return reconstruct(manifest);
+        return reconstruct(organizationId, manifest);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManifestLifecycle review(
+            UUID organizationId,
             UUID manifestId,
             UUID actorId,
             String remarks
     ) {
 
-        Objects.requireNonNull(
-                actorId,
-                "Actor ID is required"
+        Objects.requireNonNull(actorId, "Actor ID is required");
+
+        MovementManifest manifest = requireManifest(
+                organizationId,
+                manifestId
         );
 
-        MovementManifest manifest = requireManifest(manifestId);
+        lockMovement(organizationId, manifest.movementId());
 
-        lockMovement(manifest.movementId());
+        ManifestLifecycle lifecycle =
+                reconstruct(organizationId, manifest);
 
-        ManifestLifecycle lifecycle = reconstruct(manifest);
+        requireTransition(lifecycle, ManifestStatus.REVIEWED);
 
-        requireTransition(
-                lifecycle,
-                ManifestStatus.REVIEWED
-        );
-
-        requireCurrentManifest(manifestId);
+        requireCurrentManifest(organizationId, manifestId);
 
         return recordTransition(
+                organizationId,
                 manifest,
                 lifecycle,
                 ManifestStatus.REVIEWED,
@@ -101,36 +88,35 @@ public class ManifestLifecycleService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManifestLifecycle issue(
+            UUID organizationId,
             UUID manifestId,
             UUID actorId,
             String remarks
     ) {
 
-        Objects.requireNonNull(
-                actorId,
-                "Actor ID is required"
+        Objects.requireNonNull(actorId, "Actor ID is required");
+
+        MovementManifest manifest = requireManifest(
+                organizationId,
+                manifestId
         );
 
-        MovementManifest manifest = requireManifest(manifestId);
+        lockMovement(organizationId, manifest.movementId());
 
-        lockMovement(manifest.movementId());
+        ManifestLifecycle lifecycle =
+                reconstruct(organizationId, manifest);
 
-        ManifestLifecycle lifecycle = reconstruct(manifest);
+        requireTransition(lifecycle, ManifestStatus.ISSUED);
 
-        requireTransition(
-                lifecycle,
-                ManifestStatus.ISSUED
-        );
-
-        requireCurrentManifest(manifestId);
+        requireCurrentManifest(organizationId, manifestId);
 
         List<MovementManifest> history =
                 manifestRepository.findByMovementId(
+                        organizationId,
                         manifest.movementId()
                 );
 
         MovementManifest previouslyIssued = null;
-
         ManifestLifecycle previousLifecycle = null;
 
         for (MovementManifest candidate : history) {
@@ -140,7 +126,7 @@ public class ManifestLifecycleService {
             }
 
             ManifestLifecycle candidateLifecycle =
-                    reconstruct(candidate);
+                    reconstruct(organizationId, candidate);
 
             if (candidate.version() > manifest.version()
                     && (
@@ -175,19 +161,14 @@ public class ManifestLifecycleService {
 
         Instant recordedAt = currentTimestamp();
 
-        requireValidTimestamp(
-                lifecycle,
-                recordedAt
-        );
+        requireValidTimestamp(lifecycle, recordedAt);
 
         if (previouslyIssued != null) {
 
-            requireValidTimestamp(
-                    previousLifecycle,
-                    recordedAt
-            );
+            requireValidTimestamp(previousLifecycle, recordedAt);
 
             recordTransition(
+                    organizationId,
                     previouslyIssued,
                     previousLifecycle,
                     ManifestStatus.SUPERSEDED,
@@ -200,6 +181,7 @@ public class ManifestLifecycleService {
         }
 
         return recordTransition(
+                organizationId,
                 manifest,
                 lifecycle,
                 ManifestStatus.ISSUED,
@@ -210,6 +192,7 @@ public class ManifestLifecycleService {
     }
 
     private ManifestLifecycle recordTransition(
+            UUID organizationId,
             MovementManifest manifest,
             ManifestLifecycle lifecycle,
             ManifestStatus targetStatus,
@@ -218,15 +201,8 @@ public class ManifestLifecycleService {
             String remarks
     ) {
 
-        requireTransition(
-                lifecycle,
-                targetStatus
-        );
-
-        requireValidTimestamp(
-                lifecycle,
-                recordedAt
-        );
+        requireTransition(lifecycle, targetStatus);
+        requireValidTimestamp(lifecycle, recordedAt);
 
         ManifestLifecycleEvent event =
                 new ManifestLifecycleEvent(
@@ -250,21 +226,24 @@ public class ManifestLifecycleService {
                         updatedEvents
                 );
 
-        eventRepository.save(event);
+        eventRepository.save(organizationId, event);
 
         return updatedLifecycle;
     }
 
-    private void requireCurrentManifest(UUID manifestId) {
+    private void requireCurrentManifest(
+            UUID organizationId,
+            UUID manifestId
+    ) {
 
         ManifestFreshnessAssessment assessment =
-                manifestService.assessFreshness(manifestId);
+                manifestService.assessFreshness(
+                        organizationId,
+                        manifestId
+                );
 
         if (!assessment.isCurrent()) {
-
-            throw new ManifestFreshnessConflictException(
-                    assessment
-            );
+            throw new ManifestFreshnessConflictException(assessment);
         }
     }
 
@@ -290,9 +269,7 @@ public class ManifestLifecycleService {
             Instant recordedAt
     ) {
 
-        if (recordedAt.isBefore(
-                lifecycle.lastTransitionAt()
-        )) {
+        if (recordedAt.isBefore(lifecycle.lastTransitionAt())) {
 
             throw new ManifestLifecycleConflictException(
                     lifecycle.manifestId(),
@@ -302,44 +279,49 @@ public class ManifestLifecycleService {
         }
     }
 
-    private void lockMovement(UUID movementId) {
+    private void lockMovement(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
         movementRepository
-                .findByIdForUpdate(movementId)
+                .findByIdForUpdate(organizationId, movementId)
                 .orElseThrow(
-                        () -> new MovementNotFoundException(
-                                movementId
-                        )
+                        () -> new MovementNotFoundException(movementId)
                 );
     }
 
     private Instant currentTimestamp() {
 
-        return Instant.now()
-                .truncatedTo(ChronoUnit.MICROS);
+        return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
-    private MovementManifest requireManifest(UUID manifestId) {
+    private MovementManifest requireManifest(
+            UUID organizationId,
+            UUID manifestId
+    ) {
 
-        Objects.requireNonNull(
-                manifestId,
-                "Manifest ID is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(manifestId, "Manifest ID is required");
 
         return manifestRepository
-                .findById(manifestId)
+                .findById(organizationId, manifestId)
                 .orElseThrow(
                         () -> new ManifestNotFoundException(manifestId)
                 );
     }
 
     private ManifestLifecycle reconstruct(
+            UUID organizationId,
             MovementManifest manifest
     ) {
 
         return ManifestLifecycle.reconstruct(
                 manifest,
-                eventRepository.findByManifestId(manifest.id())
+                eventRepository.findByManifestId(
+                        organizationId,
+                        manifest.id()
+                )
         );
     }
 }

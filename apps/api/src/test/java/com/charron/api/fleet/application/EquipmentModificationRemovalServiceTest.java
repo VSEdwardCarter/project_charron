@@ -1,10 +1,9 @@
-
 package com.charron.api.fleet.application;
 
-import com.charron.api.fleet.domain.EquipmentModification;
-import com.charron.api.fleet.domain.EquipmentModificationEvent;
-import com.charron.api.fleet.domain.EquipmentModificationEventType;
-import com.charron.api.fleet.domain.EquipmentModificationType;
+import com.charron.api.fleet.domain.*;
+import com.charron.api.support.OrganizationTestFixture;
+
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -37,15 +36,29 @@ class EquipmentModificationRemovalServiceTest {
     @Qualifier("jdbcTemplate")
     private JdbcTemplate jdbcTemplate;
 
+    private UUID organizationId;
+
+    @BeforeEach
+    void createOrganization() {
+
+        organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+    }
+
     @Test
     void removesModificationAndRecordsLifecycleEvent() {
+
         UUID modificationId = createModification();
 
         Instant removedAt =
                 Instant.parse("2026-11-01T12:00:00Z");
 
         EquipmentModificationEvent event =
-                removalService.remove(modificationId, removedAt);
+                removalService.remove(
+                        organizationId,
+                        modificationId,
+                        removedAt
+                );
 
         assertEquals(
                 EquipmentModificationEventType.REMOVED,
@@ -56,12 +69,17 @@ class EquipmentModificationRemovalServiceTest {
         assertNotNull(event.recordedAt());
 
         EquipmentModification modification =
-                repository.findById(modificationId).orElseThrow();
+                repository.findById(
+                        organizationId,
+                        modificationId
+                ).orElseThrow();
 
         assertEquals(removedAt, modification.removedAt());
 
-        var events =
-                repository.findEventsByModificationId(modificationId);
+        var events = repository.findEventsByModificationId(
+                organizationId,
+                modificationId
+        );
 
         assertEquals(2, events.size());
 
@@ -77,9 +95,11 @@ class EquipmentModificationRemovalServiceTest {
 
     @Test
     void rejectsDuplicateRemoval() {
+
         UUID modificationId = createModification();
 
         removalService.remove(
+                organizationId,
                 modificationId,
                 Instant.parse("2026-10-01T12:00:00Z")
         );
@@ -87,6 +107,7 @@ class EquipmentModificationRemovalServiceTest {
         assertThrows(
                 IllegalStateException.class,
                 () -> removalService.remove(
+                        organizationId,
                         modificationId,
                         Instant.parse("2026-11-01T12:00:00Z")
                 )
@@ -95,6 +116,7 @@ class EquipmentModificationRemovalServiceTest {
         assertEquals(
                 2,
                 repository.findEventsByModificationId(
+                        organizationId,
                         modificationId
                 ).size()
         );
@@ -102,18 +124,23 @@ class EquipmentModificationRemovalServiceTest {
 
     @Test
     void rejectsRemovalBeforeInstallation() {
+
         UUID modificationId = createModification();
 
         assertThrows(
                 IllegalArgumentException.class,
                 () -> removalService.remove(
+                        organizationId,
                         modificationId,
                         Instant.parse("2026-07-01T12:00:00Z")
                 )
         );
 
         assertNull(
-                repository.findById(modificationId)
+                repository.findById(
+                                organizationId,
+                                modificationId
+                        )
                         .orElseThrow()
                         .removedAt()
         );
@@ -121,18 +148,23 @@ class EquipmentModificationRemovalServiceTest {
         assertEquals(
                 1,
                 repository.findEventsByModificationId(
+                        organizationId,
                         modificationId
                 ).size()
         );
     }
 
     private UUID createModification() {
+
         UUID equipmentId = UUID.randomUUID();
 
         jdbcTemplate.update("""
-                INSERT INTO equipment (id, name, category, vin)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO equipment (
+                    organization_id, id, name, category, vin
+                )
+                VALUES (?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "Modification Removal Test",
                 "OTHER",
@@ -150,7 +182,10 @@ class EquipmentModificationRemovalServiceTest {
                         Instant.parse("2026-09-01T12:00:00Z")
                 );
 
-        recordingService.record(modification);
+        recordingService.record(
+                organizationId,
+                modification
+        );
 
         return modification.id();
     }

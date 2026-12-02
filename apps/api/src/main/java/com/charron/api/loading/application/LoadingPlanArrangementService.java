@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.loading.domain.LoadingPlan;
@@ -28,21 +27,17 @@ public class LoadingPlanArrangementService {
     private final LoadingPlanArrangementRepository arrangementRepository;
     private final LoadingPlanService loadingPlanService;
     private final LoadingPlanCargoRepository cargoRepository;
-
     private final JsonMapper objectMapper;
     private final LoadingMovementLock movementLock;
-
-
 
     public LoadingPlanArrangementService(
             LoadingPlanArrangementRepository arrangementRepository,
             LoadingPlanService loadingPlanService,
             LoadingPlanCargoRepository cargoRepository,
-
             JsonMapper objectMapper,
             LoadingMovementLock movementLock
-
     ) {
+
         this.arrangementRepository =
                 Objects.requireNonNull(arrangementRepository);
 
@@ -61,10 +56,14 @@ public class LoadingPlanArrangementService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public LoadingPlanArrangement save(
+            UUID organizationId,
             UUID loadingPlanId,
             String requestSnapshot,
             String previewSnapshot
     ) {
+
+        Objects.requireNonNull(organizationId);
+
         if (loadingPlanId == null) {
             throw new InvalidLoadingPlanException(
                     "Loading plan ID is required"
@@ -72,10 +71,14 @@ public class LoadingPlanArrangementService {
         }
 
         LoadingPlan plan = loadingPlanService.getById(
+                organizationId,
                 loadingPlanId
         );
 
-        if (!movementLock.acquire(plan.movementId())) {
+        if (!movementLock.acquire(
+                organizationId,
+                plan.movementId()
+        )) {
             throw new LoadingPlanNotFoundException(
                     "Movement does not exist: " + plan.movementId()
             );
@@ -104,6 +107,7 @@ public class LoadingPlanArrangementService {
         );
 
         validateCargoAssignments(
+                organizationId,
                 loadingPlanId,
                 request
         );
@@ -116,6 +120,7 @@ public class LoadingPlanArrangementService {
                 "INDETERMINATE",
                 "NOT_PLACED"
         ).contains(status)) {
+
             throw new InvalidLoadingPlanException(
                     "Unsupported arrangement status: " + status
             );
@@ -129,6 +134,7 @@ public class LoadingPlanArrangementService {
 
         Optional<LoadingPlanArrangement> existing =
                 arrangementRepository.findByLoadingPlanId(
+                        organizationId,
                         loadingPlanId
                 );
 
@@ -151,24 +157,35 @@ public class LoadingPlanArrangementService {
                         now
                 );
 
-        arrangementRepository.save(arrangement);
+        arrangementRepository.save(
+                organizationId,
+                arrangement
+        );
 
         return arrangement;
     }
 
     @Transactional(readOnly = true)
     public Optional<LoadingPlanArrangement> findByLoadingPlanId(
+            UUID organizationId,
             UUID loadingPlanId
     ) {
+
+        Objects.requireNonNull(organizationId);
+
         if (loadingPlanId == null) {
             throw new InvalidLoadingPlanException(
                     "Loading plan ID is required"
             );
         }
 
-        loadingPlanService.getById(loadingPlanId);
+        loadingPlanService.getById(
+                organizationId,
+                loadingPlanId
+        );
 
         return arrangementRepository.findByLoadingPlanId(
+                organizationId,
                 loadingPlanId
         );
     }
@@ -178,6 +195,7 @@ public class LoadingPlanArrangementService {
             UUID expectedCargoSpaceId,
             String label
     ) {
+
         String value = requiredText(
                 snapshot,
                 "cargoSpaceId"
@@ -191,9 +209,11 @@ public class LoadingPlanArrangementService {
     }
 
     private void validateCargoAssignments(
+            UUID organizationId,
             UUID loadingPlanId,
             JsonNode request
     ) {
+
         JsonNode cargo = request.path("cargo");
 
         if (!cargo.isArray() || cargo.isEmpty()) {
@@ -204,12 +224,14 @@ public class LoadingPlanArrangementService {
 
         List<LoadingPlanCargo> assigned =
                 cargoRepository.findByLoadingPlanId(
+                        organizationId,
                         loadingPlanId
                 );
 
         Map<UUID, Integer> expected = new HashMap<>();
 
         for (LoadingPlanCargo line : assigned) {
+
             expected.put(
                     line.cargoId(),
                     line.quantity()
@@ -219,13 +241,17 @@ public class LoadingPlanArrangementService {
         Map<UUID, Integer> actual = new HashMap<>();
 
         for (JsonNode item : cargo) {
+
             UUID cargoId;
 
             try {
+
                 cargoId = UUID.fromString(
                         requiredText(item, "cargoId")
                 );
+
             } catch (IllegalArgumentException exception) {
+
                 throw new InvalidLoadingPlanException(
                         "Request contains an invalid cargo ID"
                 );
@@ -236,6 +262,7 @@ public class LoadingPlanArrangementService {
             if (!quantityNode.isIntegralNumber()
                     || !quantityNode.canConvertToInt()
                     || quantityNode.intValue() <= 0) {
+
                 throw new InvalidLoadingPlanException(
                         "Cargo quantity must be a positive integer"
                 );
@@ -245,6 +272,7 @@ public class LoadingPlanArrangementService {
                     cargoId,
                     quantityNode.intValue()
             ) != null) {
+
                 throw new InvalidLoadingPlanException(
                         "Request contains duplicate cargo IDs"
                 );
@@ -252,6 +280,7 @@ public class LoadingPlanArrangementService {
         }
 
         if (expected.isEmpty() || !expected.equals(actual)) {
+
             throw new LoadingPlanConflictException(
                     "Arrangement cargo does not match the "
                             + "current loading plan assignments"
@@ -263,6 +292,7 @@ public class LoadingPlanArrangementService {
             String json,
             String label
     ) {
+
         if (json == null || json.isBlank()) {
             throw new InvalidLoadingPlanException(
                     label + " is required"
@@ -270,6 +300,7 @@ public class LoadingPlanArrangementService {
         }
 
         try {
+
             JsonNode node = objectMapper.readTree(json);
 
             if (node == null || !node.isObject()) {
@@ -292,10 +323,12 @@ public class LoadingPlanArrangementService {
             JsonNode node,
             String field
     ) {
+
         JsonNode value = node.path(field);
 
         if (!value.isTextual()
                 || value.asText().isBlank()) {
+
             throw new InvalidLoadingPlanException(
                     "Missing or invalid field: " + field
             );

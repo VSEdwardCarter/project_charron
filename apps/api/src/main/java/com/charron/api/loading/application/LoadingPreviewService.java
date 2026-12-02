@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.cargo.domain.Cargo;
@@ -13,7 +12,6 @@ import com.charron.api.loading.domain.LoadPlanValidator;
 import com.charron.api.loading.domain.MixedCargoPlacementGenerator;
 import com.charron.api.loading.web.LoadingPreviewRequest;
 import com.charron.api.loading.web.LoadingPreviewResponse;
-
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -36,12 +34,26 @@ public class LoadingPreviewService {
     }
 
     public LoadingPreviewResponse preview(
+            UUID organizationId,
             LoadingPreviewRequest request
     ) {
-        Objects.requireNonNull(request, "Request is required");
+
+        Objects.requireNonNull(
+                organizationId,
+                "Organization ID is required"
+        );
+
+        Objects.requireNonNull(
+                request,
+                "Request is required"
+        );
 
         if (request.cargoSpaceId() == null) {
-            return failure(null, "INVALID", "Cargo space ID is required");
+            return failure(
+                    null,
+                    "INVALID",
+                    "Cargo space ID is required"
+            );
         }
 
         if (request.cargo() == null || request.cargo().isEmpty()) {
@@ -52,8 +64,10 @@ public class LoadingPreviewService {
             );
         }
 
-        var storedSpace = cargoSpaceRepository
-                .findById(request.cargoSpaceId());
+        var storedSpace = cargoSpaceRepository.findById(
+                organizationId,
+                request.cargoSpaceId()
+        );
 
         if (storedSpace.isEmpty()) {
             return failure(
@@ -66,10 +80,12 @@ public class LoadingPreviewService {
         var space = storedSpace.orElseThrow();
 
         List<LoadCargoLine> lines = new ArrayList<>();
+
         Map<UUID, LoadingPreviewRequest.CargoItem> itemsByLine =
                 new HashMap<>();
 
         for (var item : request.cargo()) {
+
             if (item == null) {
                 return failure(
                         request.cargoSpaceId(),
@@ -82,6 +98,7 @@ public class LoadingPreviewService {
                     || item.name() == null
                     || item.name().isBlank()
                     || item.quantity() <= 0) {
+
                 return failure(
                         request.cargoSpaceId(),
                         "INVALID",
@@ -92,6 +109,7 @@ public class LoadingPreviewService {
             if (item.lengthMm() <= 0
                     || item.widthMm() <= 0
                     || item.heightMm() <= 0) {
+
                 return failure(
                         request.cargoSpaceId(),
                         "INDETERMINATE",
@@ -101,6 +119,7 @@ public class LoadingPreviewService {
 
             if (item.weightGrams() != null
                     && item.weightGrams() < 0) {
+
                 return failure(
                         request.cargoSpaceId(),
                         "INVALID",
@@ -133,7 +152,10 @@ public class LoadingPreviewService {
             lines.add(
                     new LoadCargoLine(
                             lineId,
-                            new CargoLine(cargo, item.quantity())
+                            new CargoLine(
+                                    cargo,
+                                    item.quantity()
+                            )
                     )
             );
 
@@ -143,12 +165,15 @@ public class LoadingPreviewService {
         List<LoadCargoPlacement> placements;
 
         try {
+
             placements = MixedCargoPlacementGenerator.generate(
                     lines,
                     space.id(),
                     space.specifications()
             );
+
         } catch (IllegalStateException exception) {
+
             return failure(
                     request.cargoSpaceId(),
                     "NOT_PLACED",
@@ -159,7 +184,10 @@ public class LoadingPreviewService {
         var validation = LoadPlanValidator.validate(
                 lines,
                 placements,
-                Map.of(space.id(), space.specifications())
+                Map.of(
+                        space.id(),
+                        space.specifications()
+                )
         );
 
         if (validation.status() != LoadPlanValidator.Status.VALID) {
@@ -170,12 +198,16 @@ public class LoadingPreviewService {
             );
         }
 
-        List<LoadingPreviewResponse.CargoPlacementResponse> responsePlacements =
-                new ArrayList<>();
+        List<LoadingPreviewResponse.CargoPlacementResponse>
+                responsePlacements = new ArrayList<>();
 
         for (LoadCargoPlacement loadPlacement : placements) {
+
             var position = loadPlacement.placement();
-            var item = itemsByLine.get(loadPlacement.loadCargoLineId());
+
+            var item = itemsByLine.get(
+                    loadPlacement.loadCargoLineId()
+            );
 
             responsePlacements.add(
                     new LoadingPreviewResponse.CargoPlacementResponse(
@@ -208,6 +240,7 @@ public class LoadingPreviewService {
             String status,
             String reason
     ) {
+
         return new LoadingPreviewResponse(
                 cargoSpaceId,
                 status,

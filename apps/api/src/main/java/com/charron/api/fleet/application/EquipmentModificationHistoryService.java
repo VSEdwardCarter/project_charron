@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.EquipmentModificationLifecycle;
@@ -20,20 +19,31 @@ public class EquipmentModificationHistoryService {
     }
 
     public boolean isEffectiveAt(
+            UUID organizationId,
             UUID modificationId,
             Instant effectiveAt
     ) {
+
         Objects.requireNonNull(
-                modificationId, "Modification ID is required"
+                organizationId,
+                "Organization ID is required"
         );
+
         Objects.requireNonNull(
-                effectiveAt, "Effective timestamp is required"
+                modificationId,
+                "Modification ID is required"
+        );
+
+        Objects.requireNonNull(
+                effectiveAt,
+                "Effective timestamp is required"
         );
 
         EquipmentModificationLifecycle lifecycle =
                 EquipmentModificationLifecycle.reconstruct(
                         modificationId,
                         repository.findEventsByModificationId(
+                                organizationId,
                                 modificationId
                         )
                 );
@@ -42,24 +52,37 @@ public class EquipmentModificationHistoryService {
     }
 
     public boolean isEffectiveAsKnownAt(
+            UUID organizationId,
             UUID modificationId,
             Instant effectiveAt,
             Instant knownAt
     ) {
+
         Objects.requireNonNull(
-                modificationId, "Modification ID is required"
+                organizationId,
+                "Organization ID is required"
         );
+
         Objects.requireNonNull(
-                effectiveAt, "Effective timestamp is required"
+                modificationId,
+                "Modification ID is required"
         );
+
         Objects.requireNonNull(
-                knownAt, "Known-at timestamp is required"
+                effectiveAt,
+                "Effective timestamp is required"
+        );
+
+        Objects.requireNonNull(
+                knownAt,
+                "Known-at timestamp is required"
         );
 
         EquipmentModificationLifecycle lifecycle =
                 EquipmentModificationLifecycle.reconstructAsKnownAt(
                         modificationId,
                         repository.findEventsByModificationId(
+                                organizationId,
                                 modificationId
                         ),
                         knownAt

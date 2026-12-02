@@ -1,4 +1,3 @@
-
 package com.charron.api.movement.application;
 
 import com.charron.api.fleet.application.EquipmentRepository;
@@ -26,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class MovementManifestServiceTest {
+
+    private final UUID organizationId = UUID.randomUUID();
 
     private MovementRepository movementRepository;
     private MovementManifestRepository manifestRepository;
@@ -99,10 +100,10 @@ class MovementManifestServiceTest {
         when(equipment.getName()).thenReturn("Big Tex Trailer");
         when(equipment.getVin()).thenReturn("1TESTVIN123456789");
 
-        when(movementRepository.findById(movement.id()))
+        when(movementRepository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
-        when(assignmentRepository.findByMovementId(movement.id()))
+        when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(
                         MovementEquipmentAssignment.assign(
                                 movement.id(),
@@ -111,13 +112,13 @@ class MovementManifestServiceTest {
                         )
                 ));
 
-        when(equipmentRepository.findIdentityById(equipmentId))
+        when(equipmentRepository.findIdentityById(organizationId, equipmentId))
                 .thenReturn(Optional.of(equipment));
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(plan));
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(
                         LoadingPlanCargo.create(
                                 plan.id(),
@@ -126,7 +127,7 @@ class MovementManifestServiceTest {
                         )
                 ));
 
-        when(cargoCatalog.findById(cargoId))
+        when(cargoCatalog.findById(organizationId, cargoId))
                 .thenReturn(Optional.of(
                         new LoadingCargoCatalogLookup.CargoDetails(
                                 cargoId,
@@ -138,14 +139,14 @@ class MovementManifestServiceTest {
                         )
                 ));
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.of(arrangement));
     }
 
     @Test
     void generatesDraftWithMovementDetails() {
         MovementManifest result =
-                service.generateDraft(movement.id());
+                service.generateDraft(organizationId, movement.id());
 
         assertEquals(movement.id(), result.movementId());
         assertEquals(movement.reference(), result.movementReference());
@@ -161,7 +162,7 @@ class MovementManifestServiceTest {
     @Test
     void includesAssignedEquipment() {
         MovementManifest result =
-                service.generateDraft(movement.id());
+                service.generateDraft(organizationId, movement.id());
 
         assertEquals(1, result.equipment().size());
 
@@ -179,7 +180,7 @@ class MovementManifestServiceTest {
     @Test
     void includesCargoDetailsAndQuantities() {
         MovementManifest result =
-                service.generateDraft(movement.id());
+                service.generateDraft(organizationId, movement.id());
 
         assertEquals(1, result.cargo().size());
 
@@ -199,7 +200,7 @@ class MovementManifestServiceTest {
     @Test
     void includesSavedLoadingArrangement() {
         MovementManifest result =
-                service.generateDraft(movement.id());
+                service.generateDraft(organizationId, movement.id());
 
         assertEquals(1, result.loadingPlans().size());
 
@@ -217,23 +218,23 @@ class MovementManifestServiceTest {
 
     @Test
     void rejectsMissingMovement() {
-        when(movementRepository.findById(movement.id()))
+        when(movementRepository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> service.generateDraft(movement.id())
+                () -> service.generateDraft(organizationId, movement.id())
         );
     }
 
     @Test
     void rejectsMissingAssignedEquipment() {
-        when(equipmentRepository.findIdentityById(equipmentId))
+        when(equipmentRepository.findIdentityById(organizationId, equipmentId))
                 .thenReturn(Optional.empty());
 
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
-                () -> service.generateDraft(movement.id())
+                () -> service.generateDraft(organizationId, movement.id())
         );
 
         assertTrue(
@@ -245,12 +246,12 @@ class MovementManifestServiceTest {
 
     @Test
     void rejectsMissingCargoCatalogEntry() {
-        when(cargoCatalog.findById(cargoId))
+        when(cargoCatalog.findById(organizationId, cargoId))
                 .thenReturn(Optional.empty());
 
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
-                () -> service.generateDraft(movement.id())
+                () -> service.generateDraft(organizationId, movement.id())
         );
 
         assertTrue(
@@ -262,12 +263,12 @@ class MovementManifestServiceTest {
 
     @Test
     void rejectsMissingLoadingArrangement() {
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.empty());
 
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
-                () -> service.generateDraft(movement.id())
+                () -> service.generateDraft(organizationId, movement.id())
         );
 
         assertTrue(
@@ -279,14 +280,14 @@ class MovementManifestServiceTest {
 
     @Test
     void supportsEmptyDraftWhenNoResourcesAssigned() {
-        when(assignmentRepository.findByMovementId(movement.id()))
+        when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of());
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of());
 
         MovementManifest result =
-                service.generateDraft(movement.id());
+                service.generateDraft(organizationId, movement.id());
 
         assertTrue(result.equipment().isEmpty());
         assertTrue(result.cargo().isEmpty());
@@ -295,7 +296,7 @@ class MovementManifestServiceTest {
 
     @Test
     void preservesUnknownCargoWeight() {
-        when(cargoCatalog.findById(cargoId))
+        when(cargoCatalog.findById(organizationId, cargoId))
                 .thenReturn(Optional.of(
                         new LoadingCargoCatalogLookup.CargoDetails(
                                 cargoId,
@@ -308,7 +309,7 @@ class MovementManifestServiceTest {
                 ));
 
         MovementManifest result =
-                service.generateDraft(movement.id());
+                service.generateDraft(organizationId, movement.id());
 
         assertNull(result.cargo().getFirst().unitWeightGrams());
         assertNull(result.cargo().getFirst().totalWeightGrams());

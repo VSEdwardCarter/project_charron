@@ -23,6 +23,11 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'
 	implementation 'org.apache.commons:commons-csv:1.14.1'
+	implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+	implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+	implementation 'com.bucket4j:bucket4j_jdk17-core:8.22.0'
+	implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
+	testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -182,3 +187,24 @@ tasks.register('dev', Exec) {
 	commandLine 'bash', 'scripts/dev.sh'
 }
 
+tasks.register('writeAdminRuntimeClasspath') {
+	group = 'charron'
+	description = 'Prepare runtime classpath for administrative commands'
+
+	dependsOn 'classes'
+
+	def classpathFile = layout.buildDirectory.file(
+			'admin/runtime-classpath.txt'
+	)
+
+	inputs.files sourceSets.main.runtimeClasspath
+	outputs.file classpathFile
+
+	doLast {
+		def outputFile = classpathFile.get().asFile
+
+		outputFile.parentFile.mkdirs()
+
+		outputFile.text = sourceSets.main.runtimeClasspath.asPath
+	}
+}

@@ -1,5 +1,8 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.BeforeEach;
+
 import com.charron.api.movement.domain.ManifestFreshnessStatus;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
@@ -20,6 +23,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class ManifestFreshnessIsolationTest {
+
+    private UUID organizationId;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+    }
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -43,9 +54,10 @@ class ManifestFreshnessIsolationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         return manifestService.generateAndPersist(
+                organizationId,
                 movement.id()
         );
     }
@@ -147,6 +159,7 @@ class ManifestFreshnessIsolationTest {
 
         var assessment =
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 );
 
@@ -180,6 +193,7 @@ class ManifestFreshnessIsolationTest {
 
             assertTrue(
                     manifestService.assessFreshness(
+                            organizationId,
                             manifest.id()
                     ).isCurrent()
             );
@@ -210,6 +224,7 @@ class ManifestFreshnessIsolationTest {
 
             assertTrue(
                     manifestService.assessFreshness(
+                            organizationId,
                             manifest.id()
                     ).isCurrent()
             );
@@ -230,6 +245,7 @@ class ManifestFreshnessIsolationTest {
 
             assertTrue(
                     manifestService.assessFreshness(
+                            organizationId,
                             manifest.id()
                     ).isCurrent()
             );

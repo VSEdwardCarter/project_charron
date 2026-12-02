@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.application.LoadingPlanEligibilityChecker;
@@ -17,46 +16,61 @@ public class JdbcLoadingPlanEligibilityChecker
     public JdbcLoadingPlanEligibilityChecker(
             JdbcTemplate jdbcTemplate
     ) {
-        this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
+        this.jdbcTemplate =
+                Objects.requireNonNull(jdbcTemplate);
     }
 
     @Override
-    public boolean movementExists(UUID movementId) {
+    public boolean movementExists(
+            UUID organizationId,
+            UUID movementId
+    ) {
+
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId);
 
-        Integer count = jdbcTemplate.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM movements
-                WHERE id = ?
-                """,
-                Integer.class,
-                movementId
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM movements
+                            WHERE organization_id = ?
+                              AND id = ?
+                        )
+                        """,
+                        Boolean.class,
+                        organizationId,
+                        movementId
+                )
         );
-
-        return count != null && count > 0;
     }
 
     @Override
     public boolean equipmentAssignedToMovement(
+            UUID organizationId,
             UUID movementId,
             UUID equipmentId
     ) {
+
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId);
         Objects.requireNonNull(equipmentId);
 
-        Integer count = jdbcTemplate.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM movement_equipment_assignments
-                WHERE movement_id = ?
-                  AND equipment_id = ?
-                """,
-                Integer.class,
-                movementId,
-                equipmentId
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM movement_equipment_assignments
+                            WHERE organization_id = ?
+                              AND movement_id = ?
+                              AND equipment_id = ?
+                        )
+                        """,
+                        Boolean.class,
+                        organizationId,
+                        movementId,
+                        equipmentId
+                )
         );
-
-        return count != null && count > 0;
     }
 }

@@ -1,5 +1,8 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.BeforeEach;
+
 import com.charron.api.movement.domain.ManifestChangeType;
 import com.charron.api.movement.domain.ManifestFreshnessAssessment;
 import com.charron.api.movement.domain.ManifestFreshnessStatus;
@@ -22,6 +25,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class ManifestFreshnessSnapshotConsistencyTest {
+
+    private UUID organizationId;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+    }
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -48,9 +59,10 @@ class ManifestFreshnessSnapshotConsistencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         return manifestService.generateAndPersist(
+                organizationId,
                 movement.id()
         );
     }
@@ -109,6 +121,7 @@ class ManifestFreshnessSnapshotConsistencyTest {
     ) {
 
         return manifestService.assessFreshness(
+                organizationId,
                 manifest.id()
         );
     }
@@ -173,6 +186,7 @@ class ManifestFreshnessSnapshotConsistencyTest {
 
             Movement visibleMovement =
                     movementRepository.findById(
+                            organizationId,
                             manifest.movementId()
                     ).orElseThrow();
 
@@ -209,6 +223,7 @@ class ManifestFreshnessSnapshotConsistencyTest {
 
             Movement visibleMovement =
                     movementRepository.findById(
+                            organizationId,
                             manifest.movementId()
                     ).orElseThrow();
 
@@ -268,6 +283,7 @@ class ManifestFreshnessSnapshotConsistencyTest {
 
         MovementManifest persisted =
                 manifestRepository.findById(
+                        organizationId,
                         manifest.id()
                 ).orElseThrow();
 
@@ -281,6 +297,7 @@ class ManifestFreshnessSnapshotConsistencyTest {
         assertEquals(
                 1,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         manifest.movementId()
                 )
         );

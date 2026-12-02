@@ -1,5 +1,6 @@
 package com.charron.api.movement.infrastructure;
 
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.movement.application.ManifestLifecycleEventRepository;
 import com.charron.api.movement.application.MovementManifestRepository;
 import com.charron.api.movement.application.MovementRepository;
@@ -26,6 +27,10 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class ManifestLifecycleSequenceTest {
+    private UUID organizationId;
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
 
     @Autowired
     private ManifestLifecycleEventRepository repository;
@@ -46,6 +51,7 @@ class ManifestLifecycleSequenceTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-SEQUENCE-" + UUID.randomUUID(),
@@ -55,11 +61,11 @@ class ManifestLifecycleSequenceTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         manifest = createManifest(1);
 
-        manifestRepository.save(manifest);
+        manifestRepository.save(organizationId, manifest);
     }
 
     private MovementManifest createManifest(int version) {
@@ -105,7 +111,7 @@ class ManifestLifecycleSequenceTest {
         DataIntegrityViolationException exception =
                 assertThrows(
                         DataIntegrityViolationException.class,
-                        () -> repository.save(event)
+                        () -> repository.save(organizationId, event)
                 );
 
         assertTrue(
@@ -132,7 +138,7 @@ class ManifestLifecycleSequenceTest {
     void rejectsSupersessionWithoutIssuance() {
 
         repository.save(
-                event(
+                organizationId, event(
                         ManifestStatus.DRAFT,
                         ManifestStatus.REVIEWED,
                         10
@@ -166,7 +172,7 @@ class ManifestLifecycleSequenceTest {
     void rejectsEventBeforePreviousTransition() {
 
         repository.save(
-                event(
+                organizationId, event(
                         ManifestStatus.DRAFT,
                         ManifestStatus.REVIEWED,
                         20
@@ -204,13 +210,13 @@ class ManifestLifecycleSequenceTest {
                 30
         );
 
-        repository.save(review);
-        repository.save(issue);
-        repository.save(supersede);
+        repository.save(organizationId, review);
+        repository.save(organizationId, issue);
+        repository.save(organizationId, supersede);
 
         assertEquals(
                 List.of(review, issue, supersede),
-                repository.findByManifestId(manifest.id())
+                repository.findByManifestId(organizationId, manifest.id())
         );
     }
 
@@ -218,7 +224,7 @@ class ManifestLifecycleSequenceTest {
     void rejectsTransitionAfterSupersession() {
 
         repository.save(
-                event(
+                organizationId, event(
                         ManifestStatus.DRAFT,
                         ManifestStatus.REVIEWED,
                         10
@@ -226,7 +232,7 @@ class ManifestLifecycleSequenceTest {
         );
 
         repository.save(
-                event(
+                organizationId, event(
                         ManifestStatus.REVIEWED,
                         ManifestStatus.ISSUED,
                         20
@@ -234,7 +240,7 @@ class ManifestLifecycleSequenceTest {
         );
 
         repository.save(
-                event(
+                organizationId, event(
                         ManifestStatus.ISSUED,
                         ManifestStatus.SUPERSEDED,
                         30
@@ -256,7 +262,7 @@ class ManifestLifecycleSequenceTest {
 
         MovementManifest second = createManifest(2);
 
-        manifestRepository.save(second);
+        manifestRepository.save(organizationId, second);
 
         ManifestLifecycleEvent firstReview = event(
                 ManifestStatus.DRAFT,
@@ -275,17 +281,17 @@ class ManifestLifecycleSequenceTest {
                         null
                 );
 
-        repository.save(firstReview);
-        repository.save(secondReview);
+        repository.save(organizationId, firstReview);
+        repository.save(organizationId, secondReview);
 
         assertEquals(
                 List.of(firstReview),
-                repository.findByManifestId(manifest.id())
+                repository.findByManifestId(organizationId, manifest.id())
         );
 
         assertEquals(
                 List.of(secondReview),
-                repository.findByManifestId(second.id())
+                repository.findByManifestId(organizationId, second.id())
         );
     }
 
@@ -294,7 +300,7 @@ class ManifestLifecycleSequenceTest {
 
         MovementManifest second = createManifest(2);
 
-        manifestRepository.save(second);
+        manifestRepository.save(organizationId, second);
 
         ManifestLifecycleEvent first = event(
                 ManifestStatus.DRAFT,
@@ -302,7 +308,7 @@ class ManifestLifecycleSequenceTest {
                 10
         );
 
-        repository.save(first);
+        repository.save(organizationId, first);
 
         ManifestLifecycleEvent duplicateIdentity =
                 new ManifestLifecycleEvent(
@@ -317,7 +323,7 @@ class ManifestLifecycleSequenceTest {
 
         assertThrows(
                 DuplicateKeyException.class,
-                () -> repository.save(duplicateIdentity)
+                () -> repository.save(organizationId, duplicateIdentity)
         );
     }
 }

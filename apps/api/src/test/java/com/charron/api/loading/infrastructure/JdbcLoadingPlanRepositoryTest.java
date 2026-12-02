@@ -1,7 +1,8 @@
-
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.domain.LoadingPlan;
+import com.charron.api.support.OrganizationTestFixture;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,12 +28,17 @@ class JdbcLoadingPlanRepositoryTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private UUID organizationId;
     private UUID movementId;
     private UUID equipmentId;
     private UUID cargoSpaceId;
 
     @BeforeEach
     void setUp() {
+
+        organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
         movementId = UUID.randomUUID();
         equipmentId = UUID.randomUUID();
         cargoSpaceId = UUID.randomUUID();
@@ -40,10 +46,9 @@ class JdbcLoadingPlanRepositoryTest {
         Instant now = Instant.now()
                 .truncatedTo(ChronoUnit.MICROS);
 
-        // Create a movement for the loading plan.
-        jdbcTemplate.update(
-                """
+        jdbcTemplate.update("""
                 INSERT INTO movements (
+                    organization_id,
                     id,
                     reference,
                     origin,
@@ -54,8 +59,9 @@ class JdbcLoadingPlanRepositoryTest {
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 movementId,
                 "LOAD-TEST-" + movementId,
                 "Denver, CO",
@@ -67,24 +73,22 @@ class JdbcLoadingPlanRepositoryTest {
                 Timestamp.from(now)
         );
 
-        // Create registered equipment.
-        jdbcTemplate.update(
-                """
+        jdbcTemplate.update("""
                 INSERT INTO equipment (
+                    organization_id,
                     id,
                     name,
                     category
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "Test Loading Trailer",
                 "TRAILER"
         );
 
-        // Create a cargo space belonging to the equipment.
-        jdbcTemplate.update(
-                """
+        jdbcTemplate.update("""
                 INSERT INTO equipment_cargo_spaces (
                     id,
                     equipment_id,
@@ -107,6 +111,7 @@ class JdbcLoadingPlanRepositoryTest {
     }
 
     private LoadingPlan newPlan() {
+
         return LoadingPlan.create(
                 movementId,
                 equipmentId,
@@ -116,36 +121,43 @@ class JdbcLoadingPlanRepositoryTest {
 
     @Test
     void insertsLoadingPlan() {
+
         LoadingPlan plan = newPlan();
 
-        repository.insert(plan);
+        repository.insert(organizationId, plan);
 
         assertTrue(
-                repository.findById(plan.id()).isPresent()
+                repository.findById(
+                        organizationId, plan.id()
+                ).isPresent()
         );
     }
 
     @Test
     void retrievesLoadingPlanById() {
+
         LoadingPlan plan = newPlan();
 
-        repository.insert(plan);
+        repository.insert(organizationId, plan);
 
-        LoadingPlan found = repository
-                .findById(plan.id())
-                .orElseThrow();
+        LoadingPlan found = repository.findById(
+                organizationId, plan.id()
+        ).orElseThrow();
 
         assertEquals(plan, found);
     }
 
     @Test
     void retrievesLoadingPlansByMovementId() {
+
         LoadingPlan plan = newPlan();
 
-        repository.insert(plan);
+        repository.insert(organizationId, plan);
 
         var results =
-                repository.findByMovementId(movementId);
+                repository.findByMovementId(
+                        organizationId, movementId
+                );
 
         assertEquals(1, results.size());
         assertEquals(plan, results.getFirst());
@@ -153,17 +165,20 @@ class JdbcLoadingPlanRepositoryTest {
 
     @Test
     void detectsExistingLoadingPlan() {
+
         assertFalse(
                 repository.existsByMovementAndCargoSpace(
+                        organizationId,
                         movementId,
                         cargoSpaceId
                 )
         );
 
-        repository.insert(newPlan());
+        repository.insert(organizationId, newPlan());
 
         assertTrue(
                 repository.existsByMovementAndCargoSpace(
+                        organizationId,
                         movementId,
                         cargoSpaceId
                 )
@@ -172,24 +187,31 @@ class JdbcLoadingPlanRepositoryTest {
 
     @Test
     void returnsEmptyForUnknownLoadingPlan() {
+
         assertTrue(
-                repository.findById(UUID.randomUUID())
-                        .isEmpty()
+                repository.findById(
+                        organizationId,
+                        UUID.randomUUID()
+                ).isEmpty()
         );
     }
 
     @Test
     void rejectsDuplicateMovementCargoSpace() {
-        repository.insert(newPlan());
+
+        repository.insert(organizationId, newPlan());
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.insert(newPlan())
+                () -> repository.insert(
+                        organizationId, newPlan()
+                )
         );
     }
 
     @Test
     void rejectsUnknownMovement() {
+
         LoadingPlan invalid = LoadingPlan.create(
                 UUID.randomUUID(),
                 equipmentId,
@@ -198,12 +220,15 @@ class JdbcLoadingPlanRepositoryTest {
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.insert(invalid)
+                () -> repository.insert(
+                        organizationId, invalid
+                )
         );
     }
 
     @Test
     void rejectsUnknownEquipment() {
+
         LoadingPlan invalid = LoadingPlan.create(
                 movementId,
                 UUID.randomUUID(),
@@ -212,12 +237,15 @@ class JdbcLoadingPlanRepositoryTest {
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.insert(invalid)
+                () -> repository.insert(
+                        organizationId, invalid
+                )
         );
     }
 
     @Test
     void rejectsUnknownCargoSpace() {
+
         LoadingPlan invalid = LoadingPlan.create(
                 movementId,
                 equipmentId,
@@ -226,7 +254,65 @@ class JdbcLoadingPlanRepositoryTest {
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.insert(invalid)
+                () -> repository.insert(
+                        organizationId, invalid
+                )
+        );
+    }
+
+    @Test
+    void preventsCrossOrganizationLoadingPlanAccess() {
+
+        UUID otherOrganizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
+        LoadingPlan plan = newPlan();
+
+        repository.insert(organizationId, plan);
+
+        assertTrue(
+                repository.findById(
+                        otherOrganizationId,
+                        plan.id()
+                ).isEmpty()
+        );
+
+        assertTrue(
+                repository.findByMovementId(
+                        otherOrganizationId,
+                        movementId
+                ).isEmpty()
+        );
+
+        assertFalse(
+                repository.existsByMovementAndCargoSpace(
+                        otherOrganizationId,
+                        movementId,
+                        cargoSpaceId
+                )
+        );
+
+        assertEquals(
+                plan,
+                repository.findById(
+                        organizationId,
+                        plan.id()
+                ).orElseThrow()
+        );
+    }
+
+    @Test
+    void rejectsCrossOrganizationLoadingPlanCreation() {
+
+        UUID otherOrganizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () -> repository.insert(
+                        otherOrganizationId,
+                        newPlan()
+                )
         );
     }
 }

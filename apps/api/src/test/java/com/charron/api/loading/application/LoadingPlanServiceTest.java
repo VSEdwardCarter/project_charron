@@ -22,6 +22,7 @@ class LoadingPlanServiceTest {
     private LoadingMovementLock movementLock;
     private LoadingPlanService service;
 
+    private UUID organizationId;
     private UUID movementId;
     private UUID equipmentId;
     private UUID cargoSpaceId;
@@ -30,15 +31,9 @@ class LoadingPlanServiceTest {
     void setUp() {
 
         repository = mock(LoadingPlanRepository.class);
-
-        ownershipChecker =
-                mock(CargoSpaceOwnershipChecker.class);
-
-        eligibilityChecker =
-                mock(LoadingPlanEligibilityChecker.class);
-
-        movementLock =
-                mock(LoadingMovementLock.class);
+        ownershipChecker = mock(CargoSpaceOwnershipChecker.class);
+        eligibilityChecker = mock(LoadingPlanEligibilityChecker.class);
+        movementLock = mock(LoadingMovementLock.class);
 
         service = new LoadingPlanService(
                 repository,
@@ -47,22 +42,24 @@ class LoadingPlanServiceTest {
                 movementLock
         );
 
+        organizationId = UUID.randomUUID();
         movementId = UUID.randomUUID();
         equipmentId = UUID.randomUUID();
         cargoSpaceId = UUID.randomUUID();
 
-        when(movementLock.acquire(movementId))
+        when(movementLock.acquire(organizationId, movementId))
                 .thenReturn(true);
 
-        when(eligibilityChecker.movementExists(movementId))
-                .thenReturn(true);
+        when(eligibilityChecker.movementExists(
+                organizationId, movementId
+        )).thenReturn(true);
 
         when(eligibilityChecker.equipmentAssignedToMovement(
-                movementId, equipmentId
+                organizationId, movementId, equipmentId
         )).thenReturn(true);
 
         when(ownershipChecker.belongsToEquipment(
-                cargoSpaceId, equipmentId
+                organizationId, cargoSpaceId, equipmentId
         )).thenReturn(true);
     }
 
@@ -70,7 +67,7 @@ class LoadingPlanServiceTest {
     void createsEligibleLoadingPlan() {
 
         LoadingPlan plan = service.create(
-                movementId, equipmentId, cargoSpaceId
+                organizationId, movementId, equipmentId, cargoSpaceId
         );
 
         assertNotNull(plan.id());
@@ -78,23 +75,26 @@ class LoadingPlanServiceTest {
         assertEquals(equipmentId, plan.equipmentId());
         assertEquals(cargoSpaceId, plan.cargoSpaceId());
 
-        verify(repository).insert(plan);
+        verify(repository).insert(organizationId, plan);
     }
 
     @Test
     void rejectsUnknownMovement() {
 
-        when(movementLock.acquire(movementId))
+        when(movementLock.acquire(organizationId, movementId))
                 .thenReturn(false);
 
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.create(
-                        movementId, equipmentId, cargoSpaceId
+                        organizationId,
+                        movementId,
+                        equipmentId,
+                        cargoSpaceId
                 )
         );
 
-        verify(repository, never()).insert(any());
+        verify(repository, never()).insert(any(), any());
         verifyNoInteractions(ownershipChecker);
         verifyNoInteractions(eligibilityChecker);
     }
@@ -103,51 +103,60 @@ class LoadingPlanServiceTest {
     void rejectsUnassignedEquipment() {
 
         when(eligibilityChecker.equipmentAssignedToMovement(
-                movementId, equipmentId
+                organizationId, movementId, equipmentId
         )).thenReturn(false);
 
         assertThrows(
                 IllegalStateException.class,
                 () -> service.create(
-                        movementId, equipmentId, cargoSpaceId
+                        organizationId,
+                        movementId,
+                        equipmentId,
+                        cargoSpaceId
                 )
         );
 
-        verify(repository, never()).insert(any());
+        verify(repository, never()).insert(any(), any());
     }
 
     @Test
     void rejectsCargoSpaceOwnedByOtherEquipment() {
 
         when(ownershipChecker.belongsToEquipment(
-                cargoSpaceId, equipmentId
+                organizationId, cargoSpaceId, equipmentId
         )).thenReturn(false);
 
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.create(
-                        movementId, equipmentId, cargoSpaceId
+                        organizationId,
+                        movementId,
+                        equipmentId,
+                        cargoSpaceId
                 )
         );
 
-        verify(repository, never()).insert(any());
+        verify(repository, never()).insert(any(), any());
     }
 
     @Test
     void rejectsDuplicateMovementCargoSpace() {
 
         when(repository.existsByMovementAndCargoSpace(
-                movementId, cargoSpaceId
+                organizationId, movementId, cargoSpaceId
         )).thenReturn(true);
 
         assertThrows(
                 IllegalStateException.class,
                 () -> service.create(
-                        movementId, equipmentId, cargoSpaceId
+                        organizationId,
+                        movementId,
+                        equipmentId,
+                        cargoSpaceId
                 )
         );
 
-        verify(repository, never()).insert(any());
+        verify(repository, never()).insert(any(), any());
     }
 
     @Test
@@ -157,12 +166,12 @@ class LoadingPlanServiceTest {
                 movementId, equipmentId, cargoSpaceId
         );
 
-        when(repository.findById(plan.id()))
+        when(repository.findById(organizationId, plan.id()))
                 .thenReturn(Optional.of(plan));
 
         assertEquals(
                 plan,
-                service.getById(plan.id())
+                service.getById(organizationId, plan.id())
         );
     }
 
@@ -171,12 +180,12 @@ class LoadingPlanServiceTest {
 
         UUID unknownId = UUID.randomUUID();
 
-        when(repository.findById(unknownId))
+        when(repository.findById(organizationId, unknownId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> service.getById(unknownId)
+                () -> service.getById(organizationId, unknownId)
         );
     }
 
@@ -187,34 +196,39 @@ class LoadingPlanServiceTest {
                 movementId, equipmentId, cargoSpaceId
         );
 
-        when(repository.findByMovementId(movementId))
-                .thenReturn(List.of(plan));
+        when(repository.findByMovementId(
+                organizationId, movementId
+        )).thenReturn(List.of(plan));
 
         assertEquals(
                 List.of(plan),
-                service.getByMovementId(movementId)
+                service.getByMovementId(organizationId, movementId)
         );
     }
 
     @Test
     void rejectsListingForUnknownMovement() {
 
-        when(eligibilityChecker.movementExists(movementId))
-                .thenReturn(false);
+        when(eligibilityChecker.movementExists(
+                organizationId, movementId
+        )).thenReturn(false);
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> service.getByMovementId(movementId)
+                () -> service.getByMovementId(
+                        organizationId, movementId
+                )
         );
 
         verify(repository, never())
-                .findByMovementId(any());
+                .findByMovementId(any(), any());
     }
 
     @Test
     void acquiresMovementLockBeforeValidationAndInsertion() {
 
         LoadingPlan plan = service.create(
+                organizationId,
                 movementId,
                 equipmentId,
                 cargoSpaceId
@@ -228,45 +242,46 @@ class LoadingPlanServiceTest {
         );
 
         order.verify(movementLock)
-                .acquire(movementId);
+                .acquire(organizationId, movementId);
 
         order.verify(eligibilityChecker)
                 .equipmentAssignedToMovement(
+                        organizationId,
                         movementId,
                         equipmentId
                 );
 
         order.verify(ownershipChecker)
                 .belongsToEquipment(
+                        organizationId,
                         cargoSpaceId,
                         equipmentId
                 );
 
         order.verify(repository)
                 .existsByMovementAndCargoSpace(
+                        organizationId,
                         movementId,
                         cargoSpaceId
                 );
 
         order.verify(repository)
-                .insert(plan);
+                .insert(organizationId, plan);
     }
 
     @Test
     void retrievesPlanWithoutAcquiringMovementLock() {
 
         LoadingPlan plan = LoadingPlan.create(
-                movementId,
-                equipmentId,
-                cargoSpaceId
+                movementId, equipmentId, cargoSpaceId
         );
 
-        when(repository.findById(plan.id()))
+        when(repository.findById(organizationId, plan.id()))
                 .thenReturn(Optional.of(plan));
 
         assertEquals(
                 plan,
-                service.getById(plan.id())
+                service.getById(organizationId, plan.id())
         );
 
         verifyNoInteractions(movementLock);
@@ -275,12 +290,14 @@ class LoadingPlanServiceTest {
     @Test
     void listsPlansWithoutAcquiringMovementLock() {
 
-        when(repository.findByMovementId(movementId))
-                .thenReturn(List.of());
+        when(repository.findByMovementId(
+                organizationId, movementId
+        )).thenReturn(List.of());
 
         assertTrue(
-                service.getByMovementId(movementId)
-                        .isEmpty()
+                service.getByMovementId(
+                        organizationId, movementId
+                ).isEmpty()
         );
 
         verifyNoInteractions(movementLock);
@@ -292,6 +309,7 @@ class LoadingPlanServiceTest {
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.create(
+                        organizationId,
                         null,
                         equipmentId,
                         cargoSpaceId
@@ -301,6 +319,7 @@ class LoadingPlanServiceTest {
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.create(
+                        organizationId,
                         movementId,
                         null,
                         cargoSpaceId
@@ -310,6 +329,7 @@ class LoadingPlanServiceTest {
         assertThrows(
                 InvalidLoadingPlanException.class,
                 () -> service.create(
+                        organizationId,
                         movementId,
                         equipmentId,
                         null
@@ -318,5 +338,33 @@ class LoadingPlanServiceTest {
 
         verifyNoInteractions(movementLock);
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void rejectsMovementFromAnotherOrganization() {
+
+        UUID otherOrganizationId = UUID.randomUUID();
+
+        when(movementLock.acquire(
+                otherOrganizationId, movementId
+        )).thenReturn(false);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.create(
+                        otherOrganizationId,
+                        movementId,
+                        equipmentId,
+                        cargoSpaceId
+                )
+        );
+
+        verify(movementLock).acquire(
+                otherOrganizationId, movementId
+        );
+
+        verify(repository, never()).insert(any(), any());
+        verifyNoInteractions(ownershipChecker);
+        verifyNoInteractions(eligibilityChecker);
     }
 }

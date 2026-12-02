@@ -1,6 +1,7 @@
-
 package com.charron.api.movement.web;
 
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import com.charron.api.movement.application.DuplicateMovementReferenceException;
 import com.charron.api.movement.application.MovementService;
 import com.charron.api.movement.domain.Movement;
@@ -21,6 +22,12 @@ import static org.mockito.Mockito.*;
 
 class MovementControllerTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+    private final OrganizationAuthorizationService authorizationService =
+            mock(OrganizationAuthorizationService.class);
+    private final CharronNativePrincipal principal = new CharronNativePrincipal(UUID.randomUUID());
+
+
     private MovementService service;
     private MovementController controller;
     private MovementExceptionHandler exceptionHandler;
@@ -34,7 +41,7 @@ class MovementControllerTest {
     @BeforeEach
     void setUp() {
         service = mock(MovementService.class);
-        controller = new MovementController(service);
+        controller = new MovementController(service, authorizationService);
         exceptionHandler = new MovementExceptionHandler();
     }
 
@@ -53,7 +60,7 @@ class MovementControllerTest {
         Movement movement = createMovement();
 
         when(service.create(
-                eq("MOV-001"),
+                eq(organizationId), eq("MOV-001"),
                 eq("Denver, CO"),
                 eq("Dallas, TX"),
                 eq(DEPARTURE),
@@ -70,11 +77,11 @@ class MovementControllerTest {
                 );
 
         ResponseEntity<MovementResponse> response =
-                controller.create(request);
+                controller.create(organizationId, principal, request);
 
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertEquals(
-                "/api/movements/" + movement.id(),
+                "/api/organizations/" + organizationId + "/movements/" + movement.id(),
                 response.getHeaders().getLocation().toString()
         );
         assertNotNull(response.getBody());
@@ -86,9 +93,9 @@ class MovementControllerTest {
     void listsMovements() {
         Movement movement = createMovement();
 
-        when(service.findAll()).thenReturn(List.of(movement));
+        when(service.findAll(organizationId)).thenReturn(List.of(movement));
 
-        List<MovementResponse> response = controller.findAll();
+        List<MovementResponse> response = controller.findAll(organizationId, principal);
 
         assertEquals(1, response.size());
         assertEquals(movement.id(), response.getFirst().id());
@@ -98,11 +105,11 @@ class MovementControllerTest {
     void retrievesMovementById() {
         Movement movement = createMovement();
 
-        when(service.findById(movement.id()))
+        when(service.findById(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
         ResponseEntity<MovementResponse> response =
-                controller.findById(movement.id());
+                controller.findById(organizationId, principal, movement.id());
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertNotNull(response.getBody());
@@ -113,10 +120,10 @@ class MovementControllerTest {
     void returnsNotFoundForUnknownMovement() {
         UUID id = UUID.randomUUID();
 
-        when(service.findById(id)).thenReturn(Optional.empty());
+        when(service.findById(organizationId, id)).thenReturn(Optional.empty());
 
         ResponseEntity<MovementResponse> response =
-                controller.findById(id);
+                controller.findById(organizationId, principal, id);
 
         assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
     }

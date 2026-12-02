@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementEquipmentRole;
 
@@ -25,6 +27,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class OperationalRevisionCargoConcurrencyTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -57,6 +62,7 @@ class OperationalRevisionCargoConcurrencyTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         assertEquals(
                 "charron_test",
@@ -76,12 +82,14 @@ class OperationalRevisionCargoConcurrencyTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
+                            organization_id,
                             id,
                             name,
                             category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         equipmentId,
                         "Cargo Concurrency Trailer",
                         "TRAILER"
@@ -132,7 +140,7 @@ class OperationalRevisionCargoConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(created);
+        movementRepository.save(organizationId, created);
 
         return created;
     }
@@ -140,12 +148,14 @@ class OperationalRevisionCargoConcurrencyTest {
     private UUID createLoadingPlan(UUID movementId) {
 
         assignmentService.assign(
+                organizationId,
                 movementId,
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
         );
 
         return loadingPlanService.create(
+                organizationId,
                 movementId,
                 equipmentId,
                 cargoSpaceId
@@ -161,6 +171,7 @@ class OperationalRevisionCargoConcurrencyTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO cargo (
+                            organization_id,
                             id,
                             name,
                             weight_grams,
@@ -168,8 +179,9 @@ class OperationalRevisionCargoConcurrencyTest {
                             width_mm,
                             height_mm
                         )
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
+                        organizationId,
                         id,
                         name,
                         100000L,
@@ -338,6 +350,7 @@ class OperationalRevisionCargoConcurrencyTest {
     ) {
 
         loadingPlanCargoService.addCargo(
+                organizationId,
                 selectedPlanId,
                 selectedCargoId,
                 1

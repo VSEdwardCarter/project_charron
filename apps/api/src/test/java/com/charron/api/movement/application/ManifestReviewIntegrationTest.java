@@ -1,5 +1,8 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.ManifestLifecycle;
 import com.charron.api.movement.domain.ManifestLifecycleEvent;
 import com.charron.api.movement.domain.ManifestStatus;
@@ -23,6 +26,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @Transactional
 class ManifestReviewIntegrationTest {
 
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+
     @Autowired
     private MovementManifestService manifestService;
 
@@ -45,6 +54,7 @@ class ManifestReviewIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-REVIEW-" + UUID.randomUUID(),
@@ -54,9 +64,10 @@ class ManifestReviewIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         manifest = manifestService.generateAndPersist(
+                organizationId,
                 movement.id()
         );
     }
@@ -65,7 +76,7 @@ class ManifestReviewIntegrationTest {
     void generatedManifestInitiallyHasDraftStatus() {
 
         ManifestLifecycle lifecycle =
-                lifecycleService.getLifecycle(manifest.id());
+                lifecycleService.getLifecycle(organizationId, manifest.id());
 
         assertEquals(
                 ManifestStatus.DRAFT,
@@ -80,6 +91,7 @@ class ManifestReviewIntegrationTest {
 
         ManifestLifecycle reviewed =
                 lifecycleService.review(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         "Manifest verified"
@@ -98,6 +110,7 @@ class ManifestReviewIntegrationTest {
 
         ManifestLifecycle reviewed =
                 lifecycleService.review(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         "Cargo and equipment verified"
@@ -107,7 +120,7 @@ class ManifestReviewIntegrationTest {
                 reviewed.events().getFirst();
 
         ManifestLifecycleEvent persisted =
-                eventRepository.findById(expected.id())
+                eventRepository.findById(organizationId, expected.id())
                         .orElseThrow();
 
         assertEquals(expected, persisted);
@@ -135,13 +148,14 @@ class ManifestReviewIntegrationTest {
 
         ManifestLifecycle reviewed =
                 lifecycleService.review(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         null
                 );
 
         ManifestLifecycle restored =
-                lifecycleService.getLifecycle(manifest.id());
+                lifecycleService.getLifecycle(organizationId, manifest.id());
 
         assertEquals(
                 ManifestStatus.REVIEWED,
@@ -163,13 +177,14 @@ class ManifestReviewIntegrationTest {
     void reviewPreservesOriginalManifestSnapshot() {
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 actorId,
                 "Verified"
         );
 
         MovementManifest restored =
-                manifestRepository.findById(manifest.id())
+                manifestRepository.findById(organizationId, manifest.id())
                         .orElseThrow();
 
         assertEquals(manifest, restored);
@@ -179,6 +194,7 @@ class ManifestReviewIntegrationTest {
     void reviewDoesNotConsumeManifestVersion() {
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 actorId,
                 null
@@ -187,6 +203,7 @@ class ManifestReviewIntegrationTest {
         assertEquals(
                 1,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -194,6 +211,7 @@ class ManifestReviewIntegrationTest {
         assertEquals(
                 1,
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).size()
         );
@@ -203,6 +221,7 @@ class ManifestReviewIntegrationTest {
     void rejectsRepeatedReview() {
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 actorId,
                 null
@@ -211,6 +230,7 @@ class ManifestReviewIntegrationTest {
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> lifecycleService.review(
+                        organizationId,
                         manifest.id(),
                         actorId,
                         "Repeated review"
@@ -223,10 +243,12 @@ class ManifestReviewIntegrationTest {
 
         MovementManifest second =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 actorId,
                 null
@@ -235,6 +257,7 @@ class ManifestReviewIntegrationTest {
         assertEquals(
                 ManifestStatus.REVIEWED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         manifest.id()
                 ).status()
         );
@@ -242,12 +265,14 @@ class ManifestReviewIntegrationTest {
         assertEquals(
                 ManifestStatus.DRAFT,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         second.id()
                 ).status()
         );
 
         assertTrue(
                 eventRepository.findByManifestId(
+                        organizationId,
                         second.id()
                 ).isEmpty()
         );
@@ -257,13 +282,14 @@ class ManifestReviewIntegrationTest {
     void reviewDoesNotChangeMovementStatus() {
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 actorId,
                 null
         );
 
         Movement restored =
-                movementRepository.findById(movement.id())
+                movementRepository.findById(organizationId, movement.id())
                         .orElseThrow();
 
         assertEquals(movement, restored);
@@ -273,6 +299,7 @@ class ManifestReviewIntegrationTest {
     void preservesOptionalReviewRemarks() {
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 actorId,
                 null
@@ -280,6 +307,7 @@ class ManifestReviewIntegrationTest {
 
         List<ManifestLifecycleEvent> events =
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 );
 

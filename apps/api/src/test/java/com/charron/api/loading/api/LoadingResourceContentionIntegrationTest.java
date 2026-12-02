@@ -8,6 +8,10 @@ import com.charron.api.movement.application.MovementEquipmentAssignmentService;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementEquipmentRole;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +24,11 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -34,6 +43,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
+)
+@ActiveProfiles({"test", "security-test"})
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.BEFORE_CLASS
 )
 class LoadingResourceContentionIntegrationTest {
 
@@ -55,8 +68,17 @@ class LoadingResourceContentionIntegrationTest {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    private UUID organizationId;
+    private UUID userId;
+    private String csrfToken;
+    private static final String TEST_PASSWORD = "Charron-Contention-Test-Only";
+
     private final HttpClient httpClient =
             HttpClient.newBuilder()
+                    .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
                     .connectTimeout(Duration.ofSeconds(5))
                     .build();
 
@@ -72,7 +94,7 @@ class LoadingResourceContentionIntegrationTest {
     // ========================================================
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
 
         assertEquals(
                 "charron_test",
@@ -82,6 +104,24 @@ class LoadingResourceContentionIntegrationTest {
                 )
         );
 
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+        userId = UUID.randomUUID();
+        String email = userId + "@example.test";
+
+        jdbcTemplate.update("""
+                INSERT INTO users (id, email, display_name, status, created_at, updated_at)
+                VALUES (?, ?, 'Loading Contention Test', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, userId, email);
+        jdbcTemplate.update("""
+                INSERT INTO user_password_credentials (user_id, password_hash, created_at, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, userId, passwordEncoder.encode(TEST_PASSWORD));
+        jdbcTemplate.update("""
+                INSERT INTO organization_memberships
+                    (id, organization_id, user_id, role, status, joined_at, updated_at)
+                VALUES (?, ?, ?, 'OWNER', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, UUID.randomUUID(), organizationId, userId);
+
         movement = Movement.plan(
                 "TEST-LOADING-HTTP-" + UUID.randomUUID(),
                 "Denver, CO",
@@ -90,7 +130,7 @@ class LoadingResourceContentionIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         equipmentId = UUID.randomUUID();
         cargoSpaceId = UUID.randomUUID();
@@ -101,12 +141,13 @@ class LoadingResourceContentionIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
-                            id,
+                            organization_id, id,
                             name,
                             category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         equipmentId,
                         "Loading HTTP Contention Trailer",
                         "TRAILER"
@@ -139,12 +180,14 @@ class LoadingResourceContentionIntegrationTest {
         );
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
         );
 
         loadingPlanId = loadingPlanService.create(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 cargoSpaceId
@@ -155,15 +198,16 @@ class LoadingResourceContentionIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO cargo (
-                            id,
+                            organization_id, id,
                             name,
                             weight_grams,
                             length_mm,
                             width_mm,
                             height_mm
                         )
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
+                        organizationId,
                         cargoId,
                         "Original HTTP Catalog Cargo",
                         100000L,
@@ -172,6 +216,44 @@ class LoadingResourceContentionIntegrationTest {
                         600L
                 )
         );
+        authenticate(email);
+    }
+
+    private URI localUri(String path) {
+        return URI.create("http://127.0.0.1:" + port + path);
+    }
+
+    private String loginPageCsrf() throws Exception {
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder(localUri("/login"))
+                        .timeout(Duration.ofSeconds(5)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        var inputs = Pattern.compile("(?is)<input\\b[^>]*>").matcher(response.body());
+        while (inputs.find()) {
+            String input = inputs.group();
+            if (Pattern.compile("\\bname=\"_csrf\"").matcher(input).find()) {
+                var value = Pattern.compile("\\bvalue=\"([^\"]+)\"").matcher(input);
+                if (value.find()) return value.group(1);
+            }
+        }
+        throw new AssertionError("Login form did not contain a CSRF token");
+    }
+
+    private void authenticate(String email) throws Exception {
+        String form = "username=" + URLEncoder.encode(email, StandardCharsets.UTF_8)
+                + "&password=" + URLEncoder.encode(TEST_PASSWORD, StandardCharsets.UTF_8)
+                + "&_csrf=" + URLEncoder.encode(loginPageCsrf(), StandardCharsets.UTF_8);
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder(localUri("/login"))
+                        .timeout(Duration.ofSeconds(10))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(form)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        assertEquals("CHARRON authentication successful.", response.body());
+        // Authentication rotates the CSRF token; obtain the new token.
+        csrfToken = loginPageCsrf();
     }
 
     // ========================================================
@@ -248,12 +330,15 @@ class LoadingResourceContentionIntegrationTest {
                                 URI.create(
                                         "http://127.0.0.1:"
                                                 + port
-                                                + "/api/loading-plans/"
+                                                + "/api/organizations/"
+                                                + organizationId
+                                                + "/loading-plans/"
                                                 + selectedPlanId
                                                 + "/cargo"
                                 )
                         )
                         .timeout(Duration.ofSeconds(5))
+                        .header("X-CSRF-TOKEN", csrfToken)
                         .header(
                                 "Content-Type",
                                 "application/json"
@@ -698,7 +783,7 @@ class LoadingResourceContentionIntegrationTest {
     // ========================================================
 
     @Test
-    void unknownCargoRetainsDatabaseIntegrityConflictContract()
+    void unknownCargoReturnsNotFoundBeforePersistence()
             throws Exception {
 
         long initialRevision =
@@ -715,17 +800,12 @@ class LoadingResourceContentionIntegrationTest {
                 );
 
         assertEquals(
-                409,
+                404,
                 response.statusCode(),
                 response.body()
         );
 
-        assertTrue(
-                normalizedBody(response).contains(
-                        "\"error\":\"Loadingplanoperationconflicts"
-                                + "withexistingdatabaserecords\""
-                )
-        );
+        assertTrue(normalizedBody(response).contains("\"error\":"));
 
         assertFalse(
                 response.body().contains(

@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.loading.application.LoadingPlanArrangementRepository;
 import com.charron.api.loading.application.LoadingPlanCargoRepository;
 import com.charron.api.loading.application.LoadingPlanRepository;
@@ -33,6 +35,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class ManifestFreshnessIntegrationTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -75,6 +80,7 @@ class ManifestFreshnessIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-FRESHNESS-" + UUID.randomUUID(),
@@ -84,7 +90,7 @@ class ManifestFreshnessIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         equipmentId = insertEquipment(
                 "Test Cargo Trailer",
@@ -92,6 +98,7 @@ class ManifestFreshnessIntegrationTest {
         );
 
         assignmentRepository.insert(
+                organizationId,
                 MovementEquipmentAssignment.assign(
                         movement.id(),
                         equipmentId,
@@ -107,7 +114,7 @@ class ManifestFreshnessIntegrationTest {
                 cargoSpaceId
         );
 
-        loadingPlanRepository.insert(plan);
+        loadingPlanRepository.insert(organizationId, plan);
 
         cargoId = insertCargo();
 
@@ -117,7 +124,7 @@ class ManifestFreshnessIntegrationTest {
                 2
         );
 
-        cargoRepository.insert(cargoLine);
+        cargoRepository.insert(organizationId, cargoLine);
 
         arrangement = LoadingPlanArrangement.create(
                 plan.id(),
@@ -135,9 +142,10 @@ class ManifestFreshnessIntegrationTest {
                 "VALID"
         );
 
-        arrangementRepository.save(arrangement);
+        arrangementRepository.save(organizationId, arrangement);
 
         historical = manifestService.generateAndPersist(
+                organizationId,
                 movement.id()
         );
     }
@@ -152,10 +160,12 @@ class ManifestFreshnessIntegrationTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO equipment (
+                    organization_id,
                     id, name, category
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
                 """,
+                organizationId,
                 id,
                 name,
                 category
@@ -203,6 +213,7 @@ class ManifestFreshnessIntegrationTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO cargo (
+                    organization_id,
                     id,
                     name,
                     reference,
@@ -214,8 +225,9 @@ class ManifestFreshnessIntegrationTest {
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 id,
                 "Test Pallet",
                 "PALLET-" + id,
@@ -234,6 +246,7 @@ class ManifestFreshnessIntegrationTest {
     private ManifestFreshnessAssessment assess() {
 
         return manifestService.assessFreshness(
+                organizationId,
                 historical.id()
         );
     }
@@ -285,7 +298,7 @@ class ManifestFreshnessIntegrationTest {
                         later
                 );
 
-        arrangementRepository.save(replacement);
+        arrangementRepository.save(organizationId, replacement);
     }
 
     @Test
@@ -315,6 +328,7 @@ class ManifestFreshnessIntegrationTest {
         );
 
         assignmentRepository.insert(
+                organizationId,
                 MovementEquipmentAssignment.assign(
                         movement.id(),
                         tractorId,
@@ -349,6 +363,7 @@ class ManifestFreshnessIntegrationTest {
     void detectsPersistedCargoQuantityChange() {
 
         cargoRepository.updateQuantity(
+                organizationId,
                 cargoLine.withQuantity(5)
         );
 
@@ -379,6 +394,7 @@ class ManifestFreshnessIntegrationTest {
     void detectsPersistedCargoRemoval() {
 
         cargoRepository.deleteById(
+                organizationId,
                 cargoLine.id()
         );
 
@@ -401,6 +417,7 @@ class ManifestFreshnessIntegrationTest {
     void returnsUnverifiableWhenArrangementRemoved() {
 
         arrangementRepository.deleteByLoadingPlanId(
+                organizationId,
                 plan.id()
         );
 
@@ -434,7 +451,7 @@ class ManifestFreshnessIntegrationTest {
                         additionalCargoSpace
                 );
 
-        loadingPlanRepository.insert(additionalPlan);
+        loadingPlanRepository.insert(organizationId, additionalPlan);
 
         ManifestFreshnessAssessment assessment = assess();
 
@@ -454,6 +471,7 @@ class ManifestFreshnessIntegrationTest {
     void returnsCurrentWhenOriginalQuantityRestored() {
 
         cargoRepository.updateQuantity(
+                organizationId,
                 cargoLine.withQuantity(5)
         );
 
@@ -462,6 +480,7 @@ class ManifestFreshnessIntegrationTest {
         );
 
         cargoRepository.updateQuantity(
+                organizationId,
                 cargoLine.withQuantity(2)
         );
 
@@ -484,6 +503,7 @@ class ManifestFreshnessIntegrationTest {
         );
 
         cargoRepository.updateQuantity(
+                organizationId,
                 cargoLine.withQuantity(5)
         );
 
@@ -500,6 +520,7 @@ class ManifestFreshnessIntegrationTest {
     void preservesHistoricalManifestSnapshot() {
 
         cargoRepository.updateQuantity(
+                organizationId,
                 cargoLine.withQuantity(5)
         );
 
@@ -509,6 +530,7 @@ class ManifestFreshnessIntegrationTest {
 
         MovementManifest restored =
                 manifestRepository.findById(
+                        organizationId,
                         historical.id()
                 ).orElseThrow();
 
@@ -532,6 +554,7 @@ class ManifestFreshnessIntegrationTest {
         assertEquals(
                 1,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -539,6 +562,7 @@ class ManifestFreshnessIntegrationTest {
         assertEquals(
                 1,
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).size()
         );
@@ -548,6 +572,7 @@ class ManifestFreshnessIntegrationTest {
     void freshnessAssessmentDoesNotModifyLifecycle() {
 
         lifecycleService.review(
+                organizationId,
                 historical.id(),
                 UUID.randomUUID(),
                 "Integration test review"
@@ -555,10 +580,12 @@ class ManifestFreshnessIntegrationTest {
 
         var originalEvents =
                 eventRepository.findByManifestId(
+                        organizationId,
                         historical.id()
                 );
 
         cargoRepository.updateQuantity(
+                organizationId,
                 cargoLine.withQuantity(5)
         );
 
@@ -569,6 +596,7 @@ class ManifestFreshnessIntegrationTest {
         assertEquals(
                 ManifestStatus.REVIEWED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         historical.id()
                 ).status()
         );
@@ -576,6 +604,7 @@ class ManifestFreshnessIntegrationTest {
         assertEquals(
                 originalEvents,
                 eventRepository.findByManifestId(
+                        organizationId,
                         historical.id()
                 )
         );
@@ -587,18 +616,21 @@ class ManifestFreshnessIntegrationTest {
         UUID actorId = UUID.randomUUID();
 
         lifecycleService.review(
+                organizationId,
                 historical.id(),
                 actorId,
                 "Reviewed"
         );
 
         lifecycleService.issue(
+                organizationId,
                 historical.id(),
                 actorId,
                 "Issued"
         );
 
         cargoRepository.updateQuantity(
+                organizationId,
                 cargoLine.withQuantity(5)
         );
 
@@ -609,6 +641,7 @@ class ManifestFreshnessIntegrationTest {
         assertEquals(
                 ManifestStatus.ISSUED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         historical.id()
                 ).status()
         );
@@ -616,6 +649,7 @@ class ManifestFreshnessIntegrationTest {
         assertEquals(
                 2,
                 eventRepository.findByManifestId(
+                        organizationId,
                         historical.id()
                 ).size()
         );
@@ -625,6 +659,7 @@ class ManifestFreshnessIntegrationTest {
     void newlyGeneratedVersionReflectsCurrentOperationalData() {
 
         cargoRepository.updateQuantity(
+                organizationId,
                 cargoLine.withQuantity(5)
         );
 
@@ -634,6 +669,7 @@ class ManifestFreshnessIntegrationTest {
 
         MovementManifest replacement =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
@@ -651,6 +687,7 @@ class ManifestFreshnessIntegrationTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         replacement.id()
                 ).isCurrent()
         );

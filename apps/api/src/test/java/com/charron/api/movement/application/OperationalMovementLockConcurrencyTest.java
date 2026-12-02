@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.loading.application.LoadingPlanService;
 import com.charron.api.loading.application.LoadingPlanCargoService;
 import com.charron.api.loading.application.LoadingPlanArrangementService;
@@ -27,6 +29,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class OperationalMovementLockConcurrencyTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -57,6 +62,7 @@ class OperationalMovementLockConcurrencyTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-OPERATIONAL-LOCK-" + UUID.randomUUID(),
@@ -66,7 +72,7 @@ class OperationalMovementLockConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         equipmentId = UUID.randomUUID();
         cargoSpaceId = UUID.randomUUID();
@@ -75,10 +81,12 @@ class OperationalMovementLockConcurrencyTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO equipment (
+                    organization_id,
                     id, name, category
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "Concurrency Test Trailer",
                 "TRAILER"
@@ -109,6 +117,7 @@ class OperationalMovementLockConcurrencyTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO cargo (
+                    organization_id,
                     id,
                     name,
                     weight_grams,
@@ -116,8 +125,9 @@ class OperationalMovementLockConcurrencyTest {
                     width_mm,
                     height_mm
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 cargoId,
                 "Concurrency Test Pallet",
                 500000L,
@@ -160,6 +170,7 @@ class OperationalMovementLockConcurrencyTest {
 
             assertTrue(
                     movementRepository.findByIdForUpdate(
+                            organizationId,
                             movement.id()
                     ).isPresent()
             );
@@ -192,6 +203,7 @@ class OperationalMovementLockConcurrencyTest {
     private void assignEquipment() {
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -203,6 +215,7 @@ class OperationalMovementLockConcurrencyTest {
         assignEquipment();
 
         return loadingPlanService.create(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 cargoSpaceId
@@ -215,6 +228,7 @@ class OperationalMovementLockConcurrencyTest {
     ) {
 
         return cargoService.addCargo(
+                organizationId,
                 plan.id(),
                 cargoId,
                 quantity
@@ -282,6 +296,7 @@ class OperationalMovementLockConcurrencyTest {
 
         assertTrue(
                 assignmentService.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).isEmpty()
         );
@@ -292,6 +307,7 @@ class OperationalMovementLockConcurrencyTest {
 
         assertTrue(
                 assignmentService.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).isEmpty()
         );
@@ -301,6 +317,7 @@ class OperationalMovementLockConcurrencyTest {
         assertEquals(
                 1,
                 assignmentService.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).size()
         );
@@ -315,6 +332,7 @@ class OperationalMovementLockConcurrencyTest {
 
         assertBlockedByMovementLock(
                 () -> loadingPlanService.create(
+                        organizationId,
                         movement.id(),
                         equipmentId,
                         cargoSpaceId
@@ -324,6 +342,7 @@ class OperationalMovementLockConcurrencyTest {
         assertEquals(0L, countLoadingPlans());
 
         loadingPlanService.create(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 cargoSpaceId
@@ -338,11 +357,12 @@ class OperationalMovementLockConcurrencyTest {
         LoadingPlan plan = createLoadingPlan();
 
         assertTrue(
-                cargoService.getCargo(plan.id()).isEmpty()
+                cargoService.getCargo(organizationId, plan.id()).isEmpty()
         );
 
         assertBlockedByMovementLock(
                 () -> cargoService.addCargo(
+                        organizationId,
                         plan.id(),
                         cargoId,
                         3
@@ -350,19 +370,19 @@ class OperationalMovementLockConcurrencyTest {
         );
 
         assertTrue(
-                cargoService.getCargo(plan.id()).isEmpty()
+                cargoService.getCargo(organizationId, plan.id()).isEmpty()
         );
 
         addCargo(plan, 3);
 
         assertEquals(
                 1,
-                cargoService.getCargo(plan.id()).size()
+                cargoService.getCargo(organizationId, plan.id()).size()
         );
 
         assertEquals(
                 3,
-                cargoService.getCargo(plan.id())
+                cargoService.getCargo(organizationId, plan.id())
                         .getFirst()
                         .quantity()
         );
@@ -377,6 +397,7 @@ class OperationalMovementLockConcurrencyTest {
 
         assertBlockedByMovementLock(
                 () -> cargoService.updateQuantity(
+                        organizationId,
                         plan.id(),
                         line.id(),
                         5
@@ -385,12 +406,13 @@ class OperationalMovementLockConcurrencyTest {
 
         assertEquals(
                 3,
-                cargoService.getCargo(plan.id())
+                cargoService.getCargo(organizationId, plan.id())
                         .getFirst()
                         .quantity()
         );
 
         cargoService.updateQuantity(
+                organizationId,
                 plan.id(),
                 line.id(),
                 5
@@ -398,7 +420,7 @@ class OperationalMovementLockConcurrencyTest {
 
         assertEquals(
                 5,
-                cargoService.getCargo(plan.id())
+                cargoService.getCargo(organizationId, plan.id())
                         .getFirst()
                         .quantity()
         );
@@ -413,6 +435,7 @@ class OperationalMovementLockConcurrencyTest {
 
         assertBlockedByMovementLock(
                 () -> cargoService.removeCargo(
+                        organizationId,
                         plan.id(),
                         line.id()
                 )
@@ -420,23 +443,24 @@ class OperationalMovementLockConcurrencyTest {
 
         assertEquals(
                 1,
-                cargoService.getCargo(plan.id()).size()
+                cargoService.getCargo(organizationId, plan.id()).size()
         );
 
         assertEquals(
                 line.id(),
-                cargoService.getCargo(plan.id())
+                cargoService.getCargo(organizationId, plan.id())
                         .getFirst()
                         .id()
         );
 
         cargoService.removeCargo(
+                organizationId,
                 plan.id(),
                 line.id()
         );
 
         assertTrue(
-                cargoService.getCargo(plan.id()).isEmpty()
+                cargoService.getCargo(organizationId, plan.id()).isEmpty()
         );
     }
 
@@ -449,12 +473,14 @@ class OperationalMovementLockConcurrencyTest {
 
         assertTrue(
                 arrangementService.findByLoadingPlanId(
+                        organizationId,
                         plan.id()
                 ).isEmpty()
         );
 
         assertBlockedByMovementLock(
                 () -> arrangementService.save(
+                        organizationId,
                         plan.id(),
                         requestSnapshot(3),
                         previewSnapshot("VALID")
@@ -463,11 +489,13 @@ class OperationalMovementLockConcurrencyTest {
 
         assertTrue(
                 arrangementService.findByLoadingPlanId(
+                        organizationId,
                         plan.id()
                 ).isEmpty()
         );
 
         arrangementService.save(
+                organizationId,
                 plan.id(),
                 requestSnapshot(3),
                 previewSnapshot("VALID")
@@ -476,6 +504,7 @@ class OperationalMovementLockConcurrencyTest {
         assertEquals(
                 "VALID",
                 arrangementService.findByLoadingPlanId(
+                        organizationId,
                         plan.id()
                 ).orElseThrow().status()
         );
@@ -489,6 +518,7 @@ class OperationalMovementLockConcurrencyTest {
         addCargo(plan, 3);
 
         arrangementService.save(
+                organizationId,
                 plan.id(),
                 requestSnapshot(3),
                 previewSnapshot("VALID")
@@ -496,11 +526,13 @@ class OperationalMovementLockConcurrencyTest {
 
         LoadingPlanArrangement original =
                 arrangementService.findByLoadingPlanId(
+                        organizationId,
                         plan.id()
                 ).orElseThrow();
 
         assertBlockedByMovementLock(
                 () -> arrangementService.save(
+                        organizationId,
                         plan.id(),
                         requestSnapshot(3),
                         previewSnapshot("INVALID")
@@ -510,11 +542,13 @@ class OperationalMovementLockConcurrencyTest {
         assertEquals(
                 original,
                 arrangementService.findByLoadingPlanId(
+                        organizationId,
                         plan.id()
                 ).orElseThrow()
         );
 
         arrangementService.save(
+                organizationId,
                 plan.id(),
                 requestSnapshot(3),
                 previewSnapshot("INVALID")
@@ -522,6 +556,7 @@ class OperationalMovementLockConcurrencyTest {
 
         LoadingPlanArrangement updated =
                 arrangementService.findByLoadingPlanId(
+                        organizationId,
                         plan.id()
                 ).orElseThrow();
 

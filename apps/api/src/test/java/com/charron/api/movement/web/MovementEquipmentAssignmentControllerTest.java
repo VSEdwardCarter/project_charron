@@ -1,6 +1,7 @@
-
 package com.charron.api.movement.web;
 
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import com.charron.api.movement.application.DuplicateMovementEquipmentAssignmentException;
 import com.charron.api.movement.application.EquipmentNotFoundException;
 import com.charron.api.movement.application.MovementEquipmentAssignmentService;
@@ -22,6 +23,12 @@ import static org.mockito.Mockito.*;
 
 class MovementEquipmentAssignmentControllerTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+    private final OrganizationAuthorizationService authorizationService =
+            mock(OrganizationAuthorizationService.class);
+    private final CharronNativePrincipal principal = new CharronNativePrincipal(UUID.randomUUID());
+
+
     private MovementEquipmentAssignmentService service;
     private MovementEquipmentAssignmentController controller;
     private MovementEquipmentAssignmentExceptionHandler handler;
@@ -33,7 +40,7 @@ class MovementEquipmentAssignmentControllerTest {
     @BeforeEach
     void setUp() {
         service = mock(MovementEquipmentAssignmentService.class);
-        controller = new MovementEquipmentAssignmentController(service);
+        controller = new MovementEquipmentAssignmentController(service, authorizationService);
         handler = new MovementEquipmentAssignmentExceptionHandler();
 
         movementId = UUID.randomUUID();
@@ -51,7 +58,7 @@ class MovementEquipmentAssignmentControllerTest {
     @Test
     void createsEquipmentAssignment() {
         when(service.assign(
-                movementId,
+                organizationId, movementId,
                 equipmentId,
                 MovementEquipmentRole.POWER_UNIT
         )).thenReturn(assignment);
@@ -63,12 +70,12 @@ class MovementEquipmentAssignmentControllerTest {
                 );
 
         ResponseEntity<MovementEquipmentAssignmentResponse> response =
-                controller.assign(movementId, request);
+                controller.assign(organizationId, principal, movementId, request);
 
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertNotNull(response.getHeaders().getLocation());
         assertEquals(
-                "/api/movements/" + movementId
+                "/api/organizations/" + organizationId + "/movements/" + movementId
                         + "/equipment/" + assignment.id(),
                 response.getHeaders().getLocation().toString()
         );
@@ -84,11 +91,11 @@ class MovementEquipmentAssignmentControllerTest {
 
     @Test
     void retrievesEquipmentAssignments() {
-        when(service.findByMovementId(movementId))
+        when(service.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(assignment));
 
         ResponseEntity<List<MovementEquipmentAssignmentResponse>> response =
-                controller.findAll(movementId);
+                controller.findAll(organizationId, principal, movementId);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertNotNull(response.getBody());
@@ -109,7 +116,7 @@ class MovementEquipmentAssignmentControllerTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> controller.assign(movementId, request)
+                () -> controller.assign(organizationId, principal, movementId, request)
         );
 
         verifyNoInteractions(service);
@@ -125,7 +132,7 @@ class MovementEquipmentAssignmentControllerTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> controller.assign(movementId, request)
+                () -> controller.assign(organizationId, principal, movementId, request)
         );
 
         verifyNoInteractions(service);

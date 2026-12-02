@@ -1,9 +1,11 @@
-
 package com.charron.api.fleet.infrastructure;
 
 import com.charron.api.fleet.application.EquipmentConfigurationRepository;
 import com.charron.api.fleet.application.EquipmentRepository;
 import com.charron.api.fleet.domain.*;
+import com.charron.api.support.OrganizationTestFixture;
+
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,21 +30,53 @@ class JdbcEquipmentConfigurationRepositoryTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private UUID organizationId;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+    }
+
+    private UUID createEquipment(
+            String name,
+            EquipmentCategory category
+    ) {
+
+        UUID equipmentId = UUID.randomUUID();
+
+        equipmentRepository.insertIdentity(
+                organizationId,
+                new Equipment(equipmentId, name, category, null)
+        );
+
+        return equipmentId;
+    }
+
+    private EquipmentConfiguration createConfiguration(
+            UUID equipmentId,
+            String name,
+            boolean active
+    ) {
+
+        return new EquipmentConfiguration(
+                UUID.randomUUID(),
+                equipmentId,
+                name,
+                active
+        );
+    }
+
     @Test
     void insertsEquipmentConfiguration() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID configurationId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "CHARRON Test Tractor",
-                EquipmentCategory.TRACTOR,
-                null
-        ));
+                EquipmentCategory.TRACTOR
+        );
 
         EquipmentConfiguration configuration =
-                new EquipmentConfiguration(
-                        configurationId,
+                createConfiguration(
                         equipmentId,
                         "Heavy Haul Configuration",
                         true
@@ -52,10 +86,12 @@ class JdbcEquipmentConfigurationRepositoryTest {
                 new ConfigurationWeightAdjustment(750000)
         );
 
-        configurationRepository.insert(configuration);
+        configurationRepository.insert(
+                organizationId,
+                configuration
+        );
 
-        var stored = jdbcTemplate.queryForMap(
-                """
+        var stored = jdbcTemplate.queryForMap("""
                 SELECT
                     equipment_id,
                     name,
@@ -64,37 +100,25 @@ class JdbcEquipmentConfigurationRepositoryTest {
                 FROM equipment_configurations
                 WHERE id = ?
                 """,
-                configurationId
+                configuration.getId()
         );
 
         assertEquals(equipmentId, stored.get("equipment_id"));
-        assertEquals(
-                "Heavy Haul Configuration",
-                stored.get("name")
-        );
+        assertEquals("Heavy Haul Configuration", stored.get("name"));
         assertEquals(true, stored.get("active"));
-        assertEquals(
-                750000L,
-                stored.get("weight_adjustment_grams")
-        );
+        assertEquals(750000L, stored.get("weight_adjustment_grams"));
     }
-
 
     @Test
     void retrievesEquipmentConfigurationById() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID configurationId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "CHARRON Test Trailer",
-                EquipmentCategory.TRAILER,
-                null
-        ));
+                EquipmentCategory.TRAILER
+        );
 
         EquipmentConfiguration original =
-                new EquipmentConfiguration(
-                        configurationId,
+                createConfiguration(
                         equipmentId,
                         "Lightweight Configuration",
                         false
@@ -104,88 +128,85 @@ class JdbcEquipmentConfigurationRepositoryTest {
                 new ConfigurationWeightAdjustment(-250000)
         );
 
-        configurationRepository.insert(original);
+        configurationRepository.insert(
+                organizationId,
+                original
+        );
 
         EquipmentConfiguration retrieved =
-                configurationRepository.findById(configurationId)
-                        .orElseThrow();
+                configurationRepository.findById(
+                        organizationId,
+                        original.getId()
+                ).orElseThrow();
 
         assertEquals(original.getId(), retrieved.getId());
-        assertEquals(
-                original.getEquipmentId(),
-                retrieved.getEquipmentId()
-        );
+        assertEquals(original.getEquipmentId(), retrieved.getEquipmentId());
         assertEquals(original.getName(), retrieved.getName());
         assertEquals(original.isActive(), retrieved.isActive());
-
-        assertEquals(
-                original.getWeightAdjustment(),
-                retrieved.getWeightAdjustment()
-        );
+        assertEquals(original.getWeightAdjustment(), retrieved.getWeightAdjustment());
     }
 
     @Test
     void returnsEmptyWhenConfigurationDoesNotExist() {
-        UUID nonexistentId = UUID.randomUUID();
 
         assertTrue(
-                configurationRepository.findById(nonexistentId)
-                        .isEmpty()
+                configurationRepository.findById(
+                        organizationId,
+                        UUID.randomUUID()
+                ).isEmpty()
         );
     }
 
-
     @Test
     void insertsConfigurationCapabilitiesIndependentlyOfEquipment() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID configurationId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "CHARRON Refrigerated Trailer",
-                EquipmentCategory.TRAILER,
-                null
-        ));
+                EquipmentCategory.TRAILER
+        );
 
         equipmentRepository.insertCapability(
+                organizationId,
                 equipmentId,
                 EquipmentCapability.CARGO_TRANSPORT
         );
 
         EquipmentConfiguration configuration =
-                new EquipmentConfiguration(
-                        configurationId,
+                createConfiguration(
                         equipmentId,
                         "Refrigerated Configuration",
                         true
                 );
 
-        configurationRepository.insert(configuration);
+        configurationRepository.insert(
+                organizationId,
+                configuration
+        );
 
         configurationRepository.insertCapability(
-                configurationId,
+                organizationId,
+                configuration.getId(),
                 EquipmentCapability.TEMPERATURE_CONTROL
         );
 
         configurationRepository.insertCapability(
-                configurationId,
+                organizationId,
+                configuration.getId(),
                 EquipmentCapability.ENCLOSED_CARGO
         );
 
-        Integer configurationCount = jdbcTemplate.queryForObject(
-                """
+        Integer configurationCount = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                 FROM equipment_configuration_capabilities
                 WHERE configuration_id = ?
                 """,
                 Integer.class,
-                configurationId
+                configuration.getId()
         );
 
         assertEquals(2, configurationCount);
 
-        Integer equipmentCount = jdbcTemplate.queryForObject(
-                """
+        Integer equipmentCount = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                 FROM equipment_capabilities
                 WHERE equipment_id = ?
@@ -199,39 +220,40 @@ class JdbcEquipmentConfigurationRepositoryTest {
 
     @Test
     void retrievesConfigurationCapabilitiesById() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID configurationId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "CHARRON Test Trailer",
-                EquipmentCategory.TRAILER,
-                null
-        ));
+                EquipmentCategory.TRAILER
+        );
 
         EquipmentConfiguration configuration =
-                new EquipmentConfiguration(
-                        configurationId,
+                createConfiguration(
                         equipmentId,
                         "Refrigerated Configuration",
                         true
                 );
 
-        configurationRepository.insert(configuration);
+        configurationRepository.insert(
+                organizationId,
+                configuration
+        );
 
         configurationRepository.insertCapability(
-                configurationId,
+                organizationId,
+                configuration.getId(),
                 EquipmentCapability.TEMPERATURE_CONTROL
         );
 
         configurationRepository.insertCapability(
-                configurationId,
+                organizationId,
+                configuration.getId(),
                 EquipmentCapability.ENCLOSED_CARGO
         );
 
         Set<EquipmentCapability> retrieved =
                 configurationRepository.findCapabilitiesByConfigurationId(
-                        configurationId
+                        organizationId,
+                        configuration.getId()
                 );
 
         assertEquals(
@@ -244,6 +266,7 @@ class JdbcEquipmentConfigurationRepositoryTest {
 
         assertTrue(
                 equipmentRepository.findCapabilitiesByEquipmentId(
+                        organizationId,
                         equipmentId
                 ).isEmpty()
         );
@@ -251,86 +274,85 @@ class JdbcEquipmentConfigurationRepositoryTest {
 
     @Test
     void removesOnlySpecifiedConfigurationCapability() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID configurationId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "CHARRON Refrigerated Trailer",
-                EquipmentCategory.TRAILER,
-                null
-        ));
+                EquipmentCategory.TRAILER
+        );
 
         equipmentRepository.insertCapability(
+                organizationId,
                 equipmentId,
                 EquipmentCapability.CARGO_TRANSPORT
         );
 
         EquipmentConfiguration configuration =
-                new EquipmentConfiguration(
-                        configurationId,
+                createConfiguration(
                         equipmentId,
                         "Refrigerated Configuration",
                         true
                 );
 
-        configurationRepository.insert(configuration);
+        configurationRepository.insert(
+                organizationId,
+                configuration
+        );
 
         configurationRepository.insertCapability(
-                configurationId,
+                organizationId,
+                configuration.getId(),
                 EquipmentCapability.TEMPERATURE_CONTROL
         );
 
         configurationRepository.insertCapability(
-                configurationId,
+                organizationId,
+                configuration.getId(),
                 EquipmentCapability.ENCLOSED_CARGO
         );
 
-        boolean removed = configurationRepository.removeCapability(
-                configurationId,
-                EquipmentCapability.TEMPERATURE_CONTROL
+        assertTrue(
+                configurationRepository.removeCapability(
+                        organizationId,
+                        configuration.getId(),
+                        EquipmentCapability.TEMPERATURE_CONTROL
+                )
         );
-
-        assertTrue(removed);
 
         assertEquals(
                 Set.of(EquipmentCapability.ENCLOSED_CARGO),
                 configurationRepository.findCapabilitiesByConfigurationId(
-                        configurationId
+                        organizationId,
+                        configuration.getId()
                 )
         );
 
         assertEquals(
                 Set.of(EquipmentCapability.CARGO_TRANSPORT),
                 equipmentRepository.findCapabilitiesByEquipmentId(
+                        organizationId,
                         equipmentId
                 )
         );
 
         assertFalse(
                 configurationRepository.removeCapability(
-                        configurationId,
+                        organizationId,
+                        configuration.getId(),
                         EquipmentCapability.TEMPERATURE_CONTROL
                 )
         );
     }
 
-
     @Test
     void updatesConfigurationNameAndActiveStatus() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID configurationId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "CHARRON Test Tractor",
-                EquipmentCategory.TRACTOR,
-                null
-        ));
+                EquipmentCategory.TRACTOR
+        );
 
         EquipmentConfiguration configuration =
-                new EquipmentConfiguration(
-                        configurationId,
+                createConfiguration(
                         equipmentId,
                         "Original Configuration",
                         false
@@ -340,20 +362,26 @@ class JdbcEquipmentConfigurationRepositoryTest {
                 new ConfigurationWeightAdjustment(500000)
         );
 
-        configurationRepository.insert(configuration);
+        configurationRepository.insert(
+                organizationId,
+                configuration
+        );
 
         configuration.setName("Updated Heavy Haul Configuration");
         configuration.activate();
 
-        boolean updated = configurationRepository.updateDetails(
-                configuration
+        assertTrue(
+                configurationRepository.updateDetails(
+                        organizationId,
+                        configuration
+                )
         );
 
-        assertTrue(updated);
-
         EquipmentConfiguration retrieved =
-                configurationRepository.findById(configurationId)
-                        .orElseThrow();
+                configurationRepository.findById(
+                        organizationId,
+                        configuration.getId()
+                ).orElseThrow();
 
         assertEquals(
                 "Updated Heavy Haul Configuration",
@@ -370,146 +398,235 @@ class JdbcEquipmentConfigurationRepositoryTest {
 
     @Test
     void updatesAndRemovesConfigurationWeightAdjustment() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID configurationId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "CHARRON Test Tractor",
-                EquipmentCategory.TRACTOR,
-                null
-        ));
+                EquipmentCategory.TRACTOR
+        );
 
         EquipmentConfiguration configuration =
-                new EquipmentConfiguration(
-                        configurationId,
+                createConfiguration(
                         equipmentId,
                         "Heavy Haul Configuration",
                         true
                 );
 
-        configurationRepository.insert(configuration);
+        configurationRepository.insert(
+                organizationId,
+                configuration
+        );
 
-        // Add a positive weight adjustment.
         configuration.updateWeightAdjustment(
                 new ConfigurationWeightAdjustment(750000)
         );
 
         assertTrue(
                 configurationRepository.updateWeightAdjustment(
+                        organizationId,
                         configuration
                 )
         );
 
         assertEquals(
                 new ConfigurationWeightAdjustment(750000),
-                configurationRepository.findById(configurationId)
-                        .orElseThrow()
-                        .getWeightAdjustment()
+                configurationRepository.findById(
+                        organizationId,
+                        configuration.getId()
+                ).orElseThrow().getWeightAdjustment()
         );
 
-        // Change to a negative weight adjustment.
         configuration.updateWeightAdjustment(
                 new ConfigurationWeightAdjustment(-250000)
         );
 
         assertTrue(
                 configurationRepository.updateWeightAdjustment(
+                        organizationId,
                         configuration
                 )
         );
 
         assertEquals(
                 new ConfigurationWeightAdjustment(-250000),
-                configurationRepository.findById(configurationId)
-                        .orElseThrow()
-                        .getWeightAdjustment()
+                configurationRepository.findById(
+                        organizationId,
+                        configuration.getId()
+                ).orElseThrow().getWeightAdjustment()
         );
 
-        // Remove the adjustment entirely.
         configuration.removeWeightAdjustment();
 
         assertTrue(
                 configurationRepository.updateWeightAdjustment(
+                        organizationId,
                         configuration
                 )
         );
 
         EquipmentConfiguration retrieved =
-                configurationRepository.findById(configurationId)
-                        .orElseThrow();
+                configurationRepository.findById(
+                        organizationId,
+                        configuration.getId()
+                ).orElseThrow();
 
         assertNull(retrieved.getWeightAdjustment());
-
-        // Unrelated configuration fields remain unchanged.
-        assertEquals(
-                "Heavy Haul Configuration",
-                retrieved.getName()
-        );
-
+        assertEquals("Heavy Haul Configuration", retrieved.getName());
         assertTrue(retrieved.isActive());
     }
 
-
     @Test
     void retrievesConfigurationsForEquipment() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID otherEquipmentId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "Configuration List Test Tractor",
-                EquipmentCategory.TRACTOR,
-                null
-        ));
+                EquipmentCategory.TRACTOR
+        );
 
-        equipmentRepository.insertIdentity(new Equipment(
-                otherEquipmentId,
+        UUID otherEquipmentId = createEquipment(
                 "Other Test Tractor",
-                EquipmentCategory.TRACTOR,
-                null
-        ));
-
-        EquipmentConfiguration standard = new EquipmentConfiguration(
-                UUID.randomUUID(),
-                equipmentId,
-                "Standard",
-                true
+                EquipmentCategory.TRACTOR
         );
 
-        EquipmentConfiguration heavyCargo = new EquipmentConfiguration(
-                UUID.randomUUID(),
-                equipmentId,
-                "Heavy Cargo",
-                false
+        EquipmentConfiguration standard =
+                createConfiguration(equipmentId, "Standard", true);
+
+        EquipmentConfiguration heavyCargo =
+                createConfiguration(equipmentId, "Heavy Cargo", false);
+
+        EquipmentConfiguration unrelated =
+                createConfiguration(otherEquipmentId, "Unrelated", true);
+
+        configurationRepository.insert(organizationId, standard);
+        configurationRepository.insert(organizationId, heavyCargo);
+        configurationRepository.insert(organizationId, unrelated);
+
+        var results = configurationRepository.findByEquipmentId(
+                organizationId,
+                equipmentId
         );
-
-        EquipmentConfiguration unrelated = new EquipmentConfiguration(
-                UUID.randomUUID(),
-                otherEquipmentId,
-                "Unrelated",
-                true
-        );
-
-        configurationRepository.insert(standard);
-        configurationRepository.insert(heavyCargo);
-        configurationRepository.insert(unrelated);
-
-        var results = configurationRepository.findByEquipmentId(equipmentId);
 
         assertEquals(2, results.size());
         assertEquals("Heavy Cargo", results.get(0).getName());
         assertEquals("Standard", results.get(1).getName());
 
-        assertEquals(
-                equipmentId,
-                results.get(0).getEquipmentId()
-        );
-
-        assertEquals(
-                equipmentId,
-                results.get(1).getEquipmentId()
-        );
+        assertEquals(equipmentId, results.get(0).getEquipmentId());
+        assertEquals(equipmentId, results.get(1).getEquipmentId());
     }
 
+    @Test
+    void preventsCrossOrganizationConfigurationAccess() {
+
+        UUID equipmentId = createEquipment(
+                "Organization A Tractor",
+                EquipmentCategory.TRACTOR
+        );
+
+        UUID otherOrganizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
+        EquipmentConfiguration configuration =
+                createConfiguration(
+                        equipmentId,
+                        "Protected Configuration",
+                        true
+                );
+
+        configurationRepository.insert(
+                organizationId,
+                configuration
+        );
+
+        configurationRepository.insertCapability(
+                organizationId,
+                configuration.getId(),
+                EquipmentCapability.TOWING
+        );
+
+        assertTrue(
+                configurationRepository.findById(
+                        otherOrganizationId,
+                        configuration.getId()
+                ).isEmpty()
+        );
+
+        assertTrue(
+                configurationRepository.findByEquipmentId(
+                        otherOrganizationId,
+                        equipmentId
+                ).isEmpty()
+        );
+
+        assertTrue(
+                configurationRepository.findCapabilitiesByConfigurationId(
+                        otherOrganizationId,
+                        configuration.getId()
+                ).isEmpty()
+        );
+
+        assertFalse(
+                configurationRepository.removeCapability(
+                        otherOrganizationId,
+                        configuration.getId(),
+                        EquipmentCapability.TOWING
+                )
+        );
+
+        configuration.setName("Unauthorized Change");
+
+        assertFalse(
+                configurationRepository.updateDetails(
+                        otherOrganizationId,
+                        configuration
+                )
+        );
+
+        configuration.updateWeightAdjustment(
+                new ConfigurationWeightAdjustment(500000)
+        );
+
+        assertFalse(
+                configurationRepository.updateWeightAdjustment(
+                        otherOrganizationId,
+                        configuration
+                )
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> configurationRepository.insertCapability(
+                        otherOrganizationId,
+                        configuration.getId(),
+                        EquipmentCapability.CARGO_TRANSPORT
+                )
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> configurationRepository.insert(
+                        otherOrganizationId,
+                        createConfiguration(
+                                equipmentId,
+                                "Unauthorized Configuration",
+                                true
+                        )
+                )
+        );
+
+        EquipmentConfiguration retrieved =
+                configurationRepository.findById(
+                        organizationId,
+                        configuration.getId()
+                ).orElseThrow();
+
+        assertEquals("Protected Configuration", retrieved.getName());
+        assertNull(retrieved.getWeightAdjustment());
+
+        assertEquals(
+                Set.of(EquipmentCapability.TOWING),
+                configurationRepository.findCapabilitiesByConfigurationId(
+                        organizationId,
+                        configuration.getId()
+                )
+        );
+    }
 }

@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.EquipmentModification;
@@ -24,20 +23,31 @@ public class EquipmentModificationRemovalService {
 
     @Transactional
     public EquipmentModificationEvent remove(
+            UUID organizationId,
             UUID modificationId,
             Instant effectiveAt
     ) {
+
+        Objects.requireNonNull(
+                organizationId,
+                "Organization ID is required"
+        );
+
         Objects.requireNonNull(
                 modificationId,
                 "Modification ID is required"
         );
+
         Objects.requireNonNull(
                 effectiveAt,
                 "Removal effective date is required"
         );
 
         EquipmentModification modification = repository
-                .findById(modificationId)
+                .findById(
+                        organizationId,
+                        modificationId
+                )
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Modification not found"
                 ));
@@ -55,6 +65,7 @@ public class EquipmentModificationRemovalService {
         }
 
         boolean updated = repository.markRemoved(
+                organizationId,
                 modificationId,
                 effectiveAt
         );
@@ -74,7 +85,10 @@ public class EquipmentModificationRemovalService {
                         Instant.now()
                 );
 
-        repository.insertEvent(event);
+        repository.insertEvent(
+                organizationId,
+                event
+        );
 
         return event;
     }

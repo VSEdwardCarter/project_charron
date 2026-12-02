@@ -1,14 +1,20 @@
-
 package com.charron.api.loading.api;
 
 import com.charron.api.loading.application.LoadingPlanArrangementFreshnessService;
 import com.charron.api.loading.application.LoadingPlanArrangementService;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +27,16 @@ class LoadingPlanCurrentArrangementControllerTest {
     private LoadingPlanArrangementService arrangementService;
     private LoadingPlanArrangementFreshnessService freshnessService;
     private MockMvc mockMvc;
+    private final UUID organizationId = UUID.randomUUID();
+    private final CharronNativePrincipal principal =
+            new CharronNativePrincipal(UUID.randomUUID());
+    private final OrganizationAuthorizationService authorizationService =
+            mock(OrganizationAuthorizationService.class);
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     private UUID planId;
     private LoadingPlanArrangement arrangement;
@@ -30,13 +46,21 @@ class LoadingPlanCurrentArrangementControllerTest {
         arrangementService = mock(LoadingPlanArrangementService.class);
         freshnessService = mock(LoadingPlanArrangementFreshnessService.class);
 
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        principal, null, List.of()
+                )
+        );
+
         mockMvc = MockMvcBuilders
                 .standaloneSetup(
                         new LoadingPlanCurrentArrangementController(
                                 arrangementService,
-                                freshnessService
+                                freshnessService,
+                                authorizationService
                         )
                 )
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .setControllerAdvice(new LoadingPlanExceptionHandler())
                 .build();
 
@@ -62,14 +86,14 @@ class LoadingPlanCurrentArrangementControllerTest {
 
     @Test
     void returnsCurrentArrangement() throws Exception {
-        when(arrangementService.findByLoadingPlanId(planId))
+        when(arrangementService.findByLoadingPlanId(organizationId, planId))
                 .thenReturn(Optional.of(arrangement));
 
-        when(freshnessService.isCurrent(arrangement))
+        when(freshnessService.isCurrent(organizationId, arrangement))
                 .thenReturn(true);
 
         mockMvc.perform(
-                        get("/api/loading-plans/{planId}/arrangement/current", planId)
+                        get("/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/current", organizationId, planId)
                 )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.loadingPlanId")
@@ -77,19 +101,19 @@ class LoadingPlanCurrentArrangementControllerTest {
                 .andExpect(jsonPath("$.status").value("VALID"))
                 .andExpect(jsonPath("$.previewSnapshot").isString());
 
-        verify(freshnessService).isCurrent(arrangement);
+        verify(freshnessService).isCurrent(organizationId, arrangement);
     }
 
     @Test
     void returns409ForOutdatedArrangement() throws Exception {
-        when(arrangementService.findByLoadingPlanId(planId))
+        when(arrangementService.findByLoadingPlanId(organizationId, planId))
                 .thenReturn(Optional.of(arrangement));
 
-        when(freshnessService.isCurrent(arrangement))
+        when(freshnessService.isCurrent(organizationId, arrangement))
                 .thenReturn(false);
 
         mockMvc.perform(
-                        get("/api/loading-plans/{planId}/arrangement/current", planId)
+                        get("/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/current", organizationId, planId)
                 )
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error")
@@ -98,11 +122,11 @@ class LoadingPlanCurrentArrangementControllerTest {
 
     @Test
     void returns404WhenNoArrangementExists() throws Exception {
-        when(arrangementService.findByLoadingPlanId(planId))
+        when(arrangementService.findByLoadingPlanId(organizationId, planId))
                 .thenReturn(Optional.empty());
 
         mockMvc.perform(
-                        get("/api/loading-plans/{planId}/arrangement/current", planId)
+                        get("/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/current", organizationId, planId)
                 )
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error")
@@ -117,8 +141,8 @@ class LoadingPlanCurrentArrangementControllerTest {
     void returns400ForMalformedPlanId() throws Exception {
         mockMvc.perform(
                         get(
-                                "/api/loading-plans/{planId}/arrangement/current",
-                                "invalid-uuid"
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/current",
+                                organizationId, "invalid-uuid"
                         )
                 )
                 .andExpect(status().isBadRequest());

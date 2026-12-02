@@ -1,33 +1,64 @@
-
 package com.charron.api.fleet.web;
 
 import com.charron.api.fleet.application.EquipmentCargoSpaceRepository;
+import com.charron.api.fleet.application.EquipmentRepository;
 import com.charron.api.fleet.domain.CargoSpaceSpecifications;
 import com.charron.api.fleet.domain.CargoSpaceType;
+import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import static com.charron.api.security.organization.domain.OrganizationPermission.*;
+
 @RestController
-@RequestMapping("/api/equipment/{equipmentId}/cargo-spaces")
+@RequestMapping(
+        "/api/organizations/{organizationId}/equipment/{equipmentId}/cargo-spaces"
+)
 public class EquipmentCargoSpaceController {
 
     private final EquipmentCargoSpaceRepository repository;
+    private final EquipmentRepository equipmentRepository;
+    private final OrganizationAuthorizationService authorizationService;
 
     public EquipmentCargoSpaceController(
-            EquipmentCargoSpaceRepository repository
+            EquipmentCargoSpaceRepository repository,
+            EquipmentRepository equipmentRepository,
+            OrganizationAuthorizationService authorizationService
     ) {
         this.repository = Objects.requireNonNull(repository);
+        this.equipmentRepository = Objects.requireNonNull(equipmentRepository);
+        this.authorizationService = Objects.requireNonNull(authorizationService);
     }
 
     @GetMapping
     public List<CargoSpaceResponse> findByEquipment(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID equipmentId
     ) {
-        return repository.findByEquipmentId(equipmentId)
+
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                READ_OPERATIONAL_DATA
+        );
+
+        requireEquipment(
+                organizationId,
+                equipmentId
+        );
+
+        return repository.findByEquipmentId(
+                        organizationId,
+                        equipmentId
+                )
                 .stream()
                 .map(CargoSpaceResponse::from)
                 .toList();
@@ -36,9 +67,23 @@ public class EquipmentCargoSpaceController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public CargoSpaceResponse create(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID equipmentId,
             @RequestBody CreateCargoSpaceRequest request
     ) {
+
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                MANAGE_EQUIPMENT
+        );
+
+        requireEquipment(
+                organizationId,
+                equipmentId
+        );
+
         Objects.requireNonNull(request, "Request is required");
 
         CargoSpaceSpecifications specifications =
@@ -55,6 +100,7 @@ public class EquipmentCargoSpaceController {
         UUID cargoSpaceId = UUID.randomUUID();
 
         repository.insert(
+                organizationId,
                 cargoSpaceId,
                 equipmentId,
                 request.name(),
@@ -70,6 +116,22 @@ public class EquipmentCargoSpaceController {
                 specifications.usableWidthMm(),
                 specifications.usableHeightMm()
         );
+    }
+
+    private void requireEquipment(
+            UUID organizationId,
+            UUID equipmentId
+    ) {
+
+        if (equipmentRepository.findIdentityById(
+                organizationId,
+                equipmentId
+        ).isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Equipment not found"
+            );
+        }
     }
 
     public record CreateCargoSpaceRequest(
@@ -89,6 +151,7 @@ public class EquipmentCargoSpaceController {
             long usableWidthMm,
             Long usableHeightMm
     ) {
+
         static CargoSpaceResponse from(
                 EquipmentCargoSpaceRepository.EquipmentCargoSpace space
         ) {

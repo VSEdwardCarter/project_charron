@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.api;
 
 import com.charron.api.loading.application.LoadingPlanArrangementFreshnessService;
@@ -6,39 +5,61 @@ import com.charron.api.loading.application.LoadingPlanArrangementService;
 import com.charron.api.loading.application.LoadingPlanConflictException;
 import com.charron.api.loading.application.LoadingPlanNotFoundException;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
+import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.Objects;
 import java.util.UUID;
 
+import static com.charron.api.security.organization.domain.OrganizationPermission.READ_OPERATIONAL_DATA;
+
 @RestController
-@RequestMapping("/api/loading-plans/{planId}/arrangement/current")
+@RequestMapping(
+        "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/current"
+)
 public class LoadingPlanCurrentArrangementController {
 
     private final LoadingPlanArrangementService arrangementService;
     private final LoadingPlanArrangementFreshnessService freshnessService;
+    private final OrganizationAuthorizationService authorizationService;
 
     public LoadingPlanCurrentArrangementController(
             LoadingPlanArrangementService arrangementService,
-            LoadingPlanArrangementFreshnessService freshnessService
+            LoadingPlanArrangementFreshnessService freshnessService,
+            OrganizationAuthorizationService authorizationService
     ) {
+
         this.arrangementService =
                 Objects.requireNonNull(arrangementService);
 
         this.freshnessService =
                 Objects.requireNonNull(freshnessService);
+
+        this.authorizationService =
+                Objects.requireNonNull(authorizationService);
     }
 
     @GetMapping
     public LoadingPlanArrangement getCurrentArrangement(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId
     ) {
+
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                READ_OPERATIONAL_DATA
+        );
+
         LoadingPlanArrangement arrangement =
-                arrangementService.findByLoadingPlanId(planId)
+                arrangementService.findByLoadingPlanId(
+                                organizationId,
+                                planId
+                        )
                         .orElseThrow(() ->
                                 new LoadingPlanNotFoundException(
                                         "No saved arrangement exists for loading plan: "
@@ -46,7 +67,11 @@ public class LoadingPlanCurrentArrangementController {
                                 )
                         );
 
-        if (!freshnessService.isCurrent(arrangement)) {
+        if (!freshnessService.isCurrent(
+                organizationId,
+                arrangement
+        )) {
+
             throw new LoadingPlanConflictException(
                     "The saved arrangement is outdated. "
                             + "Regenerate the loading arrangement "

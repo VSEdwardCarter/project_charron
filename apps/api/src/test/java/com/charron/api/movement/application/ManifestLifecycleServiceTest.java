@@ -18,6 +18,8 @@ import static org.mockito.Mockito.*;
 
 class ManifestLifecycleServiceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementManifestRepository manifestRepository;
     private ManifestLifecycleEventRepository eventRepository;
 
@@ -61,10 +63,10 @@ class ManifestLifecycleServiceTest {
                 generatedAt
         );
 
-        when(manifestRepository.findById(manifest.id()))
+        when(manifestRepository.findById(organizationId, manifest.id()))
                 .thenReturn(Optional.of(manifest));
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of());
     }
 
@@ -89,15 +91,15 @@ class ManifestLifecycleServiceTest {
     void retrievesDraftLifecycle() {
 
         ManifestLifecycle lifecycle =
-                service.getLifecycle(manifest.id());
+                service.getLifecycle(organizationId, manifest.id());
 
         assertEquals(manifest.id(), lifecycle.manifestId());
         assertEquals(ManifestStatus.DRAFT, lifecycle.status());
         assertTrue(lifecycle.events().isEmpty());
         assertEquals(generatedAt, lifecycle.generatedAt());
 
-        verify(manifestRepository).findById(manifest.id());
-        verify(eventRepository).findByManifestId(manifest.id());
+        verify(manifestRepository).findById(organizationId, manifest.id());
+        verify(eventRepository).findByManifestId(organizationId, manifest.id());
     }
 
     @Test
@@ -109,11 +111,11 @@ class ManifestLifecycleServiceTest {
                 10
         );
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of(review));
 
         ManifestLifecycle lifecycle =
-                service.getLifecycle(manifest.id());
+                service.getLifecycle(organizationId, manifest.id());
 
         assertEquals(
                 ManifestStatus.REVIEWED,
@@ -138,11 +140,11 @@ class ManifestLifecycleServiceTest {
                 20
         );
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of(review, issue));
 
         ManifestLifecycle lifecycle =
-                service.getLifecycle(manifest.id());
+                service.getLifecycle(organizationId, manifest.id());
 
         assertEquals(
                 ManifestStatus.ISSUED,
@@ -178,13 +180,13 @@ class ManifestLifecycleServiceTest {
                 30
         );
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(
                         List.of(review, issue, supersede)
                 );
 
         ManifestLifecycle lifecycle =
-                service.getLifecycle(manifest.id());
+                service.getLifecycle(organizationId, manifest.id());
 
         assertEquals(
                 ManifestStatus.SUPERSEDED,
@@ -201,12 +203,12 @@ class ManifestLifecycleServiceTest {
 
         UUID unknownId = UUID.randomUUID();
 
-        when(manifestRepository.findById(unknownId))
+        when(manifestRepository.findById(organizationId, unknownId))
                 .thenReturn(Optional.empty());
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.getLifecycle(unknownId)
+                () -> service.getLifecycle(organizationId, unknownId)
         );
 
         assertTrue(
@@ -222,7 +224,7 @@ class ManifestLifecycleServiceTest {
 
         assertThrows(
                 NullPointerException.class,
-                () -> service.getLifecycle(null)
+                () -> service.getLifecycle(organizationId, null)
         );
 
         verifyNoInteractions(manifestRepository);
@@ -238,24 +240,24 @@ class ManifestLifecycleServiceTest {
                 20
         );
 
-        when(eventRepository.findByManifestId(manifest.id()))
+        when(eventRepository.findByManifestId(organizationId, manifest.id()))
                 .thenReturn(List.of(issue));
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> service.getLifecycle(manifest.id())
+                () -> service.getLifecycle(organizationId, manifest.id())
         );
     }
 
     @Test
     void retrievesLifecycleWithoutModifyingRecords() {
 
-        service.getLifecycle(manifest.id());
+        service.getLifecycle(organizationId, manifest.id());
 
         verify(manifestRepository, never())
-                .save(any(MovementManifest.class));
+                .save(eq(organizationId), any(MovementManifest.class));
 
         verify(eventRepository, never())
-                .save(any(ManifestLifecycleEvent.class));
+                .save(eq(organizationId), any(ManifestLifecycleEvent.class));
     }
 }

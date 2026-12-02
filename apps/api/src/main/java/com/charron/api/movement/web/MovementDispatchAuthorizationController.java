@@ -6,7 +6,10 @@ import com.charron.api.movement.application.DispatchAuthorizationContext;
 import com.charron.api.movement.application.MovementDispatchAuthorizationService;
 import com.charron.api.movement.application.MovementNotFoundException;
 import com.charron.api.movement.domain.MovementDispatchAuthorization;
+import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -15,80 +18,91 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import static com.charron.api.security.organization.domain.OrganizationPermission.*;
+
 @RestController
 @RequestMapping(
-        "/api/movements/{movementId}/dispatch-authorization"
+        "/api/organizations/{organizationId}/movements/{movementId}"
+                + "/dispatch-authorization"
 )
 public class MovementDispatchAuthorizationController {
 
-    private final MovementDispatchAuthorizationService
-            authorizationService;
+    private final MovementDispatchAuthorizationService authorizationService;
+    private final OrganizationAuthorizationService organizationAuthorizationService;
 
     public MovementDispatchAuthorizationController(
-            MovementDispatchAuthorizationService authorizationService
+            MovementDispatchAuthorizationService authorizationService,
+            OrganizationAuthorizationService organizationAuthorizationService
     ) {
 
         this.authorizationService =
                 Objects.requireNonNull(authorizationService);
-    }
 
-    // ========================================================
-    // Authorization review context
-    // ========================================================
+        this.organizationAuthorizationService =
+                Objects.requireNonNull(organizationAuthorizationService);
+    }
 
     @GetMapping("/context")
     public AuthorizationContextResponse getContext(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
+
+        organizationAuthorizationService.requirePermission(
+                principal,
+                organizationId,
+                READ_OPERATIONAL_DATA
+        );
 
         DispatchAuthorizationContext context =
                 authorizationService.getReviewContext(
+                        organizationId,
                         movementId
                 );
 
-        return AuthorizationContextResponse.from(
-                context
-        );
+        return AuthorizationContextResponse.from(context);
     }
-
-    // ========================================================
-    // Historical authorizations
-    // ========================================================
 
     @GetMapping("/history")
     public List<MovementDispatchAuthorization> getHistory(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
 
+        organizationAuthorizationService.requirePermission(
+                principal,
+                organizationId,
+                READ_OPERATIONAL_DATA
+        );
+
         return authorizationService.getHistory(
+                organizationId,
                 movementId
         );
     }
 
-    // ========================================================
-    // Complete dispatch authorization
-    // ========================================================
-
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MovementDispatchAuthorization authorize(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @RequestBody AuthorizationRequest request
     ) {
+
+        organizationAuthorizationService.requirePermission(
+                principal,
+                organizationId,
+                MANAGE_MOVEMENTS
+        );
 
         if (request.expectedManifestId() == null) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Expected manifest ID is required"
-            );
-        }
-
-        if (request.authorizedBy() == null) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Authorizing individual is required"
             );
         }
 
@@ -102,17 +116,14 @@ public class MovementDispatchAuthorizationController {
         }
 
         return authorizationService.authorize(
+                organizationId,
                 movementId,
                 request.expectedManifestId(),
-                request.authorizedBy(),
+                principal.getUserId(),
                 request.expectedOperationalRevision(),
                 request.remarks()
         );
     }
-
-    // ========================================================
-    // Error handling
-    // ========================================================
 
     @ExceptionHandler(MovementNotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
@@ -126,9 +137,7 @@ public class MovementDispatchAuthorizationController {
         );
     }
 
-    @ExceptionHandler(
-            DispatchAuthorizationConflictException.class
-    )
+    @ExceptionHandler(DispatchAuthorizationConflictException.class)
     @ResponseStatus(HttpStatus.CONFLICT)
     public ErrorResponse handleAuthorizationConflict(
             DispatchAuthorizationConflictException exception
@@ -140,20 +149,12 @@ public class MovementDispatchAuthorizationController {
         );
     }
 
-    // ========================================================
-    // Request contract
-    // ========================================================
-
     public record AuthorizationRequest(
             UUID expectedManifestId,
             UUID authorizedBy,
             Long expectedOperationalRevision,
             String remarks
     ) {}
-
-    // ========================================================
-    // Response contracts
-    // ========================================================
 
     public record AuthorizationContextResponse(
             UUID movementId,

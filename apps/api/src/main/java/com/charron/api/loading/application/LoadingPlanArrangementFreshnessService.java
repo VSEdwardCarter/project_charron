@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.loading.domain.LoadingPlan;
@@ -23,48 +22,56 @@ public class LoadingPlanArrangementFreshnessService {
     private final LoadingPlanService loadingPlanService;
     private final LoadingPlanCargoRepository cargoRepository;
     private final LoadingCargoCatalogLookup catalogLookup;
-
     private final JsonMapper objectMapper;
-
 
     public LoadingPlanArrangementFreshnessService(
             LoadingPlanService loadingPlanService,
             LoadingPlanCargoRepository cargoRepository,
             LoadingCargoCatalogLookup catalogLookup,
             JsonMapper objectMapper
-
-
     ) {
+
         this.loadingPlanService =
                 Objects.requireNonNull(loadingPlanService);
+
         this.cargoRepository =
                 Objects.requireNonNull(cargoRepository);
+
         this.catalogLookup =
                 Objects.requireNonNull(catalogLookup);
+
         this.objectMapper =
                 Objects.requireNonNull(objectMapper);
     }
 
     @Transactional(readOnly = true)
     public boolean isCurrent(
+            UUID organizationId,
             LoadingPlanArrangement arrangement
     ) {
+
+        Objects.requireNonNull(organizationId);
+
         Objects.requireNonNull(
                 arrangement,
                 "Arrangement is required"
         );
 
         LoadingPlan plan = loadingPlanService.getById(
+                organizationId,
                 arrangement.loadingPlanId()
         );
 
         JsonNode request;
 
         try {
+
             request = objectMapper.readTree(
                     arrangement.requestSnapshot()
             );
+
         } catch (Exception exception) {
+
             return false;
         }
 
@@ -86,6 +93,7 @@ public class LoadingPlanArrangementFreshnessService {
 
         List<LoadingPlanCargo> currentLines =
                 cargoRepository.findByLoadingPlanId(
+                        organizationId,
                         arrangement.loadingPlanId()
                 );
 
@@ -97,6 +105,7 @@ public class LoadingPlanArrangementFreshnessService {
                 new HashMap<>();
 
         for (LoadingPlanCargo line : currentLines) {
+
             if (currentByCargoId.putIfAbsent(
                     line.cargoId(),
                     line
@@ -106,6 +115,7 @@ public class LoadingPlanArrangementFreshnessService {
         }
 
         for (JsonNode saved : savedCargo) {
+
             if (!saved.isObject()) {
                 return false;
             }
@@ -113,10 +123,13 @@ public class LoadingPlanArrangementFreshnessService {
             UUID cargoId;
 
             try {
+
                 cargoId = UUID.fromString(
                         saved.path("cargoId").asText()
                 );
+
             } catch (IllegalArgumentException exception) {
+
                 return false;
             }
 
@@ -132,11 +145,14 @@ public class LoadingPlanArrangementFreshnessService {
             if (!savedQuantity.canConvertToInt()
                     || !savedQuantity.isIntegralNumber()
                     || savedQuantity.intValue() != current.quantity()) {
+
                 return false;
             }
 
-            var catalogItem = catalogLookup
-                    .findById(cargoId);
+            var catalogItem = catalogLookup.findById(
+                    organizationId,
+                    cargoId
+            );
 
             if (catalogItem.isEmpty()) {
                 return false;
@@ -187,6 +203,7 @@ public class LoadingPlanArrangementFreshnessService {
             JsonNode node,
             Long expected
     ) {
+
         if (expected == null) {
             return node.isMissingNode() || node.isNull();
         }

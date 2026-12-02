@@ -1,23 +1,18 @@
-
 package com.charron.api.fleet.infrastructure;
 
-import com.charron.api.fleet.domain.Equipment;
-import com.charron.api.fleet.domain.EquipmentCategory;
-import com.charron.api.fleet.application.EquipmentRepository;
 import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
-import com.charron.api.fleet.domain.EquipmentSpecifications;
-import com.charron.api.fleet.domain.WeightSpecifications;
-import com.charron.api.fleet.domain.EquipmentCapability;
+import com.charron.api.fleet.application.EquipmentRepository;
+import com.charron.api.fleet.domain.*;
+import com.charron.api.support.OrganizationTestFixture;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import org.springframework.dao.DuplicateKeyException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
-
 
 import java.util.List;
 import java.util.Set;
@@ -35,31 +30,54 @@ class JdbcEquipmentRepositoryTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    @Test
-    void insertsEquipmentIdentity() {
+    private UUID organizationId;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+    }
+
+    private UUID createEquipment(
+            String name,
+            EquipmentCategory category
+    ) {
+
         UUID id = UUID.randomUUID();
 
-        Equipment equipment = new Equipment(
-                id,
-                "CHARRON Test Tractor",
-                EquipmentCategory.TRACTOR,
-                null
+        repository.insertIdentity(
+                organizationId,
+                new Equipment(id, name, category, null)
         );
 
-        repository.insertIdentity(equipment);
+        return id;
+    }
 
-        Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM equipment WHERE id = ?",
+    @Test
+    void insertsEquipmentIdentity() {
+
+        UUID id = createEquipment(
+                "CHARRON Test Tractor",
+                EquipmentCategory.TRACTOR
+        );
+
+        Integer count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM equipment
+                WHERE organization_id = ?
+                  AND id = ?
+                """,
                 Integer.class,
+                organizationId,
                 id
         );
 
         assertEquals(1, count);
     }
 
-
     @Test
     void retrievesEquipmentIdentityById() {
+
         UUID id = UUID.randomUUID();
 
         Equipment original = new Equipment(
@@ -69,10 +87,12 @@ class JdbcEquipmentRepositoryTest {
                 "1HGCM82633A004352"
         );
 
-        repository.insertIdentity(original);
+        repository.insertIdentity(organizationId, original);
 
-        Equipment retrieved = repository.findIdentityById(id)
-                .orElseThrow();
+        Equipment retrieved = repository.findIdentityById(
+                organizationId,
+                id
+        ).orElseThrow();
 
         assertEquals(original.getId(), retrieved.getId());
         assertEquals(original.getName(), retrieved.getName());
@@ -82,46 +102,39 @@ class JdbcEquipmentRepositoryTest {
 
     @Test
     void returnsEmptyWhenEquipmentDoesNotExist() {
-        UUID nonexistentId = UUID.randomUUID();
 
         assertTrue(
-                repository.findIdentityById(nonexistentId).isEmpty()
+                repository.findIdentityById(
+                        organizationId,
+                        UUID.randomUUID()
+                ).isEmpty()
         );
     }
 
     @Test
     void retrievesEquipmentWithoutVin() {
-        UUID id = UUID.randomUUID();
 
-        Equipment original = new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Warehouse Forklift",
-                EquipmentCategory.MATERIAL_HANDLING,
-                null
+                EquipmentCategory.MATERIAL_HANDLING
         );
 
-        repository.insertIdentity(original);
-
-        Equipment retrieved = repository.findIdentityById(id)
-                .orElseThrow();
+        Equipment retrieved = repository.findIdentityById(
+                organizationId,
+                id
+        ).orElseThrow();
 
         assertEquals(id, retrieved.getId());
         assertNull(retrieved.getVin());
     }
 
-
     @Test
     void insertsEquipmentSpecifications() {
-        UUID id = UUID.randomUUID();
 
-        Equipment equipment = new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Test Trailer",
-                EquipmentCategory.TRAILER,
-                null
+                EquipmentCategory.TRAILER
         );
-
-        repository.insertIdentity(equipment);
 
         EquipmentSpecifications specifications =
                 new EquipmentSpecifications(
@@ -133,10 +146,13 @@ class JdbcEquipmentRepositoryTest {
                         )
                 );
 
-        repository.insertSpecifications(id, specifications);
+        repository.insertSpecifications(
+                organizationId,
+                id,
+                specifications
+        );
 
-        var stored = jdbcTemplate.queryForMap(
-                """
+        var stored = jdbcTemplate.queryForMap("""
                 SELECT
                     length_mm,
                     width_mm,
@@ -160,19 +176,13 @@ class JdbcEquipmentRepositoryTest {
         assertEquals(10000000L, stored.get("rated_payload_capacity_grams"));
     }
 
-
     @Test
     void retrievesEquipmentSpecificationsById() {
-        UUID id = UUID.randomUUID();
 
-        Equipment equipment = new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Test Container",
-                EquipmentCategory.CONTAINER,
-                null
+                EquipmentCategory.CONTAINER
         );
-
-        repository.insertIdentity(equipment);
 
         EquipmentSpecifications original =
                 new EquipmentSpecifications(
@@ -184,26 +194,28 @@ class JdbcEquipmentRepositoryTest {
                         )
                 );
 
-        repository.insertSpecifications(id, original);
+        repository.insertSpecifications(
+                organizationId,
+                id,
+                original
+        );
 
         EquipmentSpecifications retrieved =
-                repository.findSpecificationsByEquipmentId(id)
-                        .orElseThrow();
+                repository.findSpecificationsByEquipmentId(
+                        organizationId,
+                        id
+                ).orElseThrow();
 
         assertEquals(original, retrieved);
     }
 
-
     @Test
     void retrievesSpecificationsWithoutDimensions() {
-        UUID id = UUID.randomUUID();
 
-        repository.insertIdentity(new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Forklift",
-                EquipmentCategory.MATERIAL_HANDLING,
-                null
-        ));
+                EquipmentCategory.MATERIAL_HANDLING
+        );
 
         EquipmentSpecifications original =
                 new EquipmentSpecifications(
@@ -215,11 +227,17 @@ class JdbcEquipmentRepositoryTest {
                         )
                 );
 
-        repository.insertSpecifications(id, original);
+        repository.insertSpecifications(
+                organizationId,
+                id,
+                original
+        );
 
         EquipmentSpecifications retrieved =
-                repository.findSpecificationsByEquipmentId(id)
-                        .orElseThrow();
+                repository.findSpecificationsByEquipmentId(
+                        organizationId,
+                        id
+                ).orElseThrow();
 
         assertEquals(original, retrieved);
         assertNull(retrieved.exteriorDimensions());
@@ -227,14 +245,11 @@ class JdbcEquipmentRepositoryTest {
 
     @Test
     void retrievesSpecificationsWithoutWeights() {
-        UUID id = UUID.randomUUID();
 
-        repository.insertIdentity(new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Container",
-                EquipmentCategory.CONTAINER,
-                null
-        ));
+                EquipmentCategory.CONTAINER
+        );
 
         EquipmentSpecifications original =
                 new EquipmentSpecifications(
@@ -242,11 +257,17 @@ class JdbcEquipmentRepositoryTest {
                         null
                 );
 
-        repository.insertSpecifications(id, original);
+        repository.insertSpecifications(
+                organizationId,
+                id,
+                original
+        );
 
         EquipmentSpecifications retrieved =
-                repository.findSpecificationsByEquipmentId(id)
-                        .orElseThrow();
+                repository.findSpecificationsByEquipmentId(
+                        organizationId,
+                        id
+                ).orElseThrow();
 
         assertEquals(original, retrieved);
         assertNull(retrieved.weightSpecifications());
@@ -254,14 +275,11 @@ class JdbcEquipmentRepositoryTest {
 
     @Test
     void preservesPresentButUnknownWeightSpecifications() {
-        UUID id = UUID.randomUUID();
 
-        repository.insertIdentity(new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Specialized Equipment",
-                EquipmentCategory.SPECIALIZED,
-                null
-        ));
+                EquipmentCategory.SPECIALIZED
+        );
 
         EquipmentSpecifications original =
                 new EquipmentSpecifications(
@@ -269,11 +287,17 @@ class JdbcEquipmentRepositoryTest {
                         new WeightSpecifications(null, null, null)
                 );
 
-        repository.insertSpecifications(id, original);
+        repository.insertSpecifications(
+                organizationId,
+                id,
+                original
+        );
 
         EquipmentSpecifications retrieved =
-                repository.findSpecificationsByEquipmentId(id)
-                        .orElseThrow();
+                repository.findSpecificationsByEquipmentId(
+                        organizationId,
+                        id
+                ).orElseThrow();
 
         assertEquals(original, retrieved);
         assertNull(retrieved.exteriorDimensions());
@@ -283,30 +307,33 @@ class JdbcEquipmentRepositoryTest {
         assertNull(retrieved.weightSpecifications().ratedPayloadCapacity());
     }
 
-
     @Test
     void insertsMultipleCapabilitiesAndRejectsDuplicates() {
-        UUID id = UUID.randomUUID();
 
-        repository.insertIdentity(new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Test Tractor",
-                EquipmentCategory.TRACTOR,
-                null
-        ));
-
-        repository.insertCapability(
-                id, EquipmentCapability.PROPULSION
-        );
-        repository.insertCapability(
-                id, EquipmentCapability.TOWING
-        );
-        repository.insertCapability(
-                id, EquipmentCapability.CARGO_TRANSPORT
+                EquipmentCategory.TRACTOR
         );
 
-        Integer count = jdbcTemplate.queryForObject(
-                """
+        repository.insertCapability(
+                organizationId,
+                id,
+                EquipmentCapability.PROPULSION
+        );
+
+        repository.insertCapability(
+                organizationId,
+                id,
+                EquipmentCapability.TOWING
+        );
+
+        repository.insertCapability(
+                organizationId,
+                id,
+                EquipmentCapability.CARGO_TRANSPORT
+        );
+
+        Integer count = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                 FROM equipment_capabilities
                 WHERE equipment_id = ?
@@ -320,37 +347,44 @@ class JdbcEquipmentRepositoryTest {
         assertThrows(
                 DuplicateKeyException.class,
                 () -> repository.insertCapability(
-                        id, EquipmentCapability.TOWING
+                        organizationId,
+                        id,
+                        EquipmentCapability.TOWING
                 )
         );
     }
 
-
     @Test
     void retrievesEquipmentCapabilitiesById() {
-        UUID id = UUID.randomUUID();
 
-        repository.insertIdentity(new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Refrigerated Trailer",
-                EquipmentCategory.TRAILER,
-                null
-        ));
-
-        repository.insertCapability(
-                id, EquipmentCapability.CARGO_TRANSPORT
+                EquipmentCategory.TRAILER
         );
 
         repository.insertCapability(
-                id, EquipmentCapability.ENCLOSED_CARGO
+                organizationId,
+                id,
+                EquipmentCapability.CARGO_TRANSPORT
         );
 
         repository.insertCapability(
-                id, EquipmentCapability.TEMPERATURE_CONTROL
+                organizationId,
+                id,
+                EquipmentCapability.ENCLOSED_CARGO
+        );
+
+        repository.insertCapability(
+                organizationId,
+                id,
+                EquipmentCapability.TEMPERATURE_CONTROL
         );
 
         Set<EquipmentCapability> retrieved =
-                repository.findCapabilitiesByEquipmentId(id);
+                repository.findCapabilitiesByEquipmentId(
+                        organizationId,
+                        id
+                );
 
         assertEquals(
                 Set.of(
@@ -362,90 +396,83 @@ class JdbcEquipmentRepositoryTest {
         );
     }
 
-
     @Test
     void removesOnlyTheSpecifiedEquipmentCapability() {
-        UUID id = UUID.randomUUID();
 
-        repository.insertIdentity(new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Test Tractor",
-                EquipmentCategory.TRACTOR,
-                null
-        ));
-
-        repository.insertCapability(
-                id, EquipmentCapability.PROPULSION
-        );
-        repository.insertCapability(
-                id, EquipmentCapability.TOWING
-        );
-        repository.insertCapability(
-                id, EquipmentCapability.CARGO_TRANSPORT
+                EquipmentCategory.TRACTOR
         );
 
-        boolean removed = repository.removeCapability(
-                id, EquipmentCapability.TOWING
+        repository.insertCapability(
+                organizationId,
+                id,
+                EquipmentCapability.PROPULSION
         );
 
-        assertTrue(removed);
+        repository.insertCapability(
+                organizationId,
+                id,
+                EquipmentCapability.TOWING
+        );
+
+        repository.insertCapability(
+                organizationId,
+                id,
+                EquipmentCapability.CARGO_TRANSPORT
+        );
+
+        assertTrue(
+                repository.removeCapability(
+                        organizationId,
+                        id,
+                        EquipmentCapability.TOWING
+                )
+        );
 
         assertEquals(
                 Set.of(
                         EquipmentCapability.PROPULSION,
                         EquipmentCapability.CARGO_TRANSPORT
                 ),
-                repository.findCapabilitiesByEquipmentId(id)
+                repository.findCapabilitiesByEquipmentId(
+                        organizationId,
+                        id
+                )
         );
 
-        boolean removedAgain = repository.removeCapability(
-                id, EquipmentCapability.TOWING
+        assertFalse(
+                repository.removeCapability(
+                        organizationId,
+                        id,
+                        EquipmentCapability.TOWING
+                )
         );
-
-        assertFalse(removedAgain);
     }
-
 
     @Test
     void retrievesEquipmentIdentitiesForFleetList() {
-        UUID firstId = UUID.randomUUID();
-        UUID secondId = UUID.randomUUID();
 
-        repository.insertIdentity(new Equipment(
-                firstId,
+        UUID firstId = createEquipment(
                 "CHARRON Alpha Tractor",
-                EquipmentCategory.TRACTOR,
-                null
-        ));
+                EquipmentCategory.TRACTOR
+        );
 
-        repository.insertIdentity(new Equipment(
-                secondId,
+        UUID secondId = createEquipment(
                 "CHARRON Bravo Trailer",
-                EquipmentCategory.TRAILER,
-                null
-        ));
+                EquipmentCategory.TRAILER
+        );
 
         List<Equipment> equipment =
-                repository.findAllIdentities();
+                repository.findAllIdentities(organizationId);
 
-        int firstIndex = -1;
-        int secondIndex = -1;
+        assertEquals(2, equipment.size());
 
-        for (int index = 0; index < equipment.size(); index++) {
-            if (equipment.get(index).getId().equals(firstId)) {
-                firstIndex = index;
-            }
+        Equipment first = equipment.get(0);
+        Equipment second = equipment.get(1);
 
-            if (equipment.get(index).getId().equals(secondId)) {
-                secondIndex = index;
-            }
-        }
-
-        assertTrue(firstIndex >= 0);
-        assertTrue(secondIndex > firstIndex);
-
-        Equipment first = equipment.get(firstIndex);
-        Equipment second = equipment.get(secondIndex);
+        assertEquals(firstId, first.getId());
+        assertEquals(secondId, second.getId());
 
         assertEquals("CHARRON Alpha Tractor", first.getName());
         assertEquals(EquipmentCategory.TRACTOR, first.getCategory());
@@ -456,14 +483,11 @@ class JdbcEquipmentRepositoryTest {
 
     @Test
     void savesAndReplacesEquipmentSpecifications() {
-        UUID id = UUID.randomUUID();
 
-        repository.insertIdentity(new Equipment(
-                id,
+        UUID id = createEquipment(
                 "CHARRON Specifications Test Trailer",
-                EquipmentCategory.TRAILER,
-                null
-        ));
+                EquipmentCategory.TRAILER
+        );
 
         EquipmentSpecifications initial =
                 new EquipmentSpecifications(
@@ -475,12 +499,18 @@ class JdbcEquipmentRepositoryTest {
                         )
                 );
 
-        repository.saveSpecifications(id, initial);
+        repository.saveSpecifications(
+                organizationId,
+                id,
+                initial
+        );
 
         assertEquals(
                 initial,
-                repository.findSpecificationsByEquipmentId(id)
-                        .orElseThrow()
+                repository.findSpecificationsByEquipmentId(
+                        organizationId,
+                        id
+                ).orElseThrow()
         );
 
         EquipmentSpecifications replacement =
@@ -493,15 +523,161 @@ class JdbcEquipmentRepositoryTest {
                         )
                 );
 
-        repository.saveSpecifications(id, replacement);
+        repository.saveSpecifications(
+                organizationId,
+                id,
+                replacement
+        );
 
         assertEquals(
                 replacement,
-                repository.findSpecificationsByEquipmentId(id)
-                        .orElseThrow()
+                repository.findSpecificationsByEquipmentId(
+                        organizationId,
+                        id
+                ).orElseThrow()
         );
     }
 
+    @Test
+    void isolatesEquipmentIdentitiesByOrganization() {
 
+        UUID firstId = createEquipment(
+                "Organization A Tractor",
+                EquipmentCategory.TRACTOR
+        );
 
+        UUID otherOrganizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
+        UUID secondId = UUID.randomUUID();
+
+        repository.insertIdentity(
+                otherOrganizationId,
+                new Equipment(
+                        secondId,
+                        "Organization B Trailer",
+                        EquipmentCategory.TRAILER,
+                        null
+                )
+        );
+
+        assertTrue(
+                repository.findIdentityById(
+                        organizationId,
+                        secondId
+                ).isEmpty()
+        );
+
+        assertTrue(
+                repository.findIdentityById(
+                        otherOrganizationId,
+                        firstId
+                ).isEmpty()
+        );
+
+        assertEquals(
+                List.of(firstId),
+                repository.findAllIdentities(organizationId)
+                        .stream()
+                        .map(Equipment::getId)
+                        .toList()
+        );
+
+        assertEquals(
+                List.of(secondId),
+                repository.findAllIdentities(otherOrganizationId)
+                        .stream()
+                        .map(Equipment::getId)
+                        .toList()
+        );
+    }
+
+    @Test
+    void preventsCrossOrganizationSpecificationAndCapabilityAccess() {
+
+        UUID id = createEquipment(
+                "Organization A Trailer",
+                EquipmentCategory.TRAILER
+        );
+
+        UUID otherOrganizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
+        EquipmentSpecifications specifications =
+                new EquipmentSpecifications(
+                        new Dimensions(12000, 2500, 4000),
+                        null
+                );
+
+        repository.insertSpecifications(
+                organizationId,
+                id,
+                specifications
+        );
+
+        repository.insertCapability(
+                organizationId,
+                id,
+                EquipmentCapability.CARGO_TRANSPORT
+        );
+
+        assertTrue(
+                repository.findSpecificationsByEquipmentId(
+                        otherOrganizationId,
+                        id
+                ).isEmpty()
+        );
+
+        assertTrue(
+                repository.findCapabilitiesByEquipmentId(
+                        otherOrganizationId,
+                        id
+                ).isEmpty()
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> repository.saveSpecifications(
+                        otherOrganizationId,
+                        id,
+                        new EquipmentSpecifications(
+                                new Dimensions(6000, 2000, 2000),
+                                null
+                        )
+                )
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> repository.insertCapability(
+                        otherOrganizationId,
+                        id,
+                        EquipmentCapability.TOWING
+                )
+        );
+
+        assertFalse(
+                repository.removeCapability(
+                        otherOrganizationId,
+                        id,
+                        EquipmentCapability.CARGO_TRANSPORT
+                )
+        );
+
+        assertEquals(
+                specifications,
+                repository.findSpecificationsByEquipmentId(
+                        organizationId,
+                        id
+                ).orElseThrow()
+        );
+
+        assertEquals(
+                Set.of(EquipmentCapability.CARGO_TRANSPORT),
+                repository.findCapabilitiesByEquipmentId(
+                        organizationId,
+                        id
+                )
+        );
+    }
 }

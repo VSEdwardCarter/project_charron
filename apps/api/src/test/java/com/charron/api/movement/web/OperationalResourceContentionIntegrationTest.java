@@ -1,5 +1,14 @@
 package com.charron.api.movement.web;
 
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.movement.application.MovementRepository;
 import com.charron.api.movement.domain.Movement;
 
@@ -30,7 +39,19 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
+@ActiveProfiles({"test", "security-test"})
+@
+        DirtiesContext(
+        classMode = DirtiesContext.ClassMode.BEFORE_CLASS
+)
 class OperationalResourceContentionIntegrationTest {
+    private UUID organizationId;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+    private UUID userId;
+    private String csrfToken;
+    private static final String TEST_PASSWORD = "Charron-Movement-Test-Only";
+
 
     @LocalServerPort
     private int port;
@@ -46,8 +67,46 @@ class OperationalResourceContentionIntegrationTest {
 
     private final HttpClient httpClient =
             HttpClient.newBuilder()
+                    .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
                     .connectTimeout(Duration.ofSeconds(5))
                     .build();
+
+    private URI localUri(String path) {
+        return URI.create("http://127.0.0.1:" + port + path);
+    }
+
+    private String loginPageCsrf() throws Exception {
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder(localUri("/login"))
+                        .timeout(Duration.ofSeconds(5)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        var inputs = Pattern.compile("(?is)<input\\b[^>]*>").matcher(response.body());
+        while (inputs.find()) {
+            String input = inputs.group();
+            if (Pattern.compile("\\bname=\"_csrf\"").matcher(input).find()) {
+                var value = Pattern.compile("\\bvalue=\"([^\"]+)\"").matcher(input);
+                if (value.find()) return value.group(1);
+            }
+        }
+        throw new AssertionError("Login form did not contain a CSRF token");
+    }
+
+    private void authenticate(String email) throws Exception {
+        String form = "username=" + URLEncoder.encode(email, StandardCharsets.UTF_8)
+                + "&password=" + URLEncoder.encode(TEST_PASSWORD, StandardCharsets.UTF_8)
+                + "&_csrf=" + URLEncoder.encode(loginPageCsrf(), StandardCharsets.UTF_8);
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder(localUri("/login"))
+                        .timeout(Duration.ofSeconds(10))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(form)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        assertEquals("CHARRON authentication successful.", response.body());
+        // Authentication rotates the CSRF token; obtain the new token.
+        csrfToken = loginPageCsrf();
+    }
 
     private Movement movement;
 
@@ -58,7 +117,7 @@ class OperationalResourceContentionIntegrationTest {
     // ========================================================
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
 
         assertEquals(
                 "charron_test",
@@ -68,6 +127,27 @@ class OperationalResourceContentionIntegrationTest {
                 )
         );
 
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+        userId = UUID.randomUUID();
+        String email = userId + "@example.test";
+
+        jdbcTemplate.update("""
+                INSERT INTO users (id, email, display_name, status, created_at, updated_at)
+                VALUES (?, ?, 'Movement HTTP Test', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, userId, email);
+        jdbcTemplate.update("""
+                INSERT INTO user_password_credentials (user_id, password_hash, created_at, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, userId, passwordEncoder.encode(TEST_PASSWORD));
+        jdbcTemplate.update("""
+                INSERT INTO organization_memberships
+                    (id, organization_id, user_id, role, status, joined_at, updated_at)
+                VALUES (?, ?, ?, 'OWNER', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, UUID.randomUUID(), organizationId, userId);
+
+        authenticate(email);
+
+
         movement = Movement.plan(
                 "TEST-HTTP-CONTENTION-" + UUID.randomUUID(),
                 "Denver, CO",
@@ -76,7 +156,7 @@ class OperationalResourceContentionIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         equipmentId = UUID.randomUUID();
 
@@ -85,12 +165,13 @@ class OperationalResourceContentionIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
-                            id,
+                            organization_id, id,
                             name,
                             category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         equipmentId,
                         "HTTP Contention Trailer",
                         "TRAILER"
@@ -163,11 +244,12 @@ class OperationalResourceContentionIntegrationTest {
 
         HttpRequest request =
                 HttpRequest.newBuilder()
+                        .header("X-CSRF-TOKEN", csrfToken)
                         .uri(
                                 URI.create(
                                         "http://127.0.0.1:"
                                                 + port
-                                                + "/api/movements/"
+                                                + "/api/organizations/" + organizationId + "/movements/"
                                                 + selectedMovementId
                                                 + "/equipment"
                                 )

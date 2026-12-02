@@ -1,4 +1,3 @@
-
 package com.charron.api.movement.infrastructure;
 
 import com.charron.api.movement.application.MovementRepository;
@@ -43,14 +42,17 @@ public class JdbcMovementRepository implements MovementRepository {
             );
 
     @Override
-    public void save(Movement movement) {
-        Objects.requireNonNull(
-                movement,
-                "Movement is required"
-        );
+    public void save(
+            UUID organizationId,
+            Movement movement
+    ) {
 
-        jdbcTemplate.update("""
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movement);
+
+        int rows = jdbcTemplate.update("""
                 INSERT INTO movements (
+                    organization_id,
                     id,
                     reference,
                     origin,
@@ -61,8 +63,9 @@ public class JdbcMovementRepository implements MovementRepository {
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 movement.id(),
                 movement.reference(),
                 movement.origin(),
@@ -73,69 +76,23 @@ public class JdbcMovementRepository implements MovementRepository {
                 Timestamp.from(movement.createdAt()),
                 Timestamp.from(movement.updatedAt())
         );
+
+        if (rows != 1) {
+            throw new IllegalStateException(
+                    "Expected exactly one movement row"
+            );
+        }
     }
 
     @Override
-    public Optional<Movement> findById(UUID id) {
-        Objects.requireNonNull(
-                id,
-                "Movement ID is required"
-        );
+    public Optional<Movement> findById(
+            UUID organizationId,
+            UUID id
+    ) {
 
-        List<Movement> results = jdbcTemplate.query("""
-                SELECT
-                    id,
-                    reference,
-                    origin,
-                    destination,
-                    planned_departure,
-                    planned_arrival,
-                    status,
-                    created_at,
-                    updated_at
-                FROM movements
-                WHERE id = ?
-                """,
-                MOVEMENT_ROW_MAPPER,
-                id
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(id);
 
-        return results.stream().findFirst();
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<Movement> findByIdForUpdate(UUID id) {
-
-        Objects.requireNonNull(
-                id,
-                "Movement ID is required"
-        );
-
-        List<Movement> results = jdbcTemplate.query("""
-            SELECT
-                id,
-                reference,
-                origin,
-                destination,
-                planned_departure,
-                planned_arrival,
-                status,
-                created_at,
-                updated_at
-            FROM movements
-            WHERE id = ?
-            FOR UPDATE
-            """,
-                MOVEMENT_ROW_MAPPER,
-                id
-        );
-
-        return results.stream().findFirst();
-    }
-
-    @Override
-    public List<Movement> findAll() {
         return jdbcTemplate.query("""
                 SELECT
                     id,
@@ -148,39 +105,109 @@ public class JdbcMovementRepository implements MovementRepository {
                     created_at,
                     updated_at
                 FROM movements
+                WHERE organization_id = ?
+                  AND id = ?
+                """,
+                MOVEMENT_ROW_MAPPER,
+                organizationId,
+                id
+        ).stream().findFirst();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Movement> findByIdForUpdate(
+            UUID organizationId,
+            UUID id
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(id);
+
+        return jdbcTemplate.query("""
+                SELECT
+                    id,
+                    reference,
+                    origin,
+                    destination,
+                    planned_departure,
+                    planned_arrival,
+                    status,
+                    created_at,
+                    updated_at
+                FROM movements
+                WHERE organization_id = ?
+                  AND id = ?
+                FOR UPDATE
+                """,
+                MOVEMENT_ROW_MAPPER,
+                organizationId,
+                id
+        ).stream().findFirst();
+    }
+
+    @Override
+    public List<Movement> findAll(
+            UUID organizationId
+    ) {
+
+        Objects.requireNonNull(organizationId);
+
+        return jdbcTemplate.query("""
+                SELECT
+                    id,
+                    reference,
+                    origin,
+                    destination,
+                    planned_departure,
+                    planned_arrival,
+                    status,
+                    created_at,
+                    updated_at
+                FROM movements
+                WHERE organization_id = ?
                 ORDER BY planned_departure, id
                 """,
-                MOVEMENT_ROW_MAPPER
+                MOVEMENT_ROW_MAPPER,
+                organizationId
         );
     }
 
     @Override
-    public boolean existsByReference(String reference) {
-        Objects.requireNonNull(
-                reference,
-                "Movement reference is required"
-        );
+    public boolean existsByReference(
+            UUID organizationId,
+            String reference
+    ) {
 
-        Integer count = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*)
-                FROM movements
-                WHERE reference = ?
-                """,
-                Integer.class,
-                reference
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(reference);
 
-        return count != null && count > 0;
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM movements
+                            WHERE organization_id = ?
+                              AND reference = ?
+                        )
+                        """,
+                        Boolean.class,
+                        organizationId,
+                        reference
+                )
+        );
     }
-
 
     @Override
     public boolean updateStatus(
+            UUID organizationId,
             UUID movementId,
             MovementStatus expectedStatus,
             MovementStatus targetStatus,
             Instant updatedAt
     ) {
+
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId);
         Objects.requireNonNull(expectedStatus);
         Objects.requireNonNull(targetStatus);
@@ -195,17 +222,18 @@ public class JdbcMovementRepository implements MovementRepository {
             );
         }
 
-        int updatedRows = jdbcTemplate.update(
-                """
+        int updatedRows = jdbcTemplate.update("""
                 UPDATE movements
                 SET status = ?,
                     updated_at = ?
-                WHERE id = ?
+                WHERE organization_id = ?
+                  AND id = ?
                   AND status = ?
                   AND updated_at <= ?
                 """,
                 targetStatus.name(),
                 Timestamp.from(updatedAt),
+                organizationId,
                 movementId,
                 expectedStatus.name(),
                 Timestamp.from(updatedAt)
@@ -216,23 +244,23 @@ public class JdbcMovementRepository implements MovementRepository {
 
     @Override
     public Optional<Long> findOperationalRevision(
+            UUID organizationId,
             UUID movementId
     ) {
 
-        Objects.requireNonNull(
-                movementId,
-                "Movement ID is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId);
 
-        return jdbcTemplate.query(
-                """
+        return jdbcTemplate.query("""
                 SELECT operational_revision
                 FROM movements
-                WHERE id = ?
+                WHERE organization_id = ?
+                  AND id = ?
                 """,
-                (rs, rowNum) -> rs.getLong("operational_revision"),
+                (rs, rowNum) ->
+                        rs.getLong("operational_revision"),
+                organizationId,
                 movementId
         ).stream().findFirst();
     }
-
 }

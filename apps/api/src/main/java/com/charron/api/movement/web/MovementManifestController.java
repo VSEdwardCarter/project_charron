@@ -2,7 +2,10 @@ package com.charron.api.movement.web;
 
 import com.charron.api.movement.application.*;
 import com.charron.api.movement.domain.*;
+import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -12,21 +15,28 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import static com.charron.api.security.organization.domain.OrganizationPermission.*;
+
 @RestController
-@RequestMapping("/api/movements/{movementId}/manifests")
+@RequestMapping(
+        "/api/organizations/{organizationId}/movements/{movementId}/manifests"
+)
 public class MovementManifestController {
 
     private final MovementManifestService manifestService;
     private final MovementManifestRepository manifestRepository;
     private final MovementRepository movementRepository;
     private final ManifestLifecycleService lifecycleService;
+    private final OrganizationAuthorizationService authorizationService;
 
     public MovementManifestController(
             MovementManifestService manifestService,
             MovementManifestRepository manifestRepository,
             MovementRepository movementRepository,
-            ManifestLifecycleService lifecycleService
+            ManifestLifecycleService lifecycleService,
+            OrganizationAuthorizationService authorizationService
     ) {
+
         this.manifestService =
                 Objects.requireNonNull(manifestService);
 
@@ -38,68 +48,141 @@ public class MovementManifestController {
 
         this.lifecycleService =
                 Objects.requireNonNull(lifecycleService);
+
+        this.authorizationService =
+                Objects.requireNonNull(authorizationService);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MovementManifest generate(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
-        return manifestService.generateAndPersist(movementId);
+
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                ISSUE_MANIFESTS
+        );
+
+        return manifestService.generateAndPersist(
+                organizationId,
+                movementId
+        );
     }
 
     @GetMapping
     public List<MovementManifest> list(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
-        requireMovement(movementId);
 
-        return manifestRepository.findByMovementId(movementId);
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                READ_OPERATIONAL_DATA
+        );
+
+        requireMovement(organizationId, movementId);
+
+        return manifestRepository.findByMovementId(
+                organizationId,
+                movementId
+        );
     }
 
     @GetMapping("/{manifestId}")
     public MovementManifest get(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
-        return requireManifest(movementId, manifestId);
+
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                READ_OPERATIONAL_DATA
+        );
+
+        return requireManifest(
+                organizationId,
+                movementId,
+                manifestId
+        );
     }
 
     @GetMapping("/{manifestId}/lifecycle")
     public LifecycleResponse getLifecycle(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
-        requireManifest(movementId, manifestId);
+
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                READ_OPERATIONAL_DATA
+        );
+
+        requireManifest(organizationId, movementId, manifestId);
 
         return LifecycleResponse.from(
-                lifecycleService.getLifecycle(manifestId)
+                lifecycleService.getLifecycle(
+                        organizationId,
+                        manifestId
+                )
         );
     }
 
     @GetMapping("/{manifestId}/freshness")
     public ManifestFreshnessAssessment getFreshness(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
-        requireManifest(movementId, manifestId);
 
-        return manifestService.assessFreshness(manifestId);
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                READ_OPERATIONAL_DATA
+        );
+
+        requireManifest(organizationId, movementId, manifestId);
+
+        return manifestService.assessFreshness(
+                organizationId,
+                manifestId
+        );
     }
 
     @PostMapping("/{manifestId}/review")
     public LifecycleResponse review(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId,
             @RequestBody TransitionRequest request
     ) {
-        requireManifest(movementId, manifestId);
-        requireActor(request);
+
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                ISSUE_MANIFESTS
+        );
+
+        requireManifest(organizationId, movementId, manifestId);
 
         return LifecycleResponse.from(
                 lifecycleService.review(
+                        organizationId,
                         manifestId,
-                        request.actorId(),
+                        principal.getUserId(),
                         request.remarks()
                 )
         );
@@ -107,17 +190,26 @@ public class MovementManifestController {
 
     @PostMapping("/{manifestId}/issue")
     public LifecycleResponse issue(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId,
             @RequestBody TransitionRequest request
     ) {
-        requireManifest(movementId, manifestId);
-        requireActor(request);
+
+        authorizationService.requirePermission(
+                principal,
+                organizationId,
+                ISSUE_MANIFESTS
+        );
+
+        requireManifest(organizationId, movementId, manifestId);
 
         return LifecycleResponse.from(
                 lifecycleService.issue(
+                        organizationId,
                         manifestId,
-                        request.actorId(),
+                        principal.getUserId(),
                         request.remarks()
                 )
         );
@@ -128,6 +220,7 @@ public class MovementManifestController {
     public ConflictResponse handleFreshnessConflict(
             ManifestFreshnessConflictException exception
     ) {
+
         return new ConflictResponse(
                 "MANIFEST_FRESHNESS_CONFLICT",
                 exception.getMessage(),
@@ -140,6 +233,7 @@ public class MovementManifestController {
     public ConflictResponse handleLifecycleConflict(
             ManifestLifecycleConflictException exception
     ) {
+
         return new ConflictResponse(
                 "MANIFEST_LIFECYCLE_CONFLICT",
                 exception.getMessage(),
@@ -148,12 +242,15 @@ public class MovementManifestController {
     }
 
     private MovementManifest requireManifest(
+            UUID organizationId,
             UUID movementId,
             UUID manifestId
     ) {
-        requireMovement(movementId);
 
-        return manifestRepository.findById(manifestId)
+        requireMovement(organizationId, movementId);
+
+        return manifestRepository
+                .findById(organizationId, manifestId)
                 .filter(manifest ->
                         manifest.movementId().equals(movementId)
                 )
@@ -165,18 +262,17 @@ public class MovementManifestController {
                 );
     }
 
-    private void requireMovement(UUID movementId) {
-        if (movementRepository.findById(movementId).isEmpty()) {
-            throw new MovementNotFoundException(movementId);
-        }
-    }
+    private void requireMovement(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
-    private void requireActor(TransitionRequest request) {
-        if (request == null || request.actorId() == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Actor ID is required"
-            );
+        if (movementRepository.findById(
+                organizationId,
+                movementId
+        ).isEmpty()) {
+
+            throw new MovementNotFoundException(movementId);
         }
     }
 
@@ -192,9 +288,11 @@ public class MovementManifestController {
             Instant lastTransitionAt,
             List<ManifestLifecycleEvent> events
     ) {
+
         public static LifecycleResponse from(
                 ManifestLifecycle lifecycle
         ) {
+
             return new LifecycleResponse(
                     lifecycle.manifestId(),
                     lifecycle.status(),

@@ -1,5 +1,8 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
 
@@ -19,6 +22,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @Transactional
 class MovementManifestPersistenceIntegrationTest {
 
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+
     @Autowired
     private MovementManifestService service;
 
@@ -32,10 +41,11 @@ class MovementManifestPersistenceIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = createMovement();
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
     }
 
     private Movement createMovement() {
@@ -53,10 +63,10 @@ class MovementManifestPersistenceIntegrationTest {
     void generatesAndPersistsFirstManifest() {
 
         MovementManifest generated =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest persisted =
-                manifestRepository.findById(generated.id())
+                manifestRepository.findById(organizationId, generated.id())
                         .orElseThrow();
 
         assertEquals(1, generated.version());
@@ -67,13 +77,13 @@ class MovementManifestPersistenceIntegrationTest {
     void allocatesSequentialManifestVersions() {
 
         MovementManifest first =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest second =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest third =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(1, first.version());
         assertEquals(2, second.version());
@@ -82,6 +92,7 @@ class MovementManifestPersistenceIntegrationTest {
         assertEquals(
                 3,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -91,14 +102,15 @@ class MovementManifestPersistenceIntegrationTest {
     void preservesPreviouslyGeneratedManifests() {
 
         MovementManifest first =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest second =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(
                 first,
                 manifestRepository.findByMovementIdAndVersion(
+                        organizationId,
                         movement.id(),
                         1
                 ).orElseThrow()
@@ -107,6 +119,7 @@ class MovementManifestPersistenceIntegrationTest {
         assertEquals(
                 second,
                 manifestRepository.findByMovementIdAndVersion(
+                        organizationId,
                         movement.id(),
                         2
                 ).orElseThrow()
@@ -118,14 +131,15 @@ class MovementManifestPersistenceIntegrationTest {
     @Test
     void retrievesLatestGeneratedManifest() {
 
-        service.generateAndPersist(movement.id());
+        service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest latest =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(
                 latest,
                 manifestRepository.findLatestByMovementId(
+                        organizationId,
                         movement.id()
                 ).orElseThrow()
         );
@@ -135,17 +149,18 @@ class MovementManifestPersistenceIntegrationTest {
     void retrievesCompleteManifestHistory() {
 
         MovementManifest first =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest second =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest third =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(
                 List.of(third, second, first),
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -156,16 +171,16 @@ class MovementManifestPersistenceIntegrationTest {
 
         Movement otherMovement = createMovement();
 
-        movementRepository.save(otherMovement);
+        movementRepository.save(organizationId, otherMovement);
 
         MovementManifest first =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest second =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest other =
-                service.generateAndPersist(otherMovement.id());
+                service.generateAndPersist(organizationId, otherMovement.id());
 
         assertEquals(1, first.version());
         assertEquals(2, second.version());
@@ -174,6 +189,7 @@ class MovementManifestPersistenceIntegrationTest {
         assertEquals(
                 2,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -181,6 +197,7 @@ class MovementManifestPersistenceIntegrationTest {
         assertEquals(
                 1,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         otherMovement.id()
                 )
         );
@@ -190,10 +207,11 @@ class MovementManifestPersistenceIntegrationTest {
     void draftGenerationDoesNotConsumeVersion() {
 
         MovementManifest draft =
-                service.generateDraft(movement.id());
+                service.generateDraft(organizationId, movement.id());
 
         assertTrue(
                 manifestRepository.findById(
+                        organizationId,
                         draft.id()
                 ).isEmpty()
         );
@@ -201,12 +219,13 @@ class MovementManifestPersistenceIntegrationTest {
         assertEquals(
                 0,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
 
         MovementManifest persisted =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(1, persisted.version());
     }
@@ -214,20 +233,21 @@ class MovementManifestPersistenceIntegrationTest {
     @Test
     void draftGenerationDoesNotAdvanceExistingVersion() {
 
-        service.generateAndPersist(movement.id());
+        service.generateAndPersist(organizationId, movement.id());
 
-        service.generateDraft(movement.id());
-        service.generateDraft(movement.id());
+        service.generateDraft(organizationId, movement.id());
+        service.generateDraft(organizationId, movement.id());
 
         assertEquals(
                 1,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
 
         MovementManifest next =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(2, next.version());
     }

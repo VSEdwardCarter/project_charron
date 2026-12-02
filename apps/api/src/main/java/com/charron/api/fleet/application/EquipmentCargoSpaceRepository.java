@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.CargoSpaceSpecifications;
@@ -10,6 +9,7 @@ import java.util.UUID;
 public interface EquipmentCargoSpaceRepository {
 
     void insert(
+            UUID organizationId,
             UUID id,
             UUID equipmentId,
             String name,
@@ -17,7 +17,13 @@ public interface EquipmentCargoSpaceRepository {
     );
 
     List<EquipmentCargoSpace> findByEquipmentId(
+            UUID organizationId,
             UUID equipmentId
+    );
+
+    Optional<EquipmentCargoSpace> findById(
+            UUID organizationId,
+            UUID cargoSpaceId
     );
 
     record EquipmentCargoSpace(
@@ -26,10 +32,4 @@ public interface EquipmentCargoSpaceRepository {
             String name,
             CargoSpaceSpecifications specifications
     ) {}
-
-
-    Optional<EquipmentCargoSpace> findById(
-            UUID cargoSpaceId
-    );
-
 }

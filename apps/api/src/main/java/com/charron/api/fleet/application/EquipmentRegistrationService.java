@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.Equipment;
@@ -6,6 +5,7 @@ import com.charron.api.fleet.domain.EquipmentCategory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -27,10 +27,17 @@ public class EquipmentRegistrationService {
 
     @Transactional
     public Equipment register(
+            UUID organizationId,
             String name,
             EquipmentCategory category,
             String vin
     ) {
+
+        Objects.requireNonNull(
+                organizationId,
+                "Organization ID is required"
+        );
+
         Equipment equipment = new Equipment(
                 UUID.randomUUID(),
                 name,
@@ -38,7 +45,6 @@ public class EquipmentRegistrationService {
                 vin
         );
 
-        // Decode before inserting the equipment identity.
         VinDecodeSnapshot snapshot = null;
 
         if (equipment.getVin() != null) {
@@ -47,10 +53,14 @@ public class EquipmentRegistrationService {
             );
         }
 
-        equipmentRepository.insertIdentity(equipment);
+        equipmentRepository.insertIdentity(
+                organizationId,
+                equipment
+        );
 
         if (snapshot != null) {
             snapshotRepository.save(
+                    organizationId,
                     equipment.getId(),
                     snapshot
             );

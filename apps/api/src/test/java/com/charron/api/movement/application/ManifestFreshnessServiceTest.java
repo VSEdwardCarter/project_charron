@@ -26,6 +26,8 @@ import static org.mockito.Mockito.*;
 
 class ManifestFreshnessServiceTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementRepository movementRepository;
     private MovementManifestRepository manifestRepository;
     private MovementEquipmentAssignmentRepository assignmentRepository;
@@ -94,16 +96,16 @@ class ManifestFreshnessServiceTest {
                 movement.plannedArrival()
         );
 
-        when(manifestRepository.findById(manifest.id()))
+        when(manifestRepository.findById(organizationId, manifest.id()))
                 .thenReturn(Optional.of(manifest));
 
-        when(movementRepository.findById(movement.id()))
+        when(movementRepository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
-        when(assignmentRepository.findByMovementId(movement.id()))
+        when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of());
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of());
     }
 
@@ -135,7 +137,7 @@ class ManifestFreshnessServiceTest {
             MovementManifest persisted
     ) {
 
-        when(manifestRepository.findById(persisted.id()))
+        when(manifestRepository.findById(organizationId, persisted.id()))
                 .thenReturn(Optional.of(persisted));
     }
 
@@ -143,7 +145,7 @@ class ManifestFreshnessServiceTest {
     void returnsCurrentForUnchangedMovement() {
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(manifest.id());
+                service.assessFreshness(organizationId, manifest.id());
 
         assertEquals(
                 ManifestFreshnessStatus.CURRENT,
@@ -175,7 +177,7 @@ class ManifestFreshnessServiceTest {
         configurePersistedManifest(historical);
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(historical.id());
+                service.assessFreshness(organizationId, historical.id());
 
         assertEquals(
                 ManifestFreshnessStatus.STALE,
@@ -202,7 +204,7 @@ class ManifestFreshnessServiceTest {
         configurePersistedManifest(historical);
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(historical.id());
+                service.assessFreshness(organizationId, historical.id());
 
         assertTrue(assessment.isStale());
 
@@ -226,7 +228,7 @@ class ManifestFreshnessServiceTest {
         configurePersistedManifest(historical);
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(historical.id());
+                service.assessFreshness(organizationId, historical.id());
 
         assertTrue(assessment.isStale());
 
@@ -250,7 +252,7 @@ class ManifestFreshnessServiceTest {
         configurePersistedManifest(historical);
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(historical.id());
+                service.assessFreshness(organizationId, historical.id());
 
         assertTrue(assessment.isStale());
 
@@ -274,7 +276,7 @@ class ManifestFreshnessServiceTest {
         configurePersistedManifest(historical);
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(historical.id());
+                service.assessFreshness(organizationId, historical.id());
 
         assertTrue(assessment.isStale());
 
@@ -298,7 +300,7 @@ class ManifestFreshnessServiceTest {
         configurePersistedManifest(historical);
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(historical.id());
+                service.assessFreshness(organizationId, historical.id());
 
         assertTrue(assessment.isStale());
 
@@ -317,11 +319,11 @@ class ManifestFreshnessServiceTest {
     @Test
     void returnsUnverifiableWhenMovementUnavailable() {
 
-        when(movementRepository.findById(movement.id()))
+        when(movementRepository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.empty());
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(manifest.id());
+                service.assessFreshness(organizationId, manifest.id());
 
         assertEquals(
                 ManifestFreshnessStatus.UNVERIFIABLE,
@@ -344,7 +346,7 @@ class ManifestFreshnessServiceTest {
     @Test
     void returnsUnverifiableForUnavailableSnapshot() {
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenThrow(
                         new ManifestSnapshotUnavailableException(
                                 "Loading arrangement unavailable"
@@ -352,7 +354,7 @@ class ManifestFreshnessServiceTest {
                 );
 
         ManifestFreshnessAssessment assessment =
-                service.assessFreshness(manifest.id());
+                service.assessFreshness(organizationId, manifest.id());
 
         assertEquals(
                 ManifestFreshnessStatus.UNVERIFIABLE,
@@ -370,7 +372,7 @@ class ManifestFreshnessServiceTest {
     @Test
     void propagatesUnexpectedDatabaseFailure() {
 
-        when(assignmentRepository.findByMovementId(movement.id()))
+        when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenThrow(
                         new DataAccessResourceFailureException(
                                 "Database unavailable"
@@ -379,14 +381,14 @@ class ManifestFreshnessServiceTest {
 
         assertThrows(
                 DataAccessResourceFailureException.class,
-                () -> service.assessFreshness(manifest.id())
+                () -> service.assessFreshness(organizationId, manifest.id())
         );
     }
 
     @Test
     void propagatesUnexpectedProgrammingFailure() {
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenThrow(
                         new IllegalStateException(
                                 "Unexpected internal failure"
@@ -395,7 +397,7 @@ class ManifestFreshnessServiceTest {
 
         assertThrows(
                 IllegalStateException.class,
-                () -> service.assessFreshness(manifest.id())
+                () -> service.assessFreshness(organizationId, manifest.id())
         );
     }
 
@@ -404,12 +406,12 @@ class ManifestFreshnessServiceTest {
 
         UUID unknownId = UUID.randomUUID();
 
-        when(manifestRepository.findById(unknownId))
+        when(manifestRepository.findById(organizationId, unknownId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 ManifestNotFoundException.class,
-                () -> service.assessFreshness(unknownId)
+                () -> service.assessFreshness(organizationId, unknownId)
         );
 
         verifyNoInteractions(movementRepository);
@@ -422,7 +424,7 @@ class ManifestFreshnessServiceTest {
 
         assertThrows(
                 NullPointerException.class,
-                () -> service.assessFreshness(null)
+                () -> service.assessFreshness(organizationId, null)
         );
 
         verifyNoInteractions(manifestRepository);
@@ -432,58 +434,58 @@ class ManifestFreshnessServiceTest {
     @Test
     void doesNotPersistAnotherManifest() {
 
-        service.assessFreshness(manifest.id());
+        service.assessFreshness(organizationId, manifest.id());
 
         verify(manifestRepository, never())
-                .save(any(MovementManifest.class));
+                .save(eq(organizationId), any(MovementManifest.class));
     }
 
     @Test
     void doesNotAllocateAnotherManifestVersion() {
 
-        service.assessFreshness(manifest.id());
+        service.assessFreshness(organizationId, manifest.id());
 
         verify(manifestRepository, never())
-                .findLatestVersion(any(UUID.class));
+                .findLatestVersion(eq(organizationId), any(UUID.class));
     }
 
     @Test
     void doesNotAcquireMovementWriteLock() {
 
-        service.assessFreshness(manifest.id());
+        service.assessFreshness(organizationId, manifest.id());
 
         verify(movementRepository)
-                .findById(movement.id());
+                .findById(organizationId, movement.id());
 
         verify(movementRepository, never())
-                .findByIdForUpdate(any(UUID.class));
+                .findByIdForUpdate(eq(organizationId), any(UUID.class));
     }
 
     @Test
     void reconstructsCurrentOperationalInformation() {
 
-        service.assessFreshness(manifest.id());
+        service.assessFreshness(organizationId, manifest.id());
 
         verify(assignmentRepository)
-                .findByMovementId(movement.id());
+                .findByMovementId(organizationId, movement.id());
 
         verify(loadingPlanService)
-                .getByMovementId(movement.id());
+                .getByMovementId(organizationId, movement.id());
     }
 
     @Test
     void reassessesCurrentInformationOnEveryRequest() {
 
         ManifestFreshnessAssessment first =
-                service.assessFreshness(manifest.id());
+                service.assessFreshness(organizationId, manifest.id());
 
         assertTrue(first.isCurrent());
 
-        when(movementRepository.findById(movement.id()))
+        when(movementRepository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.empty());
 
         ManifestFreshnessAssessment second =
-                service.assessFreshness(manifest.id());
+                service.assessFreshness(organizationId, manifest.id());
 
         assertEquals(
                 ManifestFreshnessStatus.UNVERIFIABLE,
@@ -491,6 +493,6 @@ class ManifestFreshnessServiceTest {
         );
 
         verify(movementRepository, times(2))
-                .findById(movement.id());
+                .findById(organizationId, movement.id());
     }
 }

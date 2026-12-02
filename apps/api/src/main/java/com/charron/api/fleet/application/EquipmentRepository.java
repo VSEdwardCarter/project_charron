@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.Equipment;
@@ -12,42 +11,49 @@ import java.util.UUID;
 
 public interface EquipmentRepository {
 
+    List<Equipment> findAllIdentities(UUID organizationId);
 
-    List<Equipment> findAllIdentities();
+    void insertIdentity(
+            UUID organizationId,
+            Equipment equipment
+    );
 
+    Optional<Equipment> findIdentityById(
+            UUID organizationId,
+            UUID id
+    );
 
     void insertCapability(
+            UUID organizationId,
             UUID equipmentId,
             EquipmentCapability capability
     );
 
     void insertSpecifications(
+            UUID organizationId,
             UUID equipmentId,
             EquipmentSpecifications specifications
     );
 
-    void insertIdentity(Equipment equipment);
-
-    Optional<Equipment> findIdentityById(UUID id);
-
-
     Optional<EquipmentSpecifications> findSpecificationsByEquipmentId(
+            UUID organizationId,
             UUID equipmentId
     );
 
     void saveSpecifications(
+            UUID organizationId,
             UUID equipmentId,
             EquipmentSpecifications specifications
     );
 
     Set<EquipmentCapability> findCapabilitiesByEquipmentId(
+            UUID organizationId,
             UUID equipmentId
     );
 
     boolean removeCapability(
+            UUID organizationId,
             UUID equipmentId,
             EquipmentCapability capability
     );
-
-
 }

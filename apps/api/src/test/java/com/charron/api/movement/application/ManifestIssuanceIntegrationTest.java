@@ -1,5 +1,8 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.ManifestLifecycle;
 import com.charron.api.movement.domain.ManifestLifecycleEvent;
 import com.charron.api.movement.domain.ManifestStatus;
@@ -20,6 +23,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class ManifestIssuanceIntegrationTest {
+
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -43,6 +52,7 @@ class ManifestIssuanceIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-ISSUANCE-" + UUID.randomUUID(),
@@ -52,17 +62,19 @@ class ManifestIssuanceIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
     }
 
     private MovementManifest generateReviewedManifest() {
 
         MovementManifest manifest =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 reviewerId,
                 "Manifest reviewed"
@@ -77,6 +89,7 @@ class ManifestIssuanceIntegrationTest {
                 generateReviewedManifest();
 
         lifecycleService.issue(
+                organizationId,
                 manifest.id(),
                 issuerId,
                 "Manifest issued"
@@ -93,6 +106,7 @@ class ManifestIssuanceIntegrationTest {
 
         ManifestLifecycle issued =
                 lifecycleService.issue(
+                        organizationId,
                         manifest.id(),
                         issuerId,
                         "Approved for issuance"
@@ -115,6 +129,7 @@ class ManifestIssuanceIntegrationTest {
 
         ManifestLifecycle issued =
                 lifecycleService.issue(
+                        organizationId,
                         manifest.id(),
                         issuerId,
                         "Approved for issuance"
@@ -124,7 +139,7 @@ class ManifestIssuanceIntegrationTest {
                 issued.events().getLast();
 
         ManifestLifecycleEvent persisted =
-                eventRepository.findById(expected.id())
+                eventRepository.findById(organizationId, expected.id())
                         .orElseThrow();
 
         assertEquals(expected, persisted);
@@ -155,6 +170,7 @@ class ManifestIssuanceIntegrationTest {
 
         ManifestLifecycle restored =
                 lifecycleService.getLifecycle(
+                        organizationId,
                         manifest.id()
                 );
 
@@ -188,6 +204,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 ManifestStatus.SUPERSEDED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         first.id()
                 ).status()
         );
@@ -195,6 +212,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 ManifestStatus.ISSUED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         second.id()
                 ).status()
         );
@@ -210,12 +228,12 @@ class ManifestIssuanceIntegrationTest {
                 generateIssuedManifest();
 
         ManifestLifecycleEvent supersession =
-                lifecycleService.getLifecycle(first.id())
+                lifecycleService.getLifecycle(organizationId, first.id())
                         .events()
                         .getLast();
 
         ManifestLifecycleEvent issuance =
-                lifecycleService.getLifecycle(second.id())
+                lifecycleService.getLifecycle(organizationId, second.id())
                         .events()
                         .getLast();
 
@@ -254,9 +272,10 @@ class ManifestIssuanceIntegrationTest {
                 generateIssuedManifest();
 
         long issuedCount = manifestRepository
-                .findByMovementId(movement.id())
+                .findByMovementId(organizationId, movement.id())
                 .stream()
                 .map(item -> lifecycleService.getLifecycle(
+                        organizationId,
                         item.id()
                 ))
                 .filter(ManifestLifecycle::isIssued)
@@ -267,6 +286,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 ManifestStatus.SUPERSEDED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         first.id()
                 ).status()
         );
@@ -274,6 +294,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 ManifestStatus.SUPERSEDED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         second.id()
                 ).status()
         );
@@ -281,6 +302,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 ManifestStatus.ISSUED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         third.id()
                 ).status()
         );
@@ -294,12 +316,14 @@ class ManifestIssuanceIntegrationTest {
 
         MovementManifest draft =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         assertEquals(
                 ManifestStatus.ISSUED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         issued.id()
                 ).status()
         );
@@ -307,6 +331,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 ManifestStatus.DRAFT,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         draft.id()
                 ).status()
         );
@@ -324,6 +349,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 ManifestStatus.ISSUED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         issued.id()
                 ).status()
         );
@@ -331,6 +357,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 ManifestStatus.REVIEWED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         reviewed.id()
                 ).status()
         );
@@ -347,13 +374,13 @@ class ManifestIssuanceIntegrationTest {
 
         assertEquals(
                 first,
-                manifestRepository.findById(first.id())
+                manifestRepository.findById(organizationId, first.id())
                         .orElseThrow()
         );
 
         assertEquals(
                 second,
-                manifestRepository.findById(second.id())
+                manifestRepository.findById(organizationId, second.id())
                         .orElseThrow()
         );
     }
@@ -366,6 +393,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 1,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -373,6 +401,7 @@ class ManifestIssuanceIntegrationTest {
         assertEquals(
                 1,
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).size()
         );
@@ -385,6 +414,7 @@ class ManifestIssuanceIntegrationTest {
 
         Movement restored =
                 movementRepository.findById(
+                        organizationId,
                         movement.id()
                 ).orElseThrow();
 
@@ -396,12 +426,14 @@ class ManifestIssuanceIntegrationTest {
 
         MovementManifest draft =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> lifecycleService.issue(
+                        organizationId,
                         draft.id(),
                         issuerId,
                         null
@@ -420,6 +452,7 @@ class ManifestIssuanceIntegrationTest {
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> lifecycleService.issue(
+                        organizationId,
                         older.id(),
                         issuerId,
                         null
@@ -436,6 +469,7 @@ class ManifestIssuanceIntegrationTest {
         assertThrows(
                 ManifestLifecycleConflictException.class,
                 () -> lifecycleService.issue(
+                        organizationId,
                         issued.id(),
                         issuerId,
                         null

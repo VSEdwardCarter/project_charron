@@ -14,11 +14,8 @@ import java.util.UUID;
 public class LoadingPlanService {
 
     private final LoadingPlanRepository repository;
-
     private final CargoSpaceOwnershipChecker cargoSpaceOwnershipChecker;
-
     private final LoadingPlanEligibilityChecker eligibilityChecker;
-
     private final LoadingMovementLock movementLock;
 
     public LoadingPlanService(
@@ -27,7 +24,6 @@ public class LoadingPlanService {
             LoadingPlanEligibilityChecker eligibilityChecker,
             LoadingMovementLock movementLock
     ) {
-
         this.repository =
                 Objects.requireNonNull(repository);
 
@@ -43,10 +39,13 @@ public class LoadingPlanService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public LoadingPlan create(
+            UUID organizationId,
             UUID movementId,
             UUID equipmentId,
             UUID cargoSpaceId
     ) {
+
+        Objects.requireNonNull(organizationId);
 
         if (movementId == null
                 || equipmentId == null
@@ -57,7 +56,10 @@ public class LoadingPlanService {
             );
         }
 
-        if (!movementLock.acquire(movementId)) {
+        if (!movementLock.acquire(
+                organizationId,
+                movementId
+        )) {
 
             throw new LoadingPlanNotFoundException(
                     "Movement does not exist: " + movementId
@@ -65,6 +67,7 @@ public class LoadingPlanService {
         }
 
         if (!eligibilityChecker.equipmentAssignedToMovement(
+                organizationId,
                 movementId,
                 equipmentId
         )) {
@@ -75,6 +78,7 @@ public class LoadingPlanService {
         }
 
         if (!cargoSpaceOwnershipChecker.belongsToEquipment(
+                organizationId,
                 cargoSpaceId,
                 equipmentId
         )) {
@@ -85,6 +89,7 @@ public class LoadingPlanService {
         }
 
         if (repository.existsByMovementAndCargoSpace(
+                organizationId,
                 movementId,
                 cargoSpaceId
         )) {
@@ -101,20 +106,31 @@ public class LoadingPlanService {
                 cargoSpaceId
         );
 
-        repository.insert(plan);
+        repository.insert(
+                organizationId,
+                plan
+        );
 
         return plan;
     }
 
     @Transactional(readOnly = true)
-    public LoadingPlan getById(UUID planId) {
+    public LoadingPlan getById(
+            UUID organizationId,
+            UUID planId
+    ) {
+
+        Objects.requireNonNull(organizationId);
 
         Objects.requireNonNull(
                 planId,
                 "Loading plan ID is required"
         );
 
-        return repository.findById(planId)
+        return repository.findById(
+                        organizationId,
+                        planId
+                )
                 .orElseThrow(
                         () -> new LoadingPlanNotFoundException(
                                 "Loading plan does not exist: "
@@ -124,20 +140,31 @@ public class LoadingPlanService {
     }
 
     @Transactional(readOnly = true)
-    public List<LoadingPlan> getByMovementId(UUID movementId) {
+    public List<LoadingPlan> getByMovementId(
+            UUID organizationId,
+            UUID movementId
+    ) {
+
+        Objects.requireNonNull(organizationId);
 
         Objects.requireNonNull(
                 movementId,
                 "Movement ID is required"
         );
 
-        if (!eligibilityChecker.movementExists(movementId)) {
+        if (!eligibilityChecker.movementExists(
+                organizationId,
+                movementId
+        )) {
 
             throw new LoadingPlanNotFoundException(
                     "Movement does not exist: " + movementId
             );
         }
 
-        return repository.findByMovementId(movementId);
+        return repository.findByMovementId(
+                organizationId,
+                movementId
+        );
     }
 }

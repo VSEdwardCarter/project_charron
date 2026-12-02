@@ -1,4 +1,3 @@
-
 package com.charron.api.cargo.web;
 
 import com.charron.api.cargo.application.CargoRepository;
@@ -6,7 +5,12 @@ import com.charron.api.cargo.domain.Cargo;
 import com.charron.api.cargo.domain.CargoMeasurements;
 import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
+import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.organization.domain.OrganizationPermission;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -15,20 +19,36 @@ import java.util.Objects;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/cargo")
+@RequestMapping("/api/organizations/{organizationId}/cargo")
 public class CargoController {
 
     private final CargoRepository repository;
 
-    public CargoController(CargoRepository repository) {
+    private final OrganizationAuthorizationService authorizationService;
+
+    public CargoController(
+            CargoRepository repository,
+            OrganizationAuthorizationService authorizationService
+    ) {
         this.repository = Objects.requireNonNull(repository);
+        this.authorizationService =
+                Objects.requireNonNull(authorizationService);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public CargoResponse register(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal,
             @RequestBody CargoRegistrationRequest request
     ) {
+
+        requirePermission(
+                principal,
+                organizationId,
+                OrganizationPermission.MANAGE_CARGO
+        );
+
         if (request == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -81,7 +101,7 @@ public class CargoController {
                 );
             }
 
-            repository.insert(cargo);
+            repository.insert(organizationId, cargo);
 
             return CargoResponse.from(cargo);
 
@@ -95,8 +115,18 @@ public class CargoController {
     }
 
     @GetMapping
-    public List<CargoResponse> findAll() {
-        return repository.findAll()
+    public List<CargoResponse> findAll(
+            @PathVariable UUID organizationId,
+            @AuthenticationPrincipal CharronPrincipal principal
+    ) {
+
+        requirePermission(
+                principal,
+                organizationId,
+                OrganizationPermission.READ_OPERATIONAL_DATA
+        );
+
+        return repository.findAll(organizationId)
                 .stream()
                 .map(CargoResponse::from)
                 .toList();
@@ -104,13 +134,41 @@ public class CargoController {
 
     @GetMapping("/{cargoId}")
     public CargoResponse findById(
-            @PathVariable UUID cargoId
+            @PathVariable UUID organizationId,
+            @PathVariable UUID cargoId,
+            @AuthenticationPrincipal CharronPrincipal principal
     ) {
-        return repository.findById(cargoId)
+
+        requirePermission(
+                principal,
+                organizationId,
+                OrganizationPermission.READ_OPERATIONAL_DATA
+        );
+
+        return repository.findById(organizationId, cargoId)
                 .map(CargoResponse::from)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Cargo not found"
                 ));
+    }
+
+    private void requirePermission(
+            CharronPrincipal principal,
+            UUID organizationId,
+            OrganizationPermission permission
+    ) {
+
+        if (principal == null) {
+            throw new AccessDeniedException(
+                    "Authentication required"
+            );
+        }
+
+        authorizationService.requirePermission(
+                principal.getUserId(),
+                organizationId,
+                permission
+        );
     }
 }

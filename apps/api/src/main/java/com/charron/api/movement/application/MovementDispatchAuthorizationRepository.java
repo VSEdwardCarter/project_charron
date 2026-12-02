@@ -8,17 +8,23 @@ import java.util.UUID;
 
 public interface MovementDispatchAuthorizationRepository {
 
-    void save(MovementDispatchAuthorization authorization);
+    void save(
+            UUID organizationId,
+            MovementDispatchAuthorization authorization
+    );
 
     Optional<MovementDispatchAuthorization> findById(
+            UUID organizationId,
             UUID authorizationId
     );
 
     List<MovementDispatchAuthorization> findByMovementId(
+            UUID organizationId,
             UUID movementId
     );
 
     Optional<MovementDispatchAuthorization> findForOperationalRevision(
+            UUID organizationId,
             UUID movementId,
             UUID manifestId,
             long operationalRevision

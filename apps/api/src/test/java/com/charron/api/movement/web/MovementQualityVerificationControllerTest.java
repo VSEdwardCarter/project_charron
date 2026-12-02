@@ -1,5 +1,11 @@
 package com.charron.api.movement.web;
 
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import com.charron.api.movement.application.ManifestFreshnessConflictException;
 import com.charron.api.movement.application.ManifestLifecycleConflictException;
 import com.charron.api.movement.application.ManifestNotFoundException;
@@ -32,6 +38,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class MovementQualityVerificationControllerTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+    private final OrganizationAuthorizationService authorizationService =
+            mock(OrganizationAuthorizationService.class);
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+
     private static final long EXPECTED_REVISION = 5L;
 
     private MovementQualityVerificationService service;
@@ -58,15 +73,20 @@ class MovementQualityVerificationControllerTest {
                 MovementQualityVerificationService.class
         );
 
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        new CharronNativePrincipal(reviewerId), null, List.of()));
+
         mockMvc = MockMvcBuilders
                 .standaloneSetup(
                         new MovementQualityVerificationController(
-                                service
+                                service, authorizationService
                         )
                 )
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .build();
 
-        endpoint = "/api/movements/"
+        endpoint = "/api/organizations/" + organizationId + "/movements/"
                 + movementId
                 + "/manifests/"
                 + manifestId
@@ -76,7 +96,7 @@ class MovementQualityVerificationControllerTest {
     @Test
     void returnsVerificationHistory() throws Exception {
 
-        when(service.getHistory(movementId, manifestId))
+        when(service.getHistory(organizationId, movementId, manifestId))
                 .thenReturn(List.of(completedVerification()));
 
         mockMvc.perform(get(endpoint))
@@ -101,13 +121,13 @@ class MovementQualityVerificationControllerTest {
                 .andExpect(jsonPath("$[0].remarks")
                         .value("Inspection completed"));
 
-        verify(service).getHistory(movementId, manifestId);
+        verify(service).getHistory(organizationId, movementId, manifestId);
     }
 
     @Test
     void returnsEmptyVerificationHistory() throws Exception {
 
-        when(service.getHistory(movementId, manifestId))
+        when(service.getHistory(organizationId, movementId, manifestId))
                 .thenReturn(List.of());
 
         mockMvc.perform(get(endpoint))
@@ -124,7 +144,7 @@ class MovementQualityVerificationControllerTest {
     ) throws Exception {
 
         when(service.getVerificationStatus(
-                movementId,
+                organizationId, movementId,
                 manifestId
         )).thenReturn(verificationStatus);
 
@@ -136,7 +156,7 @@ class MovementQualityVerificationControllerTest {
                         .value(verificationStatus.name()));
 
         verify(service).getVerificationStatus(
-                movementId,
+                organizationId, movementId,
                 manifestId
         );
     }
@@ -146,7 +166,7 @@ class MovementQualityVerificationControllerTest {
             throws Exception {
 
         when(service.getVerificationStatus(
-                movementId,
+                organizationId, movementId,
                 manifestId
         )).thenThrow(
                 new ManifestNotFoundException(manifestId)
@@ -160,7 +180,7 @@ class MovementQualityVerificationControllerTest {
                         .value("MANIFEST_NOT_FOUND"));
 
         verify(service).getVerificationStatus(
-                movementId,
+                organizationId, movementId,
                 manifestId
         );
     }
@@ -169,7 +189,7 @@ class MovementQualityVerificationControllerTest {
     void returnsVerificationReviewContext() throws Exception {
 
         when(service.getReviewContext(
-                movementId,
+                organizationId, movementId,
                 manifestId
         )).thenReturn(
                 new QualityVerificationContext(
@@ -198,7 +218,7 @@ class MovementQualityVerificationControllerTest {
                         .value("VERIFICATION_REQUIRED"));
 
         verify(service).getReviewContext(
-                movementId,
+                organizationId, movementId,
                 manifestId
         );
     }
@@ -207,7 +227,7 @@ class MovementQualityVerificationControllerTest {
     void createsCompletedVerification() throws Exception {
 
         when(service.complete(
-                movementId,
+                organizationId, movementId,
                 manifestId,
                 reviewerId,
                 EXPECTED_REVISION,
@@ -260,7 +280,7 @@ class MovementQualityVerificationControllerTest {
                 ).value(true));
 
         verify(service).complete(
-                movementId,
+                organizationId, movementId,
                 manifestId,
                 reviewerId,
                 EXPECTED_REVISION,
@@ -301,7 +321,19 @@ class MovementQualityVerificationControllerTest {
     }
 
     @Test
-    void rejectsMissingReviewerIdentity() throws Exception {
+    void usesAuthenticatedReviewerWhenIdentityIsMissing()
+            throws Exception {
+
+        when(service.complete(
+                organizationId,
+                movementId,
+                manifestId,
+                reviewerId,
+                EXPECTED_REVISION,
+                true, true, true,
+                true, true, true,
+                "Inspection completed"
+        )).thenReturn(completedVerification());
 
         String request = validRequest().replace(
                 "\"" + reviewerId + "\"",
@@ -310,14 +342,66 @@ class MovementQualityVerificationControllerTest {
 
         mockMvc.perform(
                         post(endpoint)
-                                .contentType(
-                                        MediaType.APPLICATION_JSON
-                                )
+                                .contentType(MediaType.APPLICATION_JSON)
                                 .content(request)
                 )
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reviewerId")
+                        .value(reviewerId.toString()));
 
-        verifyNoInteractions(service);
+        verify(service).complete(
+                organizationId,
+                movementId,
+                manifestId,
+                reviewerId,
+                EXPECTED_REVISION,
+                true, true, true,
+                true, true, true,
+                "Inspection completed"
+        );
+    }
+
+    @Test
+    void preventsReviewerIdentitySpoofing()
+            throws Exception {
+
+        UUID spoofedIdentity = UUID.randomUUID();
+
+        when(service.complete(
+                organizationId,
+                movementId,
+                manifestId,
+                reviewerId,
+                EXPECTED_REVISION,
+                true, true, true,
+                true, true, true,
+                "Inspection completed"
+        )).thenReturn(completedVerification());
+
+        String request = validRequest().replace(
+                reviewerId.toString(),
+                spoofedIdentity.toString()
+        );
+
+        mockMvc.perform(
+                        post(endpoint)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(request)
+                )
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reviewerId")
+                        .value(reviewerId.toString()));
+
+        verify(service).complete(
+                organizationId,
+                movementId,
+                manifestId,
+                reviewerId,
+                EXPECTED_REVISION,
+                true, true, true,
+                true, true, true,
+                "Inspection completed"
+        );
     }
 
     @Test
@@ -378,7 +462,7 @@ class MovementQualityVerificationControllerTest {
     @Test
     void returnsNotFoundForUnknownManifest() throws Exception {
 
-        when(service.getHistory(movementId, manifestId))
+        when(service.getHistory(organizationId, movementId, manifestId))
                 .thenThrow(
                         new ManifestNotFoundException(manifestId)
                 );
@@ -396,7 +480,7 @@ class MovementQualityVerificationControllerTest {
             throws Exception {
 
         when(service.complete(
-                movementId,
+                organizationId, movementId,
                 manifestId,
                 reviewerId,
                 EXPECTED_REVISION,
@@ -426,7 +510,7 @@ class MovementQualityVerificationControllerTest {
             throws Exception {
 
         when(service.complete(
-                movementId,
+                organizationId, movementId,
                 manifestId,
                 reviewerId,
                 EXPECTED_REVISION,
@@ -476,7 +560,7 @@ class MovementQualityVerificationControllerTest {
                 new ManifestFreshnessConflictException(freshness);
 
         when(service.complete(
-                movementId,
+                organizationId, movementId,
                 manifestId,
                 reviewerId,
                 EXPECTED_REVISION,
@@ -502,7 +586,7 @@ class MovementQualityVerificationControllerTest {
             throws Exception {
 
         when(service.complete(
-                movementId,
+                organizationId, movementId,
                 manifestId,
                 reviewerId,
                 EXPECTED_REVISION,

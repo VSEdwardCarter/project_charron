@@ -1,5 +1,8 @@
 package com.charron.api.movement.infrastructure;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.movement.domain.Movement;
 
 import org.junit.jupiter.api.Test;
@@ -17,6 +20,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class MovementLockConcurrencyTest {
+    private UUID organizationId;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+    }
+
+    @AfterEach
+    void deleteOrganization() {
+        OrganizationTestFixture.delete(jdbcTemplate, organizationId);
+    }
+
+
 
     @Autowired
     private JdbcMovementRepository repository;
@@ -38,7 +54,7 @@ class MovementLockConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        repository.save(movement);
+        repository.save(organizationId, movement);
 
         ExecutorService executor =
                 Executors.newFixedThreadPool(2);
@@ -63,7 +79,7 @@ class MovementLockConcurrencyTest {
 
                     assertTrue(
                             repository.findByIdForUpdate(
-                                    movement.id()
+                                    organizationId, movement.id()
                             ).isPresent()
                     );
 
@@ -88,7 +104,7 @@ class MovementLockConcurrencyTest {
                     secondAttempting.countDown();
 
                     return repository
-                            .findByIdForUpdate(movement.id())
+                            .findByIdForUpdate(organizationId, movement.id())
                             .orElseThrow();
                 });
             });

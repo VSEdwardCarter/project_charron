@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.movement.domain.ManifestStatus;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
@@ -19,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class MovementQualityVerificationIntegrationTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -48,6 +53,7 @@ class MovementQualityVerificationIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         assertEquals(
                 "charron_test",
@@ -65,9 +71,10 @@ class MovementQualityVerificationIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         manifest = manifestService.generateAndPersist(
+                organizationId,
                 movement.id()
         );
     }
@@ -81,6 +88,7 @@ class MovementQualityVerificationIntegrationTest {
                 completeVerification(manifest);
 
         var history = verificationService.getHistory(
+                organizationId,
                 movement.id(),
                 manifest.id()
         );
@@ -99,6 +107,7 @@ class MovementQualityVerificationIntegrationTest {
 
         assertTrue(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -106,6 +115,7 @@ class MovementQualityVerificationIntegrationTest {
         assertTrue(
                 verificationRepository
                         .existsForCurrentOperationalRevision(
+                                organizationId,
                                 manifest.id()
                         )
         );
@@ -121,6 +131,7 @@ class MovementQualityVerificationIntegrationTest {
 
         assertFalse(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -130,6 +141,7 @@ class MovementQualityVerificationIntegrationTest {
     void rejectsReviewedButUnissuedManifest() {
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 manifestActorId,
                 "Reviewed for integration test"
@@ -142,6 +154,7 @@ class MovementQualityVerificationIntegrationTest {
 
         assertFalse(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -164,6 +177,7 @@ class MovementQualityVerificationIntegrationTest {
 
         assertFalse(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );
@@ -175,6 +189,7 @@ class MovementQualityVerificationIntegrationTest {
 
         assertFalse(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -190,6 +205,7 @@ class MovementQualityVerificationIntegrationTest {
 
         var replacement =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
@@ -198,11 +214,13 @@ class MovementQualityVerificationIntegrationTest {
         assertEquals(
                 ManifestStatus.SUPERSEDED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         manifest.id()
                 ).status()
         );
 
         var history = verificationService.getHistory(
+                organizationId,
                 movement.id(),
                 manifest.id()
         );
@@ -229,6 +247,7 @@ class MovementQualityVerificationIntegrationTest {
 
         var replacement =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
@@ -236,12 +255,14 @@ class MovementQualityVerificationIntegrationTest {
 
         assertTrue(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
 
         assertFalse(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         replacement.id()
                 )
         );
@@ -250,6 +271,7 @@ class MovementQualityVerificationIntegrationTest {
 
         assertTrue(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         replacement.id()
                 )
         );
@@ -266,6 +288,7 @@ class MovementQualityVerificationIntegrationTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> verificationService.complete(
+                        organizationId,
                         movement.id(),
                         manifest.id(),
                         reviewerId,
@@ -282,6 +305,7 @@ class MovementQualityVerificationIntegrationTest {
 
         assertFalse(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -290,12 +314,14 @@ class MovementQualityVerificationIntegrationTest {
     private void issueManifest(MovementManifest target) {
 
         lifecycleService.review(
+                organizationId,
                 target.id(),
                 manifestActorId,
                 "Integration test review"
         );
 
         lifecycleService.issue(
+                organizationId,
                 target.id(),
                 manifestActorId,
                 "Integration test issuance"
@@ -305,7 +331,7 @@ class MovementQualityVerificationIntegrationTest {
     private long currentOperationalRevision() {
 
         return movementRepository
-                .findOperationalRevision(movement.id())
+                .findOperationalRevision(organizationId, movement.id())
                 .orElseThrow(
                         () -> new MovementNotFoundException(
                                 movement.id()
@@ -321,6 +347,7 @@ class MovementQualityVerificationIntegrationTest {
                 currentOperationalRevision();
 
         return verificationService.complete(
+                organizationId,
                 movement.id(),
                 target.id(),
                 reviewerId,

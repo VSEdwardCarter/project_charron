@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.loading.domain.LoadingPlan;
@@ -6,13 +5,16 @@ import com.charron.api.loading.domain.LoadingPlanArrangement;
 import com.charron.api.loading.domain.LoadingPlanCargo;
 import com.charron.api.loading.web.LoadingPreviewRequest;
 import com.charron.api.loading.web.LoadingPreviewResponse;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -31,12 +33,14 @@ class LoadingPlanArrangementGenerationServiceTest {
 
     private final JsonMapper objectMapper = JsonMapper.builder().build();
 
+    private UUID organizationId;
     private UUID planId;
     private UUID cargoSpaceId;
     private UUID cargoId;
 
     @BeforeEach
     void setUp() {
+
         loadingPlanService = mock(LoadingPlanService.class);
         cargoRepository = mock(LoadingPlanCargoRepository.class);
         catalogLookup = mock(LoadingCargoCatalogLookup.class);
@@ -52,7 +56,7 @@ class LoadingPlanArrangementGenerationServiceTest {
                 objectMapper
         );
 
-        planId = UUID.randomUUID();
+        organizationId = UUID.randomUUID();
         cargoSpaceId = UUID.randomUUID();
         cargoId = UUID.randomUUID();
 
@@ -62,34 +66,35 @@ class LoadingPlanArrangementGenerationServiceTest {
                 cargoSpaceId
         );
 
-        when(loadingPlanService.getById(planId))
+        planId = plan.id();
+
+        when(loadingPlanService.getById(organizationId, planId))
                 .thenReturn(plan);
 
-        when(cargoRepository.findByLoadingPlanId(planId))
-                .thenReturn(List.of(
-                        LoadingPlanCargo.create(
-                                planId,
-                                cargoId,
-                                3
-                        )
-                ));
+        when(cargoRepository.findByLoadingPlanId(
+                organizationId, planId
+        )).thenReturn(List.of(
+                LoadingPlanCargo.create(planId, cargoId, 3)
+        ));
 
-        when(catalogLookup.findById(cargoId))
-                .thenReturn(java.util.Optional.of(
-                        new LoadingCargoCatalogLookup.CargoDetails(
-                                cargoId,
-                                "Test Pallet",
-                                1200L,
-                                1000L,
-                                1500L,
-                                500000L
-                        )
-                ));
+        when(catalogLookup.findById(
+                organizationId, cargoId
+        )).thenReturn(Optional.of(
+                new LoadingCargoCatalogLookup.CargoDetails(
+                        cargoId,
+                        "Test Pallet",
+                        1200L,
+                        1000L,
+                        1500L,
+                        500000L
+                )
+        ));
 
-        when(previewService.preview(any()))
+        when(previewService.preview(eq(organizationId), any()))
                 .thenAnswer(invocation -> {
+
                     LoadingPreviewRequest request =
-                            invocation.getArgument(0);
+                            invocation.getArgument(1);
 
                     return new LoadingPreviewResponse(
                             request.cargoSpaceId(),
@@ -100,12 +105,14 @@ class LoadingPlanArrangementGenerationServiceTest {
                 });
 
         when(arrangementService.save(
+                eq(organizationId),
                 eq(planId),
                 anyString(),
                 anyString()
         )).thenAnswer(invocation -> {
-            String requestJson = invocation.getArgument(1);
-            String previewJson = invocation.getArgument(2);
+
+            String requestJson = invocation.getArgument(2);
+            String previewJson = invocation.getArgument(3);
 
             return LoadingPlanArrangement.create(
                     planId,
@@ -117,15 +124,19 @@ class LoadingPlanArrangementGenerationServiceTest {
     }
 
     @Test
-    void generatesAndSavesArrangement() throws Exception {
+    void generatesAndSavesArrangement() {
+
         LoadingPlanArrangement result =
-                service.generateAndSave(planId);
+                service.generateAndSave(organizationId, planId);
 
         assertEquals(planId, result.loadingPlanId());
 
-        verify(previewService).preview(any());
+        verify(previewService).preview(
+                eq(organizationId), any()
+        );
 
         verify(arrangementService).save(
+                eq(organizationId),
                 eq(planId),
                 anyString(),
                 anyString()
@@ -134,17 +145,20 @@ class LoadingPlanArrangementGenerationServiceTest {
 
     @Test
     void usesSavedCargoQuantityAndCatalogMeasurements() {
-        service.generateAndSave(planId);
+
+        service.generateAndSave(organizationId, planId);
 
         ArgumentCaptor<LoadingPreviewRequest> captor =
                 ArgumentCaptor.forClass(
                         LoadingPreviewRequest.class
                 );
 
-        verify(previewService).preview(captor.capture());
+        verify(previewService).preview(
+                eq(organizationId),
+                captor.capture()
+        );
 
-        LoadingPreviewRequest request =
-                captor.getValue();
+        LoadingPreviewRequest request = captor.getValue();
 
         assertEquals(cargoSpaceId, request.cargoSpaceId());
         assertEquals(1, request.cargo().size());
@@ -163,7 +177,8 @@ class LoadingPlanArrangementGenerationServiceTest {
 
     @Test
     void savesActualEngineResponse() throws Exception {
-        service.generateAndSave(planId);
+
+        service.generateAndSave(organizationId, planId);
 
         ArgumentCaptor<String> requestCaptor =
                 ArgumentCaptor.forClass(String.class);
@@ -172,20 +187,17 @@ class LoadingPlanArrangementGenerationServiceTest {
                 ArgumentCaptor.forClass(String.class);
 
         verify(arrangementService).save(
+                eq(organizationId),
                 eq(planId),
                 requestCaptor.capture(),
                 previewCaptor.capture()
         );
 
         JsonNode request =
-                objectMapper.readTree(
-                        requestCaptor.getValue()
-                );
+                objectMapper.readTree(requestCaptor.getValue());
 
         JsonNode preview =
-                objectMapper.readTree(
-                        previewCaptor.getValue()
-                );
+                objectMapper.readTree(previewCaptor.getValue());
 
         assertEquals(
                 cargoSpaceId.toString(),
@@ -218,19 +230,21 @@ class LoadingPlanArrangementGenerationServiceTest {
                 preview.path("reason").asText()
         );
 
-        assertTrue(
-                preview.path("placements").isArray()
-        );
+        assertTrue(preview.path("placements").isArray());
     }
 
     @Test
     void rejectsLoadingPlanWithoutCargo() {
-        when(cargoRepository.findByLoadingPlanId(planId))
-                .thenReturn(List.of());
+
+        when(cargoRepository.findByLoadingPlanId(
+                organizationId, planId
+        )).thenReturn(List.of());
 
         assertThrows(
                 InvalidLoadingPlanException.class,
-                () -> service.generateAndSave(planId)
+                () -> service.generateAndSave(
+                        organizationId, planId
+                )
         );
 
         verifyNoInteractions(previewService);
@@ -239,12 +253,16 @@ class LoadingPlanArrangementGenerationServiceTest {
 
     @Test
     void rejectsMissingCatalogCargo() {
-        when(catalogLookup.findById(cargoId))
-                .thenReturn(java.util.Optional.empty());
+
+        when(catalogLookup.findById(
+                organizationId, cargoId
+        )).thenReturn(Optional.empty());
 
         assertThrows(
                 LoadingPlanNotFoundException.class,
-                () -> service.generateAndSave(planId)
+                () -> service.generateAndSave(
+                        organizationId, planId
+                )
         );
 
         verifyNoInteractions(previewService);
@@ -253,21 +271,25 @@ class LoadingPlanArrangementGenerationServiceTest {
 
     @Test
     void rejectsIncompleteCargoDimensions() {
-        when(catalogLookup.findById(cargoId))
-                .thenReturn(java.util.Optional.of(
-                        new LoadingCargoCatalogLookup.CargoDetails(
-                                cargoId,
-                                "Incomplete Pallet",
-                                1200L,
-                                null,
-                                1500L,
-                                500000L
-                        )
-                ));
+
+        when(catalogLookup.findById(
+                organizationId, cargoId
+        )).thenReturn(Optional.of(
+                new LoadingCargoCatalogLookup.CargoDetails(
+                        cargoId,
+                        "Incomplete Pallet",
+                        1200L,
+                        null,
+                        1500L,
+                        500000L
+                )
+        ));
 
         assertThrows(
                 InvalidLoadingPlanException.class,
-                () -> service.generateAndSave(planId)
+                () -> service.generateAndSave(
+                        organizationId, planId
+                )
         );
 
         verifyNoInteractions(previewService);
@@ -276,14 +298,18 @@ class LoadingPlanArrangementGenerationServiceTest {
 
     @Test
     void rejectsUnknownLoadingPlan() {
-        when(loadingPlanService.getById(planId))
-                .thenThrow(new LoadingPlanNotFoundException(
-                        "Loading plan does not exist"
-                ));
+
+        when(loadingPlanService.getById(
+                organizationId, planId
+        )).thenThrow(new LoadingPlanNotFoundException(
+                "Loading plan does not exist"
+        ));
 
         assertThrows(
                 LoadingPlanNotFoundException.class,
-                () -> service.generateAndSave(planId)
+                () -> service.generateAndSave(
+                        organizationId, planId
+                )
         );
 
         verifyNoInteractions(previewService);
@@ -294,8 +320,9 @@ class LoadingPlanArrangementGenerationServiceTest {
     void preservesInvalidEngineResult() throws Exception {
 
         doAnswer(invocation -> {
+
             LoadingPreviewRequest request =
-                    invocation.getArgument(0);
+                    invocation.getArgument(1);
 
             return new LoadingPreviewResponse(
                     request.cargoSpaceId(),
@@ -303,24 +330,25 @@ class LoadingPlanArrangementGenerationServiceTest {
                     "Cargo placement failed validation",
                     List.of()
             );
-        }).when(previewService).preview(any());
 
+        }).when(previewService).preview(
+                eq(organizationId), any()
+        );
 
-        service.generateAndSave(planId);
+        service.generateAndSave(organizationId, planId);
 
         ArgumentCaptor<String> previewCaptor =
                 ArgumentCaptor.forClass(String.class);
 
         verify(arrangementService).save(
+                eq(organizationId),
                 eq(planId),
                 anyString(),
                 previewCaptor.capture()
         );
 
         JsonNode preview =
-                objectMapper.readTree(
-                        previewCaptor.getValue()
-                );
+                objectMapper.readTree(previewCaptor.getValue());
 
         assertEquals(
                 "INVALID",

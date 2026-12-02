@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.EquipmentModification;
@@ -23,10 +22,18 @@ public class EquipmentModificationRecordingService {
 
     @Transactional
     public EquipmentModificationEvent record(
+            UUID organizationId,
             EquipmentModification modification
     ) {
+
         Objects.requireNonNull(
-                modification, "Equipment modification is required"
+                organizationId,
+                "Organization ID is required"
+        );
+
+        Objects.requireNonNull(
+                modification,
+                "Equipment modification is required"
         );
 
         if (modification.removedAt() != null) {
@@ -44,8 +51,15 @@ public class EquipmentModificationRecordingService {
                         modification.recordedAt()
                 );
 
-        repository.insert(modification);
-        repository.insertEvent(event);
+        repository.insert(
+                organizationId,
+                modification
+        );
+
+        repository.insertEvent(
+                organizationId,
+                event
+        );
 
         return event;
     }

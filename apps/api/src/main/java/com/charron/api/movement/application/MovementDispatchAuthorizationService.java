@@ -20,15 +20,10 @@ import java.util.UUID;
 public class MovementDispatchAuthorizationService {
 
     private final MovementRepository movementRepository;
-
     private final MovementManifestRepository manifestRepository;
-
     private final ManifestLifecycleService lifecycleService;
-
     private final DispatchAssessmentService assessmentService;
-
-    private final MovementDispatchAuthorizationRepository
-            authorizationRepository;
+    private final MovementDispatchAuthorizationRepository authorizationRepository;
 
     public MovementDispatchAuthorizationService(
             MovementRepository movementRepository,
@@ -37,29 +32,16 @@ public class MovementDispatchAuthorizationService {
             DispatchAssessmentService assessmentService,
             MovementDispatchAuthorizationRepository authorizationRepository
     ) {
-
-        this.movementRepository =
-                Objects.requireNonNull(movementRepository);
-
-        this.manifestRepository =
-                Objects.requireNonNull(manifestRepository);
-
-        this.lifecycleService =
-                Objects.requireNonNull(lifecycleService);
-
-        this.assessmentService =
-                Objects.requireNonNull(assessmentService);
-
-        this.authorizationRepository =
-                Objects.requireNonNull(authorizationRepository);
+        this.movementRepository = Objects.requireNonNull(movementRepository);
+        this.manifestRepository = Objects.requireNonNull(manifestRepository);
+        this.lifecycleService = Objects.requireNonNull(lifecycleService);
+        this.assessmentService = Objects.requireNonNull(assessmentService);
+        this.authorizationRepository = Objects.requireNonNull(authorizationRepository);
     }
-
-    // ========================================================
-    // Grant dispatch authorization
-    // ========================================================
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public MovementDispatchAuthorization authorize(
+            UUID organizationId,
             UUID movementId,
             UUID expectedManifestId,
             UUID authorizedBy,
@@ -67,29 +49,24 @@ public class MovementDispatchAuthorizationService {
             String remarks
     ) {
 
-        Objects.requireNonNull(
-                movementId,
-                "Movement ID is required"
-        );
-
-        Objects.requireNonNull(
-                expectedManifestId,
-                "Expected manifest ID is required"
-        );
-
-        Objects.requireNonNull(
-                authorizedBy,
-                "Authorizing individual is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId, "Movement ID is required");
+        Objects.requireNonNull(expectedManifestId, "Expected manifest ID is required");
+        Objects.requireNonNull(authorizedBy, "Authorizing individual is required");
 
         validateExpectedRevision(expectedOperationalRevision);
 
-        Movement movement = lockMovement(movementId);
+        Movement movement = lockMovement(
+                organizationId,
+                movementId
+        );
 
         requirePlanned(movement);
 
-        long currentRevision =
-                getOperationalRevision(movementId);
+        long currentRevision = getOperationalRevision(
+                organizationId,
+                movementId
+        );
 
         if (currentRevision != expectedOperationalRevision) {
 
@@ -100,8 +77,10 @@ public class MovementDispatchAuthorizationService {
             );
         }
 
-        MovementManifest manifest =
-                requireIssuedManifest(movementId);
+        MovementManifest manifest = requireIssuedManifest(
+                organizationId,
+                movementId
+        );
 
         if (!manifest.id().equals(expectedManifestId)) {
 
@@ -112,7 +91,7 @@ public class MovementDispatchAuthorizationService {
             );
         }
 
-        requireDispatchReadiness(movementId);
+        requireDispatchReadiness(organizationId, movementId);
 
         MovementDispatchAuthorization authorization =
                 new MovementDispatchAuthorization(
@@ -125,71 +104,76 @@ public class MovementDispatchAuthorizationService {
                         remarks
                 );
 
-        authorizationRepository.save(authorization);
+        authorizationRepository.save(
+                organizationId,
+                authorization
+        );
 
         return authorization;
     }
-
-    // ========================================================
-    // Authorization history
-    // ========================================================
 
     @Transactional(
             readOnly = true,
             isolation = Isolation.REPEATABLE_READ
     )
     public List<MovementDispatchAuthorization> getHistory(
+            UUID organizationId,
             UUID movementId
     ) {
 
-        Objects.requireNonNull(
-                movementId,
-                "Movement ID is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId, "Movement ID is required");
 
-        movementRepository.findById(movementId)
+        movementRepository
+                .findById(organizationId, movementId)
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
 
-        return authorizationRepository
-                .findByMovementId(movementId);
+        return authorizationRepository.findByMovementId(
+                organizationId,
+                movementId
+        );
     }
-
-    // ========================================================
-    // Authorization review context
-    // ========================================================
 
     @Transactional(
             readOnly = true,
             isolation = Isolation.REPEATABLE_READ
     )
     public DispatchAuthorizationContext getReviewContext(
+            UUID organizationId,
             UUID movementId
     ) {
 
-        Objects.requireNonNull(
-                movementId,
-                "Movement ID is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId, "Movement ID is required");
 
-        movementRepository.findById(movementId)
+        movementRepository
+                .findById(organizationId, movementId)
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
 
-        long operationalRevision =
-                getOperationalRevision(movementId);
+        long operationalRevision = getOperationalRevision(
+                organizationId,
+                movementId
+        );
 
         List<MovementManifest> issuedManifests =
-                findIssuedManifests(movementId);
+                findIssuedManifests(
+                        organizationId,
+                        movementId
+                );
 
         UUID manifestId = issuedManifests.size() == 1
                 ? issuedManifests.getFirst().id()
                 : null;
 
         DispatchAssessment assessment =
-                assessmentService.assess(movementId);
+                assessmentService.assess(
+                        organizationId,
+                        movementId
+                );
 
         return new DispatchAuthorizationContext(
                 movementId,
@@ -199,38 +183,35 @@ public class MovementDispatchAuthorizationService {
         );
     }
 
-    // ========================================================
-    // Validate current dispatch authorization
-    //
-    // Retained for current authorization assessment and
-    // existing application compatibility.
-    //
-    // Dispatch execution must ultimately use the explicitly
-    // bound overload below.
-    // ========================================================
-
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public MovementDispatchAuthorization requireCurrentAuthorization(
+            UUID organizationId,
             UUID movementId
     ) {
 
-        Objects.requireNonNull(
-                movementId,
-                "Movement ID is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId, "Movement ID is required");
 
-        Movement movement = lockMovement(movementId);
+        Movement movement = lockMovement(
+                organizationId,
+                movementId
+        );
 
         requirePlanned(movement);
 
-        MovementManifest manifest =
-                requireIssuedManifest(movementId);
+        MovementManifest manifest = requireIssuedManifest(
+                organizationId,
+                movementId
+        );
 
-        long currentRevision =
-                getOperationalRevision(movementId);
+        long currentRevision = getOperationalRevision(
+                organizationId,
+                movementId
+        );
 
         var authorization =
                 authorizationRepository.findForOperationalRevision(
+                        organizationId,
                         movementId,
                         manifest.id(),
                         currentRevision
@@ -238,30 +219,27 @@ public class MovementDispatchAuthorizationService {
 
         if (authorization.isEmpty()) {
 
-            throw missingCurrentAuthorization(movementId);
+            throw missingCurrentAuthorization(
+                    organizationId,
+                    movementId
+            );
         }
 
-        requireDispatchReadiness(movementId);
+        requireDispatchReadiness(organizationId, movementId);
 
         return authorization.orElseThrow();
     }
 
-    // ========================================================
-    // Validate explicitly reviewed dispatch authorization
-    // ========================================================
-
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public MovementDispatchAuthorization requireCurrentAuthorization(
+            UUID organizationId,
             UUID movementId,
             UUID expectedAuthorizationId,
             long expectedOperationalRevision
     ) {
 
-        Objects.requireNonNull(
-                movementId,
-                "Movement ID is required"
-        );
-
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId, "Movement ID is required");
         Objects.requireNonNull(
                 expectedAuthorizationId,
                 "Expected authorization ID is required"
@@ -269,20 +247,22 @@ public class MovementDispatchAuthorizationService {
 
         validateExpectedRevision(expectedOperationalRevision);
 
-        // Acquire the movement lock before examining any
-        // operational state or authorization records.
-
-        Movement movement = lockMovement(movementId);
+        Movement movement = lockMovement(
+                organizationId,
+                movementId
+        );
 
         requirePlanned(movement);
 
-        MovementManifest manifest =
-                requireIssuedManifest(movementId);
+        MovementManifest manifest = requireIssuedManifest(
+                organizationId,
+                movementId
+        );
 
-        long currentRevision =
-                getOperationalRevision(movementId);
-
-        // Reject execution against an outdated review context.
+        long currentRevision = getOperationalRevision(
+                organizationId,
+                movementId
+        );
 
         if (currentRevision != expectedOperationalRevision) {
 
@@ -293,12 +273,12 @@ public class MovementDispatchAuthorizationService {
             );
         }
 
-        // Retrieve the exact authorization reviewed by
-        // the operator. Never substitute another record.
-
         MovementDispatchAuthorization authorization =
                 authorizationRepository
-                        .findById(expectedAuthorizationId)
+                        .findById(
+                                organizationId,
+                                expectedAuthorizationId
+                        )
                         .filter(record ->
                                 record.movementId().equals(movementId)
                         )
@@ -311,9 +291,6 @@ public class MovementDispatchAuthorizationService {
                                 )
                         );
 
-        // Ensure the selected authorization applies to the
-        // currently issued manifest.
-
         if (!authorization.manifestId().equals(manifest.id())) {
 
             throw conflict(
@@ -323,9 +300,6 @@ public class MovementDispatchAuthorizationService {
                             + "the currently issued manifest"
             );
         }
-
-        // Ensure the selected authorization applies to the
-        // current operational revision.
 
         if (authorization.operationalRevision() != currentRevision) {
 
@@ -337,29 +311,22 @@ public class MovementDispatchAuthorizationService {
             );
         }
 
-        // Authorization alone is insufficient. Readiness
-        // must still be valid at the point of execution.
-
-        requireDispatchReadiness(movementId);
+        requireDispatchReadiness(organizationId, movementId);
 
         return authorization;
     }
 
-    // ========================================================
-    // Movement locking
-    // ========================================================
+    private Movement lockMovement(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
-    private Movement lockMovement(UUID movementId) {
-
-        return movementRepository.findByIdForUpdate(movementId)
+        return movementRepository
+                .findByIdForUpdate(organizationId, movementId)
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
     }
-
-    // ========================================================
-    // Movement lifecycle validation
-    // ========================================================
 
     private void requirePlanned(Movement movement) {
 
@@ -373,10 +340,6 @@ public class MovementDispatchAuthorizationService {
         }
     }
 
-    // ========================================================
-    // Operational revision validation
-    // ========================================================
-
     private void validateExpectedRevision(
             long expectedOperationalRevision
     ) {
@@ -389,40 +352,47 @@ public class MovementDispatchAuthorizationService {
         }
     }
 
-    private long getOperationalRevision(UUID movementId) {
+    private long getOperationalRevision(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
         return movementRepository
-                .findOperationalRevision(movementId)
+                .findOperationalRevision(organizationId, movementId)
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
     }
 
-    // ========================================================
-    // Issued manifest resolution
-    // ========================================================
-
     private List<MovementManifest> findIssuedManifests(
+            UUID organizationId,
             UUID movementId
     ) {
 
         return manifestRepository
-                .findByMovementId(movementId)
+                .findByMovementId(organizationId, movementId)
                 .stream()
                 .filter(manifest ->
                         lifecycleService
-                                .getLifecycle(manifest.id())
+                                .getLifecycle(
+                                        organizationId,
+                                        manifest.id()
+                                )
                                 .status() == ManifestStatus.ISSUED
                 )
                 .toList();
     }
 
     private MovementManifest requireIssuedManifest(
+            UUID organizationId,
             UUID movementId
     ) {
 
         List<MovementManifest> issuedManifests =
-                findIssuedManifests(movementId);
+                findIssuedManifests(
+                        organizationId,
+                        movementId
+                );
 
         if (issuedManifests.isEmpty()) {
 
@@ -445,16 +415,14 @@ public class MovementDispatchAuthorizationService {
         return issuedManifests.getFirst();
     }
 
-    // ========================================================
-    // Missing or outdated authorization
-    // ========================================================
-
-    private DispatchAuthorizationConflictException
-    missingCurrentAuthorization(UUID movementId) {
+    private DispatchAuthorizationConflictException missingCurrentAuthorization(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
         boolean hasHistory =
                 !authorizationRepository
-                        .findByMovementId(movementId)
+                        .findByMovementId(organizationId, movementId)
                         .isEmpty();
 
         if (hasHistory) {
@@ -474,14 +442,15 @@ public class MovementDispatchAuthorizationService {
         );
     }
 
-    // ========================================================
-    // Dispatch readiness validation
-    // ========================================================
+    private void requireDispatchReadiness(
+            UUID organizationId,
+            UUID movementId
+    ) {
 
-    private void requireDispatchReadiness(UUID movementId) {
-
-        DispatchAssessment assessment =
-                assessmentService.assess(movementId);
+        DispatchAssessment assessment = assessmentService.assess(
+                organizationId,
+                movementId
+        );
 
         if (assessment.hasBlockingFindings()) {
 
@@ -502,10 +471,6 @@ public class MovementDispatchAuthorizationService {
             );
         }
     }
-
-    // ========================================================
-    // Conflict construction
-    // ========================================================
 
     private DispatchAuthorizationConflictException conflict(
             UUID movementId,

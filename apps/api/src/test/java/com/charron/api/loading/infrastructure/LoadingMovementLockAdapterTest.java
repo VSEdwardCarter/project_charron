@@ -3,7 +3,10 @@ package com.charron.api.loading.infrastructure;
 import com.charron.api.loading.application.LoadingMovementLock;
 import com.charron.api.movement.application.MovementRepository;
 import com.charron.api.movement.domain.Movement;
+import com.charron.api.support.OrganizationTestFixture;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,6 +37,29 @@ class LoadingMovementLockAdapterTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private UUID organizationId;
+
+    @BeforeEach
+    void setUp() {
+
+        organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+    }
+
+    @AfterEach
+    void cleanUp() {
+
+        jdbcTemplate.update(
+                "DELETE FROM movements WHERE organization_id = ?",
+                organizationId
+        );
+
+        jdbcTemplate.update(
+                "DELETE FROM organizations WHERE id = ?",
+                organizationId
+        );
+    }
+
     private Movement createMovement() {
 
         Movement movement = Movement.plan(
@@ -44,7 +70,9 @@ class LoadingMovementLockAdapterTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(
+                organizationId, movement
+        );
 
         return movement;
     }
@@ -90,7 +118,10 @@ class LoadingMovementLockAdapterTest {
 
                             configureLockTimeout();
 
-                            movementLock.acquire(movementId);
+                            movementLock.acquire(
+                                    organizationId,
+                                    movementId
+                            );
                         })
         );
 
@@ -110,7 +141,10 @@ class LoadingMovementLockAdapterTest {
         transaction().executeWithoutResult(status -> {
 
             assertTrue(
-                    movementLock.acquire(movement.id())
+                    movementLock.acquire(
+                            organizationId,
+                            movement.id()
+                    )
             );
         });
     }
@@ -121,7 +155,10 @@ class LoadingMovementLockAdapterTest {
         transaction().executeWithoutResult(status -> {
 
             assertFalse(
-                    movementLock.acquire(UUID.randomUUID())
+                    movementLock.acquire(
+                            organizationId,
+                            UUID.randomUUID()
+                    )
             );
         });
     }
@@ -131,7 +168,10 @@ class LoadingMovementLockAdapterTest {
 
         assertThrows(
                 IllegalTransactionStateException.class,
-                () -> movementLock.acquire(UUID.randomUUID())
+                () -> movementLock.acquire(
+                        organizationId,
+                        UUID.randomUUID()
+                )
         );
     }
 
@@ -143,11 +183,17 @@ class LoadingMovementLockAdapterTest {
         transaction().executeWithoutResult(status -> {
 
             assertTrue(
-                    movementLock.acquire(movement.id())
+                    movementLock.acquire(
+                            organizationId,
+                            movement.id()
+                    )
             );
 
             assertTrue(
-                    movementLock.acquire(movement.id())
+                    movementLock.acquire(
+                            organizationId,
+                            movement.id()
+                    )
             );
         });
     }
@@ -160,12 +206,13 @@ class LoadingMovementLockAdapterTest {
         transaction().executeWithoutResult(status -> {
 
             assertTrue(
-                    movementLock.acquire(movement.id())
+                    movementLock.acquire(
+                            organizationId,
+                            movement.id()
+                    )
             );
 
-            assertMovementLockUnavailable(
-                    movement.id()
-            );
+            assertMovementLockUnavailable(movement.id());
         });
     }
 
@@ -178,7 +225,10 @@ class LoadingMovementLockAdapterTest {
         transaction().executeWithoutResult(status -> {
 
             assertTrue(
-                    movementLock.acquire(first.id())
+                    movementLock.acquire(
+                            organizationId,
+                            first.id()
+                    )
             );
 
             independentTransaction()
@@ -187,7 +237,10 @@ class LoadingMovementLockAdapterTest {
                         configureLockTimeout();
 
                         assertTrue(
-                                movementLock.acquire(second.id())
+                                movementLock.acquire(
+                                        organizationId,
+                                        second.id()
+                                )
                         );
                     });
         });
@@ -201,7 +254,10 @@ class LoadingMovementLockAdapterTest {
         transaction().executeWithoutResult(status -> {
 
             assertTrue(
-                    movementLock.acquire(movement.id())
+                    movementLock.acquire(
+                            organizationId,
+                            movement.id()
+                    )
             );
         });
 
@@ -211,7 +267,10 @@ class LoadingMovementLockAdapterTest {
                     configureLockTimeout();
 
                     assertTrue(
-                            movementLock.acquire(movement.id())
+                            movementLock.acquire(
+                                    organizationId,
+                                    movement.id()
+                            )
                     );
                 });
     }
@@ -224,7 +283,10 @@ class LoadingMovementLockAdapterTest {
         transaction().executeWithoutResult(status -> {
 
             assertTrue(
-                    movementLock.acquire(movement.id())
+                    movementLock.acquire(
+                            organizationId,
+                            movement.id()
+                    )
             );
 
             status.setRollbackOnly();
@@ -236,7 +298,10 @@ class LoadingMovementLockAdapterTest {
                     configureLockTimeout();
 
                     assertTrue(
-                            movementLock.acquire(movement.id())
+                            movementLock.acquire(
+                                    organizationId,
+                                    movement.id()
+                            )
                     );
                 });
     }
@@ -250,13 +315,54 @@ class LoadingMovementLockAdapterTest {
 
             assertTrue(
                     movementRepository.findByIdForUpdate(
+                            organizationId,
                             movement.id()
                     ).isPresent()
             );
 
-            assertMovementLockUnavailable(
-                    movement.id()
-            );
+            assertMovementLockUnavailable(movement.id());
         });
+    }
+
+    @Test
+    void preventsCrossOrganizationMovementLockAcquisition() {
+
+        Movement movement = createMovement();
+
+        UUID otherOrganizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
+        try {
+
+            transaction().executeWithoutResult(status -> {
+
+                assertFalse(
+                        movementLock.acquire(
+                                otherOrganizationId,
+                                movement.id()
+                        )
+                );
+
+                independentTransaction()
+                        .executeWithoutResult(independent -> {
+
+                            configureLockTimeout();
+
+                            assertTrue(
+                                    movementLock.acquire(
+                                            organizationId,
+                                            movement.id()
+                                    )
+                            );
+                        });
+            });
+
+        } finally {
+
+            jdbcTemplate.update(
+                    "DELETE FROM organizations WHERE id = ?",
+                    otherOrganizationId
+            );
+        }
     }
 }

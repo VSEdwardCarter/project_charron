@@ -1,23 +1,18 @@
-
 package com.charron.api.fleet.application;
 
-import com.charron.api.fleet.domain.Equipment;
-import com.charron.api.fleet.domain.EquipmentCategory;
-import com.charron.api.fleet.domain.EquipmentModification;
-import com.charron.api.fleet.domain.EquipmentModificationEvent;
-import com.charron.api.fleet.domain.EquipmentModificationEventType;
-import com.charron.api.fleet.domain.EquipmentModificationType;
+import com.charron.api.fleet.domain.*;
+import com.charron.api.support.OrganizationTestFixture;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 @Transactional
@@ -32,17 +27,27 @@ class EquipmentModificationHistoryServiceTest {
     @Autowired
     private EquipmentModificationHistoryService historyService;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @Test
     void distinguishesPhysicalHistoryFromRecordedKnowledge() {
+
+        UUID organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
         UUID equipmentId = UUID.randomUUID();
         UUID modificationId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(new Equipment(
-                equipmentId,
-                "CHARRON Test Trailer",
-                EquipmentCategory.TRAILER,
-                null
-        ));
+        equipmentRepository.insertIdentity(
+                organizationId,
+                new Equipment(
+                        equipmentId,
+                        "CHARRON Test Trailer",
+                        EquipmentCategory.TRAILER,
+                        null
+                )
+        );
 
         Instant installedAt =
                 Instant.parse("2026-11-10T10:00:00Z");
@@ -57,6 +62,7 @@ class EquipmentModificationHistoryServiceTest {
                 Instant.parse("2026-11-18T09:00:00Z");
 
         modificationRepository.insert(
+                organizationId,
                 new EquipmentModification(
                         modificationId,
                         equipmentId,
@@ -69,6 +75,7 @@ class EquipmentModificationHistoryServiceTest {
         );
 
         modificationRepository.insertEvent(
+                organizationId,
                 new EquipmentModificationEvent(
                         UUID.randomUUID(),
                         modificationId,
@@ -79,6 +86,7 @@ class EquipmentModificationHistoryServiceTest {
         );
 
         modificationRepository.insertEvent(
+                organizationId,
                 new EquipmentModificationEvent(
                         UUID.randomUUID(),
                         modificationId,
@@ -94,6 +102,7 @@ class EquipmentModificationHistoryServiceTest {
         // Complete history: the liftgate had been removed.
         assertFalse(
                 historyService.isEffectiveAt(
+                        organizationId,
                         modificationId,
                         queryTime
                 )
@@ -102,6 +111,7 @@ class EquipmentModificationHistoryServiceTest {
         // Knowledge on November 16: removal not yet recorded.
         assertTrue(
                 historyService.isEffectiveAsKnownAt(
+                        organizationId,
                         modificationId,
                         queryTime,
                         queryTime
@@ -111,6 +121,7 @@ class EquipmentModificationHistoryServiceTest {
         // Knowledge after November 18: removal is now known.
         assertFalse(
                 historyService.isEffectiveAsKnownAt(
+                        organizationId,
                         modificationId,
                         queryTime,
                         Instant.parse("2026-11-19T12:00:00Z")

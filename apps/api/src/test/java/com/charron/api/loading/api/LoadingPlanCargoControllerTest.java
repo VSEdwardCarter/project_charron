@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.api;
 
 import com.charron.api.loading.application.InvalidLoadingPlanException;
@@ -6,6 +5,12 @@ import com.charron.api.loading.application.LoadingPlanCargoService;
 import com.charron.api.loading.application.LoadingPlanConflictException;
 import com.charron.api.loading.application.LoadingPlanNotFoundException;
 import com.charron.api.loading.domain.LoadingPlanCargo;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -23,6 +28,16 @@ class LoadingPlanCargoControllerTest {
 
     private LoadingPlanCargoService service;
     private MockMvc mockMvc;
+    private final UUID organizationId = UUID.randomUUID();
+    private final CharronNativePrincipal principal =
+            new CharronNativePrincipal(UUID.randomUUID());
+    private final OrganizationAuthorizationService authorizationService =
+            mock(OrganizationAuthorizationService.class);
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     private UUID planId;
     private UUID cargoId;
@@ -31,8 +46,15 @@ class LoadingPlanCargoControllerTest {
     void setUp() {
         service = mock(LoadingPlanCargoService.class);
 
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        principal, null, List.of()
+                )
+        );
+
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new LoadingPlanCargoController(service))
+                .standaloneSetup(new LoadingPlanCargoController(service, authorizationService))
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .setControllerAdvice(new LoadingPlanExceptionHandler())
                 .build();
 
@@ -45,11 +67,11 @@ class LoadingPlanCargoControllerTest {
         LoadingPlanCargo line =
                 LoadingPlanCargo.create(planId, cargoId, 3);
 
-        when(service.addCargo(planId, cargoId, 3))
+        when(service.addCargo(organizationId, planId, cargoId, 3))
                 .thenReturn(line);
 
         mockMvc.perform(
-                        post("/api/loading-plans/{planId}/cargo", planId)
+                        post("/api/organizations/{organizationId}/loading-plans/{planId}/cargo", organizationId, planId)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                 {
@@ -63,7 +85,7 @@ class LoadingPlanCargoControllerTest {
                         .value(line.id().toString()))
                 .andExpect(jsonPath("$.quantity").value(3));
 
-        verify(service).addCargo(planId, cargoId, 3);
+        verify(service).addCargo(organizationId, planId, cargoId, 3);
     }
 
     @Test
@@ -71,11 +93,11 @@ class LoadingPlanCargoControllerTest {
         LoadingPlanCargo line =
                 LoadingPlanCargo.create(planId, cargoId, 2);
 
-        when(service.getCargo(planId))
+        when(service.getCargo(organizationId, planId))
                 .thenReturn(List.of(line));
 
         mockMvc.perform(
-                        get("/api/loading-plans/{planId}/cargo", planId)
+                        get("/api/organizations/{organizationId}/loading-plans/{planId}/cargo", organizationId, planId)
                 )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
@@ -91,13 +113,13 @@ class LoadingPlanCargoControllerTest {
         LoadingPlanCargo updated =
                 LoadingPlanCargo.create(planId, cargoId, 5);
 
-        when(service.updateQuantity(planId, lineId, 5))
+        when(service.updateQuantity(organizationId, planId, lineId, 5))
                 .thenReturn(updated);
 
         mockMvc.perform(
                         put(
-                                "/api/loading-plans/{planId}/cargo/{cargoLineId}",
-                                planId,
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/cargo/{cargoLineId}",
+                                organizationId, planId,
                                 lineId
                         )
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -108,7 +130,7 @@ class LoadingPlanCargoControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.quantity").value(5));
 
-        verify(service).updateQuantity(planId, lineId, 5);
+        verify(service).updateQuantity(organizationId, planId, lineId, 5);
     }
 
     @Test
@@ -117,25 +139,25 @@ class LoadingPlanCargoControllerTest {
 
         mockMvc.perform(
                         delete(
-                                "/api/loading-plans/{planId}/cargo/{cargoLineId}",
-                                planId,
+                                "/api/organizations/{organizationId}/loading-plans/{planId}/cargo/{cargoLineId}",
+                                organizationId, planId,
                                 lineId
                         )
                 )
                 .andExpect(status().isNoContent());
 
-        verify(service).removeCargo(planId, lineId);
+        verify(service).removeCargo(organizationId, planId, lineId);
     }
 
     @Test
     void returns404ForUnknownPlan() throws Exception {
-        when(service.getCargo(planId))
+        when(service.getCargo(organizationId, planId))
                 .thenThrow(new LoadingPlanNotFoundException(
                         "Loading plan does not exist"
                 ));
 
         mockMvc.perform(
-                        get("/api/loading-plans/{planId}/cargo", planId)
+                        get("/api/organizations/{organizationId}/loading-plans/{planId}/cargo", organizationId, planId)
                 )
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error")
@@ -144,13 +166,13 @@ class LoadingPlanCargoControllerTest {
 
     @Test
     void returns409ForDuplicateCargo() throws Exception {
-        when(service.addCargo(planId, cargoId, 3))
+        when(service.addCargo(organizationId, planId, cargoId, 3))
                 .thenThrow(new LoadingPlanConflictException(
                         "Cargo is already assigned"
                 ));
 
         mockMvc.perform(
-                        post("/api/loading-plans/{planId}/cargo", planId)
+                        post("/api/organizations/{organizationId}/loading-plans/{planId}/cargo", organizationId, planId)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                 {
@@ -164,13 +186,13 @@ class LoadingPlanCargoControllerTest {
 
     @Test
     void returns400ForInvalidQuantity() throws Exception {
-        when(service.addCargo(planId, cargoId, 0))
+        when(service.addCargo(organizationId, planId, cargoId, 0))
                 .thenThrow(new InvalidLoadingPlanException(
                         "Cargo quantity must be greater than zero"
                 ));
 
         mockMvc.perform(
-                        post("/api/loading-plans/{planId}/cargo", planId)
+                        post("/api/organizations/{organizationId}/loading-plans/{planId}/cargo", organizationId, planId)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                 {
@@ -185,7 +207,7 @@ class LoadingPlanCargoControllerTest {
     @Test
     void returns400ForMissingCargoId() throws Exception {
         mockMvc.perform(
-                        post("/api/loading-plans/{planId}/cargo", planId)
+                        post("/api/organizations/{organizationId}/loading-plans/{planId}/cargo", organizationId, planId)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                 {"quantity": 3}

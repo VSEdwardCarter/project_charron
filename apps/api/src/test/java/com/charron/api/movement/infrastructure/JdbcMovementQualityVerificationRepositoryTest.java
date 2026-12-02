@@ -1,5 +1,6 @@
 package com.charron.api.movement.infrastructure;
 
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.movement.application.MovementRepository;
 import com.charron.api.movement.application.MovementManifestRepository;
 import com.charron.api.movement.application.MovementQualityVerificationRepository;
@@ -27,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class JdbcMovementQualityVerificationRepositoryTest {
+    private UUID organizationId;
+
 
     @Autowired
     private MovementQualityVerificationRepository repository;
@@ -51,6 +54,7 @@ class JdbcMovementQualityVerificationRepositoryTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         // Additional connection-level safety assertion.
         assertEquals(
@@ -69,11 +73,11 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         manifest = createManifest(1);
 
-        manifestRepository.save(manifest);
+        manifestRepository.save(organizationId, manifest);
     }
 
     @Test
@@ -86,11 +90,11 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 "Inspection completed"
         );
 
-        repository.save(verification);
+        repository.save(organizationId, verification);
 
         assertEquals(
                 List.of(verification),
-                repository.findByManifestId(manifest.id())
+                repository.findByManifestId(organizationId, manifest.id())
         );
     }
 
@@ -104,10 +108,10 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 null
         );
 
-        repository.save(verification);
+        repository.save(organizationId, verification);
 
         var restored = repository
-                .findByManifestId(manifest.id())
+                .findByManifestId(organizationId, manifest.id())
                 .getFirst();
 
         assertEquals(verification, restored);
@@ -118,7 +122,7 @@ class JdbcMovementQualityVerificationRepositoryTest {
     void returnsEmptyHistoryForUnverifiedManifest() {
 
         assertTrue(
-                repository.findByManifestId(manifest.id())
+                repository.findByManifestId(organizationId, manifest.id())
                         .isEmpty()
         );
     }
@@ -127,11 +131,11 @@ class JdbcMovementQualityVerificationRepositoryTest {
     void detectsExistingVerification() {
 
         assertFalse(
-                repository.existsByManifestId(manifest.id())
+                repository.existsByManifestId(organizationId, manifest.id())
         );
 
         repository.save(
-                createVerification(
+                organizationId, createVerification(
                         manifest.id(),
                         reviewerId,
                         verifiedAt,
@@ -140,7 +144,7 @@ class JdbcMovementQualityVerificationRepositoryTest {
         );
 
         assertTrue(
-                repository.existsByManifestId(manifest.id())
+                repository.existsByManifestId(organizationId, manifest.id())
         );
     }
 
@@ -161,12 +165,12 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 "Repeat inspection"
         );
 
-        repository.save(first);
-        repository.save(second);
+        repository.save(organizationId, first);
+        repository.save(organizationId, second);
 
         assertEquals(
                 List.of(second, first),
-                repository.findByManifestId(manifest.id())
+                repository.findByManifestId(organizationId, manifest.id())
         );
     }
 
@@ -187,17 +191,17 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 null
         );
 
-        repository.save(first);
-        repository.save(second);
+        repository.save(organizationId, first);
+        repository.save(organizationId, second);
 
         assertEquals(
                 2,
-                repository.findByManifestId(manifest.id()).size()
+                repository.findByManifestId(organizationId, manifest.id()).size()
         );
 
         assertEquals(
                 List.of(first),
-                repository.findByReviewerId(reviewerId)
+                repository.findByReviewerId(organizationId, reviewerId)
         );
     }
 
@@ -206,7 +210,7 @@ class JdbcMovementQualityVerificationRepositoryTest {
 
         MovementManifest secondManifest = createManifest(2);
 
-        manifestRepository.save(secondManifest);
+        manifestRepository.save(organizationId, secondManifest);
 
         var first = createVerification(
                 manifest.id(),
@@ -222,17 +226,17 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 null
         );
 
-        repository.save(first);
-        repository.save(second);
+        repository.save(organizationId, first);
+        repository.save(organizationId, second);
 
         assertEquals(
                 List.of(second, first),
-                repository.findByReviewerId(reviewerId)
+                repository.findByReviewerId(organizationId, reviewerId)
         );
 
         assertEquals(
                 List.of(first),
-                repository.findByManifestId(manifest.id())
+                repository.findByManifestId(organizationId, manifest.id())
         );
     }
 
@@ -247,8 +251,8 @@ class JdbcMovementQualityVerificationRepositoryTest {
         );
 
         assertThrows(
-                DataIntegrityViolationException.class,
-                () -> repository.save(verification)
+                IllegalStateException.class,
+                () -> repository.save(organizationId, verification)
         );
     }
 
@@ -262,11 +266,11 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 null
         );
 
-        repository.save(verification);
+        repository.save(organizationId, verification);
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.save(verification)
+                () -> repository.save(organizationId, verification)
         );
     }
 
@@ -317,7 +321,7 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 "Original inspection"
         );
 
-        repository.save(verification);
+        repository.save(organizationId, verification);
 
         DataAccessException exception = assertThrows(
                 DataAccessException.class,
@@ -351,7 +355,7 @@ class JdbcMovementQualityVerificationRepositoryTest {
                 null
         );
 
-        repository.save(verification);
+        repository.save(organizationId, verification);
 
         DataAccessException exception = assertThrows(
                 DataAccessException.class,

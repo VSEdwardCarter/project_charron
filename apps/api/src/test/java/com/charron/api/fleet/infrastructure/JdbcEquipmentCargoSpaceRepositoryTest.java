@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.infrastructure;
 
 import com.charron.api.fleet.application.EquipmentCargoSpaceRepository;
@@ -6,9 +5,13 @@ import com.charron.api.fleet.domain.CargoSpaceSpecifications;
 import com.charron.api.fleet.domain.CargoSpaceType;
 import com.charron.api.fleet.domain.Equipment;
 import com.charron.api.fleet.domain.EquipmentCategory;
+import com.charron.api.support.OrganizationTestFixture;
+
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
@@ -25,19 +28,46 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
     @Autowired
     private JdbcEquipmentRepository equipmentRepository;
 
-    @Test
-    void savesAndRetrievesEnclosedTrailerCargoSpace() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID cargoSpaceId = UUID.randomUUID();
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
-        Equipment trailer = new Equipment(
-                equipmentId,
-                "Test Enclosed Trailer",
-                EquipmentCategory.TRAILER,
-                null
+    private UUID organizationId;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+    }
+
+    private UUID createEquipment(
+            String name,
+            EquipmentCategory category
+    ) {
+
+        UUID equipmentId = UUID.randomUUID();
+
+        equipmentRepository.insertIdentity(
+                organizationId,
+                new Equipment(
+                        equipmentId,
+                        name,
+                        category,
+                        null
+                )
         );
 
-        equipmentRepository.insertIdentity(trailer);
+        return equipmentId;
+    }
+
+    @Test
+    void savesAndRetrievesEnclosedTrailerCargoSpace() {
+
+        UUID equipmentId = createEquipment(
+                "Test Enclosed Trailer",
+                EquipmentCategory.TRAILER
+        );
+
+        UUID cargoSpaceId = UUID.randomUUID();
 
         CargoSpaceSpecifications specifications =
                 new CargoSpaceSpecifications(
@@ -48,6 +78,7 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
                 );
 
         cargoSpaceRepository.insert(
+                organizationId,
                 cargoSpaceId,
                 equipmentId,
                 "Main Cargo Compartment",
@@ -55,7 +86,10 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
         );
 
         var spaces =
-                cargoSpaceRepository.findByEquipmentId(equipmentId);
+                cargoSpaceRepository.findByEquipmentId(
+                        organizationId,
+                        equipmentId
+                );
 
         assertEquals(1, spaces.size());
 
@@ -69,18 +103,14 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
 
     @Test
     void supportsOpenDeckWithoutDefinedHeight() {
-        UUID equipmentId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(
-                new Equipment(
-                        equipmentId,
-                        "Test Flatbed Trailer",
-                        EquipmentCategory.TRAILER,
-                        null
-                )
+        UUID equipmentId = createEquipment(
+                "Test Flatbed Trailer",
+                EquipmentCategory.TRAILER
         );
 
         cargoSpaceRepository.insert(
+                organizationId,
                 UUID.randomUUID(),
                 equipmentId,
                 "Flatbed Deck",
@@ -93,13 +123,18 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
         );
 
         var spaces =
-                cargoSpaceRepository.findByEquipmentId(equipmentId);
+                cargoSpaceRepository.findByEquipmentId(
+                        organizationId,
+                        equipmentId
+                );
 
         assertEquals(1, spaces.size());
+
         assertEquals(
                 CargoSpaceType.OPEN_DECK,
                 spaces.getFirst().specifications().type()
         );
+
         assertNull(
                 spaces.getFirst().specifications().usableHeightMm()
         );
@@ -107,28 +142,19 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
 
     @Test
     void isolatesCargoSpacesByEquipment() {
-        UUID firstEquipmentId = UUID.randomUUID();
-        UUID secondEquipmentId = UUID.randomUUID();
 
-        equipmentRepository.insertIdentity(
-                new Equipment(
-                        firstEquipmentId,
-                        "Trailer A",
-                        EquipmentCategory.TRAILER,
-                        null
-                )
+        UUID firstEquipmentId = createEquipment(
+                "Trailer A",
+                EquipmentCategory.TRAILER
         );
 
-        equipmentRepository.insertIdentity(
-                new Equipment(
-                        secondEquipmentId,
-                        "Trailer B",
-                        EquipmentCategory.TRAILER,
-                        null
-                )
+        UUID secondEquipmentId = createEquipment(
+                "Trailer B",
+                EquipmentCategory.TRAILER
         );
 
         cargoSpaceRepository.insert(
+                organizationId,
                 UUID.randomUUID(),
                 firstEquipmentId,
                 "Cargo Space A",
@@ -143,12 +169,14 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
         assertEquals(
                 1,
                 cargoSpaceRepository.findByEquipmentId(
+                        organizationId,
                         firstEquipmentId
                 ).size()
         );
 
         assertTrue(
                 cargoSpaceRepository.findByEquipmentId(
+                        organizationId,
                         secondEquipmentId
                 ).isEmpty()
         );
@@ -156,11 +184,18 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
 
     @Test
     void rejectsMissingCargoSpaceName() {
+
+        UUID equipmentId = createEquipment(
+                "Cargo Space Validation Trailer",
+                EquipmentCategory.TRAILER
+        );
+
         assertThrows(
                 IllegalArgumentException.class,
                 () -> cargoSpaceRepository.insert(
+                        organizationId,
                         UUID.randomUUID(),
-                        UUID.randomUUID(),
+                        equipmentId,
                         " ",
                         new CargoSpaceSpecifications(
                                 CargoSpaceType.ENCLOSED,
@@ -172,30 +207,26 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
         );
     }
 
-
     @Test
     void findByIdReturnsEmptyForUnknownCargoSpace() {
+
         var result = cargoSpaceRepository.findById(
+                organizationId,
                 UUID.randomUUID()
         );
 
         assertTrue(result.isEmpty());
     }
 
-
     @Test
     void findsCargoSpaceByIdForCargoVan() {
-        UUID equipmentId = UUID.randomUUID();
-        UUID cargoSpaceId = UUID.randomUUID();
 
-        Equipment van = new Equipment(
-                equipmentId,
+        UUID equipmentId = createEquipment(
                 "Test Cargo Van",
-                EquipmentCategory.CARGO_VAN,
-                null
+                EquipmentCategory.CARGO_VAN
         );
 
-        equipmentRepository.insertIdentity(van);
+        UUID cargoSpaceId = UUID.randomUUID();
 
         CargoSpaceSpecifications specifications =
                 new CargoSpaceSpecifications(
@@ -206,13 +237,17 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
                 );
 
         cargoSpaceRepository.insert(
+                organizationId,
                 cargoSpaceId,
                 equipmentId,
                 "Rear Cargo Compartment",
                 specifications
         );
 
-        var result = cargoSpaceRepository.findById(cargoSpaceId);
+        var result = cargoSpaceRepository.findById(
+                organizationId,
+                cargoSpaceId
+        );
 
         assertTrue(result.isPresent());
 
@@ -232,7 +267,73 @@ class JdbcEquipmentCargoSpaceRepositoryTest {
         );
     }
 
+    @Test
+    void preventsCrossOrganizationCargoSpaceAccess() {
 
+        UUID equipmentId = createEquipment(
+                "Organization A Trailer",
+                EquipmentCategory.TRAILER
+        );
+
+        UUID cargoSpaceId = UUID.randomUUID();
+
+        UUID otherOrganizationId =
+                OrganizationTestFixture.create(jdbcTemplate);
+
+        CargoSpaceSpecifications specifications =
+                new CargoSpaceSpecifications(
+                        CargoSpaceType.ENCLOSED,
+                        7000,
+                        2400,
+                        2500L
+                );
+
+        cargoSpaceRepository.insert(
+                organizationId,
+                cargoSpaceId,
+                equipmentId,
+                "Protected Cargo Space",
+                specifications
+        );
+
+        assertTrue(
+                cargoSpaceRepository.findById(
+                        organizationId,
+                        cargoSpaceId
+                ).isPresent()
+        );
+
+        assertTrue(
+                cargoSpaceRepository.findById(
+                        otherOrganizationId,
+                        cargoSpaceId
+                ).isEmpty()
+        );
+
+        assertTrue(
+                cargoSpaceRepository.findByEquipmentId(
+                        otherOrganizationId,
+                        equipmentId
+                ).isEmpty()
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> cargoSpaceRepository.insert(
+                        otherOrganizationId,
+                        UUID.randomUUID(),
+                        equipmentId,
+                        "Unauthorized Cargo Space",
+                        specifications
+                )
+        );
+
+        assertEquals(
+                1,
+                cargoSpaceRepository.findByEquipmentId(
+                        organizationId,
+                        equipmentId
+                ).size()
+        );
+    }
 }
-
-

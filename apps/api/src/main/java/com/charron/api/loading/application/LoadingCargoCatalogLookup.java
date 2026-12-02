@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.application;
 
 import java.util.Optional;
@@ -15,5 +14,8 @@ public interface LoadingCargoCatalogLookup {
             Long weightGrams
     ) {}
 
-    Optional<CargoDetails> findById(UUID cargoId);
+    Optional<CargoDetails> findById(
+            UUID organizationId,
+            UUID cargoId
+    );
 }

@@ -31,6 +31,8 @@ import static org.mockito.Mockito.*;
 
 class ManifestResourceFreshnessTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+
     private MovementRepository movementRepository;
     private MovementManifestRepository manifestRepository;
     private MovementEquipmentAssignmentRepository assignmentRepository;
@@ -150,40 +152,42 @@ class ManifestResourceFreshnessTest {
         configureBaseline();
 
         historical = service.generateDraft(
+                organizationId,
                 movement.id()
         );
 
-        when(manifestRepository.findById(historical.id()))
+        when(manifestRepository.findById(organizationId, historical.id()))
                 .thenReturn(Optional.of(historical));
     }
 
     private void configureBaseline() {
 
-        when(movementRepository.findById(movement.id()))
+        when(movementRepository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
-        when(assignmentRepository.findByMovementId(movement.id()))
+        when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(assignment));
 
-        when(equipmentRepository.findIdentityById(equipmentId))
+        when(equipmentRepository.findIdentityById(organizationId, equipmentId))
                 .thenReturn(Optional.of(equipment));
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(plan));
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(cargoLine));
 
-        when(cargoCatalog.findById(cargoId))
+        when(cargoCatalog.findById(organizationId, cargoId))
                 .thenReturn(Optional.of(cargoDetails));
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.of(arrangement));
     }
 
     private ManifestFreshnessAssessment assess() {
 
         return service.assessFreshness(
+                organizationId,
                 historical.id()
         );
     }
@@ -269,10 +273,10 @@ class ManifestResourceFreshnessTest {
                         assignment.role()
                 );
 
-        when(assignmentRepository.findByMovementId(movement.id()))
+        when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(replacementAssignment));
 
-        when(equipmentRepository.findIdentityById(replacementId))
+        when(equipmentRepository.findIdentityById(organizationId, replacementId))
                 .thenReturn(Optional.of(replacement));
 
         assertStale(ManifestChangeType.EQUIPMENT);
@@ -281,7 +285,7 @@ class ManifestResourceFreshnessTest {
     @Test
     void detectsEquipmentRemoval() {
 
-        when(assignmentRepository.findByMovementId(movement.id()))
+        when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of());
 
         assertStale(ManifestChangeType.EQUIPMENT);
@@ -308,7 +312,7 @@ class ManifestResourceFreshnessTest {
     @Test
     void returnsUnverifiableWhenAssignedEquipmentMissing() {
 
-        when(equipmentRepository.findIdentityById(equipmentId))
+        when(equipmentRepository.findIdentityById(organizationId, equipmentId))
                 .thenReturn(Optional.empty());
 
         assertUnverifiable(
@@ -320,7 +324,7 @@ class ManifestResourceFreshnessTest {
     @Test
     void detectsCargoQuantityChange() {
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(
                         cargoLine.withQuantity(20)
                 ));
@@ -341,7 +345,7 @@ class ManifestResourceFreshnessTest {
                         cargoDetails.weightGrams()
                 );
 
-        when(cargoCatalog.findById(cargoId))
+        when(cargoCatalog.findById(organizationId, cargoId))
                 .thenReturn(Optional.of(changed));
 
         assertStale(ManifestChangeType.CARGO);
@@ -360,7 +364,7 @@ class ManifestResourceFreshnessTest {
                         cargoDetails.weightGrams()
                 );
 
-        when(cargoCatalog.findById(cargoId))
+        when(cargoCatalog.findById(organizationId, cargoId))
                 .thenReturn(Optional.of(changed));
 
         assertStale(ManifestChangeType.CARGO);
@@ -379,7 +383,7 @@ class ManifestResourceFreshnessTest {
                         75000L
                 );
 
-        when(cargoCatalog.findById(cargoId))
+        when(cargoCatalog.findById(organizationId, cargoId))
                 .thenReturn(Optional.of(changed));
 
         assertStale(ManifestChangeType.CARGO);
@@ -388,7 +392,7 @@ class ManifestResourceFreshnessTest {
     @Test
     void detectsCargoRemoval() {
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of());
 
         assertStale(ManifestChangeType.CARGO);
@@ -416,10 +420,10 @@ class ManifestResourceFreshnessTest {
                         5
                 );
 
-        when(cargoCatalog.findById(additionalCargoId))
+        when(cargoCatalog.findById(organizationId, additionalCargoId))
                 .thenReturn(Optional.of(additionalDetails));
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(
                         cargoLine,
                         additionalLine
@@ -431,7 +435,7 @@ class ManifestResourceFreshnessTest {
     @Test
     void returnsUnverifiableWhenCargoCatalogEntryMissing() {
 
-        when(cargoCatalog.findById(cargoId))
+        when(cargoCatalog.findById(organizationId, cargoId))
                 .thenReturn(Optional.empty());
 
         assertUnverifiable(
@@ -451,7 +455,7 @@ class ManifestResourceFreshnessTest {
                         arrangement.status()
                 );
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.of(changed));
 
         assertStale(ManifestChangeType.LOADING_PLANS);
@@ -468,7 +472,7 @@ class ManifestResourceFreshnessTest {
                         "INVALID"
                 );
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.of(changed));
 
         assertStale(ManifestChangeType.LOADING_PLANS);
@@ -477,7 +481,7 @@ class ManifestResourceFreshnessTest {
     @Test
     void detectsLoadingPlanRemoval() {
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of());
 
         assertStale(
@@ -504,16 +508,17 @@ class ManifestResourceFreshnessTest {
                         "VALID"
                 );
 
-        when(loadingPlanService.getByMovementId(movement.id()))
+        when(loadingPlanService.getByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(
                         plan,
                         additionalPlan
                 ));
 
-        when(cargoRepository.findByLoadingPlanId(additionalPlan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, additionalPlan.id()))
                 .thenReturn(List.of());
 
         when(arrangementRepository.findByLoadingPlanId(
+                organizationId,
                 additionalPlan.id()
         )).thenReturn(Optional.of(additionalArrangement));
 
@@ -523,7 +528,7 @@ class ManifestResourceFreshnessTest {
     @Test
     void returnsUnverifiableWhenLoadingArrangementMissing() {
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.empty());
 
         assertUnverifiable(
@@ -538,7 +543,7 @@ class ManifestResourceFreshnessTest {
         when(equipment.getName())
                 .thenReturn("Renamed Equipment");
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(
                         cargoLine.withQuantity(25)
                 ));
@@ -551,7 +556,7 @@ class ManifestResourceFreshnessTest {
                         "INVALID"
                 );
 
-        when(arrangementRepository.findByLoadingPlanId(plan.id()))
+        when(arrangementRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(Optional.of(changed));
 
         assertStale(
@@ -567,7 +572,7 @@ class ManifestResourceFreshnessTest {
         when(equipment.getName())
                 .thenReturn("Renamed Equipment");
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(
                         cargoLine.withQuantity(50)
                 ));
@@ -595,20 +600,20 @@ class ManifestResourceFreshnessTest {
         );
 
         verify(manifestRepository, never())
-                .save(any(MovementManifest.class));
+                .save(eq(organizationId), any(MovementManifest.class));
     }
 
     @Test
     void returnsCurrentWhenOriginalResourceValuesRestored() {
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(
                         cargoLine.withQuantity(25)
                 ));
 
         assertStale(ManifestChangeType.CARGO);
 
-        when(cargoRepository.findByLoadingPlanId(plan.id()))
+        when(cargoRepository.findByLoadingPlanId(organizationId, plan.id()))
                 .thenReturn(List.of(cargoLine));
 
         assertTrue(assess().isCurrent());

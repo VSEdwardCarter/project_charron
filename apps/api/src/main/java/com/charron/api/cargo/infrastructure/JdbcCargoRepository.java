@@ -79,7 +79,13 @@ public class JdbcCargoRepository implements CargoRepository {
             };
 
     @Override
-    public void insert(Cargo cargo) {
+    public void insert(UUID organizationId, Cargo cargo) {
+
+        Objects.requireNonNull(
+                organizationId,
+                "Organization ID is required"
+        );
+
         Objects.requireNonNull(
                 cargo,
                 "Cargo is required"
@@ -96,6 +102,7 @@ public class JdbcCargoRepository implements CargoRepository {
         if (measurements != null) {
 
             if (measurements.weight() != null) {
+
                 weightGrams = measurements.weight().grams();
 
                 if (weightGrams <= 0) {
@@ -106,6 +113,7 @@ public class JdbcCargoRepository implements CargoRepository {
             }
 
             if (measurements.dimensions() != null) {
+
                 Dimensions dimensions =
                         measurements.dimensions();
 
@@ -116,18 +124,20 @@ public class JdbcCargoRepository implements CargoRepository {
         }
 
         jdbcTemplate.update("""
-                INSERT INTO cargo (
-                    id,
-                    name,
-                    reference,
-                    description,
-                    weight_grams,
-                    length_mm,
-                    width_mm,
-                    height_mm
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+            INSERT INTO cargo (
+                organization_id,
+                id,
+                name,
+                reference,
+                description,
+                weight_grams,
+                length_mm,
+                width_mm,
+                height_mm
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+                organizationId,
                 cargo.getId(),
                 cargo.getName(),
                 cargo.getReference(),
@@ -140,48 +150,65 @@ public class JdbcCargoRepository implements CargoRepository {
     }
 
     @Override
-    public Optional<Cargo> findById(UUID cargoId) {
+    public Optional<Cargo> findById(
+            UUID organizationId,
+            UUID cargoId
+    ) {
+
+        Objects.requireNonNull(
+                organizationId,
+                "Organization ID is required"
+        );
+
         Objects.requireNonNull(
                 cargoId,
                 "Cargo ID is required"
         );
 
-        List<Cargo> results = jdbcTemplate.query("""
-                SELECT
-                    id,
-                    name,
-                    reference,
-                    description,
-                    weight_grams,
-                    length_mm,
-                    width_mm,
-                    height_mm
-                FROM cargo
-                WHERE id = ?
-                """,
+        return jdbcTemplate.query("""
+            SELECT
+                id,
+                name,
+                reference,
+                description,
+                weight_grams,
+                length_mm,
+                width_mm,
+                height_mm
+            FROM cargo
+            WHERE organization_id = ?
+              AND id = ?
+            """,
                 CARGO_ROW_MAPPER,
+                organizationId,
                 cargoId
-        );
-
-        return results.stream().findFirst();
+        ).stream().findFirst();
     }
 
     @Override
-    public List<Cargo> findAll() {
+    public List<Cargo> findAll(UUID organizationId) {
+
+        Objects.requireNonNull(
+                organizationId,
+                "Organization ID is required"
+        );
+
         return jdbcTemplate.query("""
-                SELECT
-                    id,
-                    name,
-                    reference,
-                    description,
-                    weight_grams,
-                    length_mm,
-                    width_mm,
-                    height_mm
-                FROM cargo
-                ORDER BY name, id
-                """,
-                CARGO_ROW_MAPPER
+            SELECT
+                id,
+                name,
+                reference,
+                description,
+                weight_grams,
+                length_mm,
+                width_mm,
+                height_mm
+            FROM cargo
+            WHERE organization_id = ?
+            ORDER BY name, id
+            """,
+                CARGO_ROW_MAPPER,
+                organizationId
         );
     }
 }

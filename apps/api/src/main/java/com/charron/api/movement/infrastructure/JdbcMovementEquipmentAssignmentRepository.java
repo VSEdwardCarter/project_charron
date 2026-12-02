@@ -1,4 +1,3 @@
-
 package com.charron.api.movement.infrastructure;
 
 import com.charron.api.movement.application.MovementEquipmentAssignmentRepository;
@@ -20,8 +19,9 @@ public class JdbcMovementEquipmentAssignmentRepository
 
     private final JdbcTemplate jdbcTemplate;
 
-    private final RowMapper<MovementEquipmentAssignment> rowMapper =
-            (rs, rowNum) -> new MovementEquipmentAssignment(
+    private static final RowMapper<MovementEquipmentAssignment>
+            ROW_MAPPER = (rs, rowNum) ->
+            new MovementEquipmentAssignment(
                     rs.getObject("id", UUID.class),
                     rs.getObject("movement_id", UUID.class),
                     rs.getObject("equipment_id", UUID.class),
@@ -38,55 +38,50 @@ public class JdbcMovementEquipmentAssignmentRepository
     }
 
     @Override
-    public void insert(MovementEquipmentAssignment assignment) {
+    public void insert(
+            UUID organizationId,
+            MovementEquipmentAssignment assignment
+    ) {
+
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(assignment);
 
-        jdbcTemplate.update(
-                """
+        int rows = jdbcTemplate.update("""
                 INSERT INTO movement_equipment_assignments (
+                    organization_id,
                     id,
                     movement_id,
                     equipment_id,
                     role,
                     assigned_at
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 assignment.id(),
                 assignment.movementId(),
                 assignment.equipmentId(),
                 assignment.role().name(),
                 Timestamp.from(assignment.assignedAt())
         );
+
+        if (rows != 1) {
+            throw new IllegalStateException(
+                    "Expected exactly one equipment assignment row"
+            );
+        }
     }
 
     @Override
-    public Optional<MovementEquipmentAssignment> findById(UUID id) {
-        List<MovementEquipmentAssignment> results =
-                jdbcTemplate.query(
-                        """
-                        SELECT
-                            id,
-                            movement_id,
-                            equipment_id,
-                            role,
-                            assigned_at
-                        FROM movement_equipment_assignments
-                        WHERE id = ?
-                        """,
-                        rowMapper,
-                        id
-                );
-
-        return results.stream().findFirst();
-    }
-
-    @Override
-    public List<MovementEquipmentAssignment> findByMovementId(
-            UUID movementId
+    public Optional<MovementEquipmentAssignment> findById(
+            UUID organizationId,
+            UUID id
     ) {
-        return jdbcTemplate.query(
-                """
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(id);
+
+        return jdbcTemplate.query("""
                 SELECT
                     id,
                     movement_id,
@@ -94,34 +89,72 @@ public class JdbcMovementEquipmentAssignmentRepository
                     role,
                     assigned_at
                 FROM movement_equipment_assignments
-                WHERE movement_id = ?
+                WHERE organization_id = ?
+                  AND id = ?
+                """,
+                ROW_MAPPER,
+                organizationId,
+                id
+        ).stream().findFirst();
+    }
+
+    @Override
+    public List<MovementEquipmentAssignment> findByMovementId(
+            UUID organizationId,
+            UUID movementId
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId);
+
+        return jdbcTemplate.query("""
+                SELECT
+                    id,
+                    movement_id,
+                    equipment_id,
+                    role,
+                    assigned_at
+                FROM movement_equipment_assignments
+                WHERE organization_id = ?
+                  AND movement_id = ?
                 ORDER BY assigned_at, id
                 """,
-                rowMapper,
+                ROW_MAPPER,
+                organizationId,
                 movementId
         );
     }
 
     @Override
     public boolean existsByMovementAndEquipmentAndRole(
+            UUID organizationId,
             UUID movementId,
             UUID equipmentId,
             MovementEquipmentRole role
     ) {
-        Integer count = jdbcTemplate.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM movement_equipment_assignments
-                WHERE movement_id = ?
-                  AND equipment_id = ?
-                  AND role = ?
-                """,
-                Integer.class,
-                movementId,
-                equipmentId,
-                role.name()
-        );
 
-        return count != null && count > 0;
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(movementId);
+        Objects.requireNonNull(equipmentId);
+        Objects.requireNonNull(role);
+
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM movement_equipment_assignments
+                            WHERE organization_id = ?
+                              AND movement_id = ?
+                              AND equipment_id = ?
+                              AND role = ?
+                        )
+                        """,
+                        Boolean.class,
+                        organizationId,
+                        movementId,
+                        equipmentId,
+                        role.name()
+                )
+        );
     }
 }

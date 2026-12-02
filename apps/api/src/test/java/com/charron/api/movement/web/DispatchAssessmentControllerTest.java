@@ -1,6 +1,7 @@
-
 package com.charron.api.movement.web;
 
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import com.charron.api.movement.application.DispatchAssessment;
 import com.charron.api.movement.application.DispatchAssessmentService;
 import com.charron.api.movement.application.MovementNotFoundException;
@@ -16,6 +17,12 @@ import static org.mockito.Mockito.*;
 
 class DispatchAssessmentControllerTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+    private final OrganizationAuthorizationService authorizationService =
+            mock(OrganizationAuthorizationService.class);
+    private final CharronNativePrincipal principal = new CharronNativePrincipal(UUID.randomUUID());
+
+
     private DispatchAssessmentService service;
     private DispatchAssessmentController controller;
     private MovementExceptionHandler exceptionHandler;
@@ -25,7 +32,7 @@ class DispatchAssessmentControllerTest {
     @BeforeEach
     void setUp() {
         service = mock(DispatchAssessmentService.class);
-        controller = new DispatchAssessmentController(service);
+        controller = new DispatchAssessmentController(service, authorizationService);
         exceptionHandler = new MovementExceptionHandler();
         movementId = UUID.randomUUID();
     }
@@ -38,16 +45,16 @@ class DispatchAssessmentControllerTest {
                 List.of()
         );
 
-        when(service.assess(movementId))
+        when(service.assess(organizationId, movementId))
                 .thenReturn(assessment);
 
-        DispatchAssessment response = controller.assess(movementId);
+        DispatchAssessment response = controller.assess(organizationId, principal, movementId);
 
         assertEquals(movementId, response.movementId());
         assertTrue(response.findings().isEmpty());
         assertFalse(response.hasBlockingFindings());
 
-        verify(service).assess(movementId);
+        verify(service).assess(organizationId, movementId);
     }
 
     @Test
@@ -63,11 +70,11 @@ class DispatchAssessmentControllerTest {
                 )
         );
 
-        when(service.assess(movementId))
+        when(service.assess(organizationId, movementId))
                 .thenReturn(assessment);
 
         DispatchAssessment response =
-                controller.assess(movementId);
+                controller.assess(organizationId, principal, movementId);
 
         assertEquals(movementId, response.movementId());
         assertTrue(response.hasBlockingFindings());
@@ -77,19 +84,19 @@ class DispatchAssessmentControllerTest {
                 response.findings().getFirst().code()
         );
 
-        verify(service).assess(movementId);
+        verify(service).assess(organizationId, movementId);
     }
 
     @Test
     void propagatesMissingMovement() {
-        when(service.assess(movementId))
+        when(service.assess(organizationId, movementId))
                 .thenThrow(
                         new MovementNotFoundException(movementId)
                 );
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> controller.assess(movementId)
+                () -> controller.assess(organizationId, principal, movementId)
         );
     }
 

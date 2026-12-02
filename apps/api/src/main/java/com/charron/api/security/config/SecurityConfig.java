@@ -1,0 +1,170 @@
+package com.charron.api.security.config;
+
+import com.charron.api.security.authentication.infrastructure.CharronAuthenticationFailureHandler;
+import com.charron.api.security.authentication.infrastructure.CharronAuthenticationSuccessHandler;
+import com.charron.api.security.authentication.infrastructure.CharronLogoutSuccessHandler;
+import com.charron.api.security.authentication.infrastructure.CharronOidcUserService;
+import com.charron.api.security.authentication.infrastructure.NativeAuthenticationRateLimiter;
+import com.charron.api.security.authentication.infrastructure.NativeAuthenticationRateLimitFilter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import jakarta.servlet.DispatcherType;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import com.charron.api.security.authentication.infrastructure.ActiveAccountFilter;
+import com.charron.api.security.identity.application.UserRepository;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+
+@Configuration
+@EnableWebSecurity
+public class SecurityConfig {
+
+    private static final String[] DOCUMENTATION_ENDPOINTS = {
+            "/swagger-ui.html",
+            "/swagger-ui/**",
+            "/v3/api-docs",
+            "/v3/api-docs/**",
+            "/v3/api-docs.yaml"
+    };
+
+    @Bean
+    @Order(1)
+    @Profile("dev & !test & !prod & !beta")
+    public SecurityFilterChain developmentDocumentationFilterChain(
+            HttpSecurity http
+    ) throws Exception {
+
+        http
+                .securityMatcher(DOCUMENTATION_ENDPOINTS)
+
+                .authorizeHttpRequests(authorize -> authorize
+                        .anyRequest().permitAll()
+                );
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
+    @Profile("!test | security-test")
+    public SecurityFilterChain applicationSecurityFilterChain(
+            HttpSecurity http,
+            UserRepository userRepository,
+            Environment environment,
+            NativeAuthenticationRateLimiter rateLimiter,
+            CharronOidcUserService oidcUserService,
+            CharronAuthenticationSuccessHandler successHandler,
+            CharronAuthenticationFailureHandler failureHandler,
+            CharronLogoutSuccessHandler logoutSuccessHandler
+    ) throws Exception {
+
+        boolean googleEnabled =
+                environment.acceptsProfiles(
+                        Profiles.of("google")
+                );
+
+        http
+                .authorizeHttpRequests(authorize -> {
+
+                    authorize
+                            .dispatcherTypeMatchers(DispatcherType.ERROR)
+                            .permitAll();
+
+                    authorize
+                            .requestMatchers("/login")
+                            .permitAll();
+
+                    if (googleEnabled) {
+
+                        authorize
+                                .requestMatchers(
+                                        "/oauth2/authorization/google",
+                                        "/login/oauth2/code/google"
+                                )
+                                .permitAll();
+                    }
+
+                    authorize
+                            .requestMatchers("/api/organizations/*/**")
+                            .authenticated();
+
+                    authorize.anyRequest().denyAll();
+                })
+
+                .formLogin(form -> form
+
+                        .loginProcessingUrl("/login")
+
+                        .usernameParameter("username")
+
+                        .passwordParameter("password")
+
+                        .successHandler(successHandler)
+
+                        .failureHandler(failureHandler)
+
+                        .permitAll()
+                )
+
+                .logout(logout -> logout
+
+                        .invalidateHttpSession(true)
+
+                        .clearAuthentication(true)
+
+                        .deleteCookies("JSESSIONID")
+
+                        .logoutSuccessHandler(
+                                logoutSuccessHandler
+                        )
+
+                        .permitAll()
+                );
+
+        if (googleEnabled) {
+
+            http.oauth2Login(oauth2 -> oauth2
+
+                    .userInfoEndpoint(userInfo -> userInfo
+                            .oidcUserService(oidcUserService)
+                    )
+
+                    .successHandler(successHandler)
+
+                    .failureHandler(failureHandler)
+            );
+        }
+
+        http.addFilterBefore(
+                new NativeAuthenticationRateLimitFilter(rateLimiter),
+                UsernamePasswordAuthenticationFilter.class
+        );
+
+        http.addFilterBefore(
+                new ActiveAccountFilter(userRepository),
+                AuthorizationFilter.class
+        );
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
+    @Profile("test & !security-test")
+    public SecurityFilterChain testSecurityFilterChain(
+            HttpSecurity http
+    ) throws Exception {
+
+        http.authorizeHttpRequests(authorize -> authorize
+                .anyRequest().denyAll()
+        );
+
+        return http.build();
+    }
+}

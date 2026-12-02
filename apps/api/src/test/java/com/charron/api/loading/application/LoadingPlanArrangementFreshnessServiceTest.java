@@ -1,12 +1,12 @@
-
 package com.charron.api.loading.application;
 
 import com.charron.api.loading.domain.LoadingPlan;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
 import com.charron.api.loading.domain.LoadingPlanCargo;
-import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
@@ -23,6 +23,7 @@ class LoadingPlanArrangementFreshnessServiceTest {
     private LoadingCargoCatalogLookup catalogLookup;
     private LoadingPlanArrangementFreshnessService service;
 
+    private UUID organizationId;
     private UUID planId;
     private UUID cargoSpaceId;
     private UUID cargoId;
@@ -31,6 +32,7 @@ class LoadingPlanArrangementFreshnessServiceTest {
 
     @BeforeEach
     void setUp() {
+
         loadingPlanService = mock(LoadingPlanService.class);
         cargoRepository = mock(LoadingPlanCargoRepository.class);
         catalogLookup = mock(LoadingCargoCatalogLookup.class);
@@ -42,7 +44,7 @@ class LoadingPlanArrangementFreshnessServiceTest {
                 new JsonMapper()
         );
 
-        planId = UUID.randomUUID();
+        organizationId = UUID.randomUUID();
         cargoSpaceId = UUID.randomUUID();
         cargoId = UUID.randomUUID();
 
@@ -52,30 +54,36 @@ class LoadingPlanArrangementFreshnessServiceTest {
                 cargoSpaceId
         );
 
-        when(loadingPlanService.getById(planId))
-                .thenReturn(plan);
+        planId = plan.id();
 
-        when(cargoRepository.findByLoadingPlanId(planId))
-                .thenReturn(List.of(
-                        LoadingPlanCargo.create(planId, cargoId, 3)
-                ));
+        when(loadingPlanService.getById(
+                organizationId, planId
+        )).thenReturn(plan);
 
-        when(catalogLookup.findById(cargoId))
-                .thenReturn(Optional.of(
-                        new LoadingCargoCatalogLookup.CargoDetails(
-                                cargoId,
-                                "Test Pallet",
-                                1200L,
-                                1000L,
-                                1500L,
-                                500000L
-                        )
-                ));
+        when(cargoRepository.findByLoadingPlanId(
+                organizationId, planId
+        )).thenReturn(List.of(
+                LoadingPlanCargo.create(planId, cargoId, 3)
+        ));
+
+        when(catalogLookup.findById(
+                organizationId, cargoId
+        )).thenReturn(Optional.of(
+                new LoadingCargoCatalogLookup.CargoDetails(
+                        cargoId,
+                        "Test Pallet",
+                        1200L,
+                        1000L,
+                        1500L,
+                        500000L
+                )
+        ));
 
         arrangement = newArrangement(3);
     }
 
     private LoadingPlanArrangement newArrangement(int quantity) {
+
         String request = """
                 {
                   "cargoSpaceId": "%s",
@@ -112,71 +120,95 @@ class LoadingPlanArrangementFreshnessServiceTest {
 
     @Test
     void currentWhenCargoAndCatalogUnchanged() {
-        assertTrue(service.isCurrent(arrangement));
+
+        assertTrue(
+                service.isCurrent(organizationId, arrangement)
+        );
     }
 
     @Test
     void staleWhenQuantityChanges() {
-        when(cargoRepository.findByLoadingPlanId(planId))
-                .thenReturn(List.of(
-                        LoadingPlanCargo.create(planId, cargoId, 5)
-                ));
 
-        assertFalse(service.isCurrent(arrangement));
+        when(cargoRepository.findByLoadingPlanId(
+                organizationId, planId
+        )).thenReturn(List.of(
+                LoadingPlanCargo.create(planId, cargoId, 5)
+        ));
+
+        assertFalse(
+                service.isCurrent(organizationId, arrangement)
+        );
     }
 
     @Test
     void staleWhenCargoRemoved() {
-        when(cargoRepository.findByLoadingPlanId(planId))
-                .thenReturn(List.of());
 
-        assertFalse(service.isCurrent(arrangement));
+        when(cargoRepository.findByLoadingPlanId(
+                organizationId, planId
+        )).thenReturn(List.of());
+
+        assertFalse(
+                service.isCurrent(organizationId, arrangement)
+        );
     }
 
     @Test
     void staleWhenCatalogDimensionsChange() {
-        when(catalogLookup.findById(cargoId))
-                .thenReturn(Optional.of(
-                        new LoadingCargoCatalogLookup.CargoDetails(
-                                cargoId,
-                                "Test Pallet",
-                                1400L,
-                                1000L,
-                                1500L,
-                                500000L
-                        )
-                ));
 
-        assertFalse(service.isCurrent(arrangement));
+        when(catalogLookup.findById(
+                organizationId, cargoId
+        )).thenReturn(Optional.of(
+                new LoadingCargoCatalogLookup.CargoDetails(
+                        cargoId,
+                        "Test Pallet",
+                        1400L,
+                        1000L,
+                        1500L,
+                        500000L
+                )
+        ));
+
+        assertFalse(
+                service.isCurrent(organizationId, arrangement)
+        );
     }
 
     @Test
     void staleWhenCatalogWeightChanges() {
-        when(catalogLookup.findById(cargoId))
-                .thenReturn(Optional.of(
-                        new LoadingCargoCatalogLookup.CargoDetails(
-                                cargoId,
-                                "Test Pallet",
-                                1200L,
-                                1000L,
-                                1500L,
-                                600000L
-                        )
-                ));
 
-        assertFalse(service.isCurrent(arrangement));
+        when(catalogLookup.findById(
+                organizationId, cargoId
+        )).thenReturn(Optional.of(
+                new LoadingCargoCatalogLookup.CargoDetails(
+                        cargoId,
+                        "Test Pallet",
+                        1200L,
+                        1000L,
+                        1500L,
+                        600000L
+                )
+        ));
+
+        assertFalse(
+                service.isCurrent(organizationId, arrangement)
+        );
     }
 
     @Test
     void staleWhenCatalogCargoMissing() {
-        when(catalogLookup.findById(cargoId))
-                .thenReturn(Optional.empty());
 
-        assertFalse(service.isCurrent(arrangement));
+        when(catalogLookup.findById(
+                organizationId, cargoId
+        )).thenReturn(Optional.empty());
+
+        assertFalse(
+                service.isCurrent(organizationId, arrangement)
+        );
     }
 
     @Test
     void staleWhenRequestContainsWrongCargoSpace() {
+
         String incorrectRequest = arrangement.requestSnapshot()
                 .replace(
                         cargoSpaceId.toString(),
@@ -191,11 +223,14 @@ class LoadingPlanArrangementFreshnessServiceTest {
                         "VALID"
                 );
 
-        assertFalse(service.isCurrent(incorrect));
+        assertFalse(
+                service.isCurrent(organizationId, incorrect)
+        );
     }
 
     @Test
     void staleWhenSavedRequestIsMalformed() {
+
         LoadingPlanArrangement malformed =
                 LoadingPlanArrangement.create(
                         planId,
@@ -204,6 +239,8 @@ class LoadingPlanArrangementFreshnessServiceTest {
                         "VALID"
                 );
 
-        assertFalse(service.isCurrent(malformed));
+        assertFalse(
+                service.isCurrent(organizationId, malformed)
+        );
     }
 }

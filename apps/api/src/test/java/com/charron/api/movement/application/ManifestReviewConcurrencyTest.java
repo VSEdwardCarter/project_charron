@@ -1,5 +1,9 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.ManifestLifecycle;
 import com.charron.api.movement.domain.ManifestStatus;
 import com.charron.api.movement.domain.Movement;
@@ -18,6 +22,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class ManifestReviewConcurrencyTest {
+
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+    }
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -47,10 +62,11 @@ class ManifestReviewConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         MovementManifest manifest =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
@@ -110,7 +126,7 @@ class ManifestReviewConcurrencyTest {
             );
 
             ManifestLifecycle lifecycle =
-                    lifecycleService.getLifecycle(manifest.id());
+                    lifecycleService.getLifecycle(organizationId, manifest.id());
 
             assertEquals(
                     ManifestStatus.REVIEWED,
@@ -119,6 +135,7 @@ class ManifestReviewConcurrencyTest {
 
             var events =
                     eventRepository.findByManifestId(
+                            organizationId,
                             manifest.id()
                     );
 
@@ -178,6 +195,7 @@ class ManifestReviewConcurrencyTest {
 
             ManifestLifecycle lifecycle =
                     lifecycleService.review(
+                            organizationId,
                             manifestId,
                             actorId,
                             "Concurrent review test"

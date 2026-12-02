@@ -1,5 +1,9 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
 
@@ -20,6 +24,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class MovementManifestConcurrencyTest {
+
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+    }
+
 
     private static final int REQUEST_COUNT = 8;
 
@@ -47,7 +62,7 @@ class MovementManifestConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         ExecutorService executor =
                 Executors.newFixedThreadPool(REQUEST_COUNT);
@@ -76,6 +91,7 @@ class MovementManifestConcurrencyTest {
                     }
 
                     return service.generateAndPersist(
+                            organizationId,
                             movement.id()
                     );
                 }));
@@ -124,12 +140,14 @@ class MovementManifestConcurrencyTest {
             assertEquals(
                     REQUEST_COUNT,
                     manifestRepository.findLatestVersion(
+                            organizationId,
                             movement.id()
                     )
             );
 
             List<MovementManifest> history =
                     manifestRepository.findByMovementId(
+                            organizationId,
                             movement.id()
                     );
 
@@ -150,6 +168,7 @@ class MovementManifestConcurrencyTest {
                 assertEquals(
                         manifest,
                         manifestRepository.findById(
+                                organizationId,
                                 manifest.id()
                         ).orElseThrow()
                 );

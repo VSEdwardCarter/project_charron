@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.movement.domain.ManifestChangeType;
 import com.charron.api.movement.domain.ManifestFreshnessStatus;
 import com.charron.api.movement.domain.ManifestStatus;
@@ -25,6 +27,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class ManifestFreshnessEnforcementTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -54,6 +59,7 @@ class ManifestFreshnessEnforcementTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-FRESHNESS-ENFORCEMENT-" + UUID.randomUUID(),
@@ -63,12 +69,13 @@ class ManifestFreshnessEnforcementTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
     }
 
     private MovementManifest generateManifest() {
 
         return manifestService.generateAndPersist(
+                organizationId,
                 movement.id()
         );
     }
@@ -78,6 +85,7 @@ class ManifestFreshnessEnforcementTest {
         MovementManifest manifest = generateManifest();
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 reviewerId,
                 "Reviewed"
@@ -92,6 +100,7 @@ class ManifestFreshnessEnforcementTest {
                 generateReviewedManifest();
 
         lifecycleService.issue(
+                organizationId,
                 manifest.id(),
                 issuerId,
                 "Issued"
@@ -102,24 +111,25 @@ class ManifestFreshnessEnforcementTest {
 
     private void changeDestination(String destination) {
 
-        int updated = jdbcTemplate.update(
-                """
-                UPDATE movements
-                SET destination = ?,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                """,
-                destination,
-                movement.id()
+        assertEquals(
+                1,
+                jdbcTemplate.update(
+                        """
+                        UPDATE movements
+                        SET destination = ?,
+                            updated_at = GREATEST(updated_at, clock_timestamp())
+                        WHERE id = ?
+                        """,
+                        destination,
+                        movement.id()
+                )
         );
-
-        assertEquals(1, updated);
     }
 
     private ManifestStatus status(UUID manifestId) {
 
         return lifecycleService
-                .getLifecycle(manifestId)
+                .getLifecycle(organizationId, manifestId)
                 .status();
     }
 
@@ -165,10 +175,12 @@ class ManifestFreshnessEnforcementTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO equipment (
+                    organization_id,
                     id, name, category
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "Test Trailer",
                 "TRAILER"
@@ -199,6 +211,7 @@ class ManifestFreshnessEnforcementTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO loading_plans (
+                    organization_id,
                     id,
                     movement_id,
                     equipment_id,
@@ -206,10 +219,11 @@ class ManifestFreshnessEnforcementTest {
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?,
+                VALUES (?, ?, ?, ?, ?,
                         CURRENT_TIMESTAMP,
                         CURRENT_TIMESTAMP)
                 """,
+                organizationId,
                 UUID.randomUUID(),
                 movement.id(),
                 equipmentId,
@@ -223,6 +237,7 @@ class ManifestFreshnessEnforcementTest {
         MovementManifest manifest = generateManifest();
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 reviewerId,
                 null
@@ -241,6 +256,7 @@ class ManifestFreshnessEnforcementTest {
                 generateReviewedManifest();
 
         lifecycleService.issue(
+                organizationId,
                 manifest.id(),
                 issuerId,
                 null
@@ -261,6 +277,7 @@ class ManifestFreshnessEnforcementTest {
 
         var exception = expectConflict(
                 () -> lifecycleService.review(
+                        organizationId,
                         manifest.id(),
                         reviewerId,
                         null
@@ -281,6 +298,7 @@ class ManifestFreshnessEnforcementTest {
 
         assertTrue(
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 ).isEmpty()
         );
@@ -296,6 +314,7 @@ class ManifestFreshnessEnforcementTest {
 
         var exception = expectConflict(
                 () -> lifecycleService.issue(
+                        organizationId,
                         manifest.id(),
                         issuerId,
                         null
@@ -312,6 +331,7 @@ class ManifestFreshnessEnforcementTest {
         assertEquals(
                 1,
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 ).size()
         );
@@ -326,6 +346,7 @@ class ManifestFreshnessEnforcementTest {
 
         var exception = expectConflict(
                 () -> lifecycleService.review(
+                        organizationId,
                         manifest.id(),
                         reviewerId,
                         null
@@ -344,6 +365,7 @@ class ManifestFreshnessEnforcementTest {
 
         assertTrue(
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 ).isEmpty()
         );
@@ -359,6 +381,7 @@ class ManifestFreshnessEnforcementTest {
 
         var exception = expectConflict(
                 () -> lifecycleService.issue(
+                        organizationId,
                         manifest.id(),
                         issuerId,
                         null
@@ -378,6 +401,7 @@ class ManifestFreshnessEnforcementTest {
         assertEquals(
                 1,
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 ).size()
         );
@@ -396,6 +420,7 @@ class ManifestFreshnessEnforcementTest {
 
         expectConflict(
                 () -> lifecycleService.issue(
+                        organizationId,
                         replacement.id(),
                         issuerId,
                         null
@@ -415,6 +440,7 @@ class ManifestFreshnessEnforcementTest {
         assertEquals(
                 2,
                 eventRepository.findByManifestId(
+                        organizationId,
                         original.id()
                 ).size()
         );
@@ -422,6 +448,7 @@ class ManifestFreshnessEnforcementTest {
         assertEquals(
                 1,
                 eventRepository.findByManifestId(
+                        organizationId,
                         replacement.id()
                 ).size()
         );
@@ -440,6 +467,7 @@ class ManifestFreshnessEnforcementTest {
 
         expectConflict(
                 () -> lifecycleService.issue(
+                        organizationId,
                         replacement.id(),
                         issuerId,
                         null
@@ -459,6 +487,7 @@ class ManifestFreshnessEnforcementTest {
         assertEquals(
                 2,
                 eventRepository.findByManifestId(
+                        organizationId,
                         original.id()
                 ).size()
         );
@@ -466,6 +495,7 @@ class ManifestFreshnessEnforcementTest {
         assertEquals(
                 1,
                 eventRepository.findByManifestId(
+                        organizationId,
                         replacement.id()
                 ).size()
         );
@@ -481,6 +511,7 @@ class ManifestFreshnessEnforcementTest {
 
         expectConflict(
                 () -> lifecycleService.issue(
+                        organizationId,
                         manifest.id(),
                         issuerId,
                         null
@@ -490,6 +521,7 @@ class ManifestFreshnessEnforcementTest {
         changeDestination("Dallas, TX");
 
         lifecycleService.issue(
+                organizationId,
                 manifest.id(),
                 issuerId,
                 null
@@ -511,6 +543,7 @@ class ManifestFreshnessEnforcementTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         original.id()
                 ).isStale()
         );
@@ -519,6 +552,7 @@ class ManifestFreshnessEnforcementTest {
                 generateReviewedManifest();
 
         lifecycleService.issue(
+                organizationId,
                 replacement.id(),
                 issuerId,
                 null
@@ -545,6 +579,7 @@ class ManifestFreshnessEnforcementTest {
 
         expectConflict(
                 () -> lifecycleService.issue(
+                        organizationId,
                         manifest.id(),
                         issuerId,
                         null
@@ -554,6 +589,7 @@ class ManifestFreshnessEnforcementTest {
         assertEquals(
                 manifest,
                 manifestRepository.findById(
+                        organizationId,
                         manifest.id()
                 ).orElseThrow()
         );
@@ -561,6 +597,7 @@ class ManifestFreshnessEnforcementTest {
         assertEquals(
                 1,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );

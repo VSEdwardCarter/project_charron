@@ -1,5 +1,8 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.ManifestLifecycle;
 import com.charron.api.movement.domain.ManifestStatus;
 import com.charron.api.movement.domain.Movement;
@@ -23,6 +26,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class ManifestIssuanceRollbackTest {
+
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -49,6 +58,7 @@ class ManifestIssuanceRollbackTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-ISSUANCE-ROLLBACK-" + UUID.randomUUID(),
@@ -58,7 +68,7 @@ class ManifestIssuanceRollbackTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
     }
 
     private TransactionTemplate nestedTransaction() {
@@ -77,10 +87,12 @@ class ManifestIssuanceRollbackTest {
 
         MovementManifest manifest =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 reviewerId,
                 "Manifest reviewed"
@@ -95,6 +107,7 @@ class ManifestIssuanceRollbackTest {
                 generateReviewedManifest();
 
         lifecycleService.issue(
+                organizationId,
                 manifest.id(),
                 issuerId,
                 "Manifest issued"
@@ -106,7 +119,7 @@ class ManifestIssuanceRollbackTest {
     private ManifestStatus status(UUID manifestId) {
 
         return lifecycleService
-                .getLifecycle(manifestId)
+                .getLifecycle(organizationId, manifestId)
                 .status();
     }
 
@@ -122,6 +135,7 @@ class ManifestIssuanceRollbackTest {
         nestedTransaction().executeWithoutResult(transaction -> {
 
             lifecycleService.issue(
+                    organizationId,
                     replacement.id(),
                     issuerId,
                     "Replacement issued"
@@ -162,17 +176,20 @@ class ManifestIssuanceRollbackTest {
 
         var originalEvents =
                 eventRepository.findByManifestId(
+                        organizationId,
                         original.id()
                 );
 
         var replacementEvents =
                 eventRepository.findByManifestId(
+                        organizationId,
                         replacement.id()
                 );
 
         nestedTransaction().executeWithoutResult(transaction -> {
 
             lifecycleService.issue(
+                    organizationId,
                     replacement.id(),
                     issuerId,
                     "Replacement issued"
@@ -181,6 +198,7 @@ class ManifestIssuanceRollbackTest {
             assertEquals(
                     3,
                     eventRepository.findByManifestId(
+                            organizationId,
                             original.id()
                     ).size()
             );
@@ -188,6 +206,7 @@ class ManifestIssuanceRollbackTest {
             assertEquals(
                     2,
                     eventRepository.findByManifestId(
+                            organizationId,
                             replacement.id()
                     ).size()
             );
@@ -198,6 +217,7 @@ class ManifestIssuanceRollbackTest {
         assertEquals(
                 originalEvents,
                 eventRepository.findByManifestId(
+                        organizationId,
                         original.id()
                 )
         );
@@ -205,6 +225,7 @@ class ManifestIssuanceRollbackTest {
         assertEquals(
                 replacementEvents,
                 eventRepository.findByManifestId(
+                        organizationId,
                         replacement.id()
                 )
         );
@@ -222,6 +243,7 @@ class ManifestIssuanceRollbackTest {
         nestedTransaction().executeWithoutResult(transaction -> {
 
             lifecycleService.issue(
+                    organizationId,
                     replacement.id(),
                     issuerId,
                     "Rolled back issuance"
@@ -232,6 +254,7 @@ class ManifestIssuanceRollbackTest {
 
         ManifestLifecycle issued =
                 lifecycleService.issue(
+                        organizationId,
                         replacement.id(),
                         issuerId,
                         "Successful replacement"
@@ -250,6 +273,7 @@ class ManifestIssuanceRollbackTest {
         assertEquals(
                 3,
                 eventRepository.findByManifestId(
+                        organizationId,
                         original.id()
                 ).size()
         );
@@ -257,6 +281,7 @@ class ManifestIssuanceRollbackTest {
         assertEquals(
                 2,
                 eventRepository.findByManifestId(
+                        organizationId,
                         replacement.id()
                 ).size()
         );
@@ -274,6 +299,7 @@ class ManifestIssuanceRollbackTest {
         nestedTransaction().executeWithoutResult(transaction -> {
 
             lifecycleService.issue(
+                    organizationId,
                     replacement.id(),
                     issuerId,
                     null
@@ -284,6 +310,7 @@ class ManifestIssuanceRollbackTest {
 
         List<MovementManifest> issued =
                 manifestRepository.findByMovementId(
+                                organizationId,
                                 movement.id()
                         )
                         .stream()
@@ -311,6 +338,7 @@ class ManifestIssuanceRollbackTest {
         nestedTransaction().executeWithoutResult(transaction -> {
 
             lifecycleService.issue(
+                    organizationId,
                     replacement.id(),
                     issuerId,
                     null
@@ -322,6 +350,7 @@ class ManifestIssuanceRollbackTest {
         assertEquals(
                 original,
                 manifestRepository.findById(
+                        organizationId,
                         original.id()
                 ).orElseThrow()
         );
@@ -329,6 +358,7 @@ class ManifestIssuanceRollbackTest {
         assertEquals(
                 replacement,
                 manifestRepository.findById(
+                        organizationId,
                         replacement.id()
                 ).orElseThrow()
         );
@@ -336,6 +366,7 @@ class ManifestIssuanceRollbackTest {
         assertEquals(
                 2,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -350,6 +381,7 @@ class ManifestIssuanceRollbackTest {
         nestedTransaction().executeWithoutResult(transaction -> {
 
             lifecycleService.issue(
+                    organizationId,
                     manifest.id(),
                     issuerId,
                     null
@@ -371,6 +403,7 @@ class ManifestIssuanceRollbackTest {
         assertEquals(
                 1,
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 ).size()
         );

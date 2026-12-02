@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.application.LoadingCargoCatalogLookup;
@@ -22,11 +21,22 @@ public class JdbcLoadingCargoCatalogLookup
     }
 
     @Override
-    public Optional<CargoDetails> findById(UUID cargoId) {
-        Objects.requireNonNull(cargoId, "Cargo ID is required");
+    public Optional<CargoDetails> findById(
+            UUID organizationId,
+            UUID cargoId
+    ) {
 
-        return jdbcTemplate.query(
-                """
+        Objects.requireNonNull(
+                organizationId,
+                "Organization ID is required"
+        );
+
+        Objects.requireNonNull(
+                cargoId,
+                "Cargo ID is required"
+        );
+
+        return jdbcTemplate.query("""
                 SELECT
                     id,
                     name,
@@ -35,7 +45,8 @@ public class JdbcLoadingCargoCatalogLookup
                     height_mm,
                     weight_grams
                 FROM cargo
-                WHERE id = ?
+                WHERE organization_id = ?
+                  AND id = ?
                 """,
                 (rs, rowNum) -> new CargoDetails(
                         rs.getObject("id", UUID.class),
@@ -45,6 +56,7 @@ public class JdbcLoadingCargoCatalogLookup
                         rs.getObject("height_mm", Long.class),
                         rs.getObject("weight_grams", Long.class)
                 ),
+                organizationId,
                 cargoId
         ).stream().findFirst();
     }

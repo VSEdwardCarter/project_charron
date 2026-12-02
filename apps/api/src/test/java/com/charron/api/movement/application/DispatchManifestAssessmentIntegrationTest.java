@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
 import com.charron.api.movement.domain.ManifestStatus;
@@ -27,6 +29,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class DispatchManifestAssessmentIntegrationTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -59,6 +64,7 @@ class DispatchManifestAssessmentIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-DISPATCH-MANIFEST-" + UUID.randomUUID(),
@@ -68,7 +74,7 @@ class DispatchManifestAssessmentIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
     }
 
     private VerificationStatus verificationStatus(
@@ -76,6 +82,7 @@ class DispatchManifestAssessmentIntegrationTest {
     ) {
 
         return verificationService.getVerificationStatus(
+                organizationId,
                 movement.id(),
                 manifest.id()
         );
@@ -84,6 +91,7 @@ class DispatchManifestAssessmentIntegrationTest {
     private MovementManifest generateManifest() {
 
         return manifestService.generateAndPersist(
+                organizationId,
                 movement.id()
         );
     }
@@ -93,6 +101,7 @@ class DispatchManifestAssessmentIntegrationTest {
         MovementManifest manifest = generateManifest();
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 reviewerId,
                 "Dispatch assessment review"
@@ -107,6 +116,7 @@ class DispatchManifestAssessmentIntegrationTest {
                 generateReviewedManifest();
 
         lifecycleService.issue(
+                organizationId,
                 manifest.id(),
                 issuerId,
                 "Dispatch assessment issuance"
@@ -117,7 +127,7 @@ class DispatchManifestAssessmentIntegrationTest {
 
     private DispatchAssessment assess() {
 
-        return assessmentService.assess(movement.id());
+        return assessmentService.assess(organizationId, movement.id());
     }
 
     private List<String> manifestFindingCodes(
@@ -168,7 +178,7 @@ class DispatchManifestAssessmentIntegrationTest {
                         """
                         UPDATE movements
                         SET destination = ?,
-                            updated_at = CURRENT_TIMESTAMP
+                            updated_at = GREATEST(updated_at, clock_timestamp())
                         WHERE id = ?
                         """,
                         destination,
@@ -184,10 +194,12 @@ class DispatchManifestAssessmentIntegrationTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO equipment (
+                    organization_id,
                     id, name, category
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "Dispatch Assessment Test Trailer",
                 "TRAILER"
@@ -202,6 +214,7 @@ class DispatchManifestAssessmentIntegrationTest {
         UUID cargoSpaceId = UUID.randomUUID();
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -232,6 +245,7 @@ class DispatchManifestAssessmentIntegrationTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO loading_plans (
+                    organization_id,
                     id,
                     movement_id,
                     equipment_id,
@@ -239,10 +253,11 @@ class DispatchManifestAssessmentIntegrationTest {
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?,
+                VALUES (?, ?, ?, ?, ?,
                         CURRENT_TIMESTAMP,
                         CURRENT_TIMESTAMP)
                 """,
+                organizationId,
                 UUID.randomUUID(),
                 movement.id(),
                 equipmentId,
@@ -304,6 +319,7 @@ class DispatchManifestAssessmentIntegrationTest {
         generateIssuedManifest();
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 registerEquipment(),
                 MovementEquipmentRole.CARGO_CARRIER
@@ -378,6 +394,7 @@ class DispatchManifestAssessmentIntegrationTest {
         assertEquals(
                 ManifestStatus.SUPERSEDED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         original.id()
                 ).status()
         );
@@ -385,6 +402,7 @@ class DispatchManifestAssessmentIntegrationTest {
         assertEquals(
                 ManifestStatus.ISSUED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         replacement.id()
                 ).status()
         );
@@ -452,6 +470,7 @@ class DispatchManifestAssessmentIntegrationTest {
                 currentOperationalRevision();
 
         verificationService.complete(
+                organizationId,
                 movement.id(),
                 manifest.id(),
                 reviewerId,
@@ -529,6 +548,7 @@ class DispatchManifestAssessmentIntegrationTest {
         assertEquals(
                 ManifestStatus.SUPERSEDED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         original.id()
                 ).status()
         );
@@ -623,6 +643,7 @@ class DispatchManifestAssessmentIntegrationTest {
         UUID equipmentId = registerEquipment();
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -667,6 +688,7 @@ class DispatchManifestAssessmentIntegrationTest {
         UUID equipmentId = registerEquipment();
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -700,6 +722,7 @@ class DispatchManifestAssessmentIntegrationTest {
         UUID equipmentId = registerEquipment();
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -743,6 +766,7 @@ class DispatchManifestAssessmentIntegrationTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO cargo (
+                    organization_id,
                     id,
                     name,
                     weight_grams,
@@ -750,8 +774,9 @@ class DispatchManifestAssessmentIntegrationTest {
                     width_mm,
                     height_mm
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 cargoId,
                 "Revision Test Cargo",
                 25000L,
@@ -783,13 +808,15 @@ class DispatchManifestAssessmentIntegrationTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO loading_plan_cargo (
+                    organization_id,
                     id,
                     loading_plan_id,
                     cargo_id,
                     quantity
                 )
-                VALUES (?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 assignmentId,
                 findLoadingPlanId(),
                 cargoId,
@@ -1032,6 +1059,7 @@ class DispatchManifestAssessmentIntegrationTest {
         UUID equipmentId = registerEquipment();
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER

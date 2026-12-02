@@ -1,5 +1,9 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.ManifestLifecycle;
 import com.charron.api.movement.domain.ManifestStatus;
 import com.charron.api.movement.domain.Movement;
@@ -18,6 +22,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class ManifestIssuanceConcurrencyTest {
+
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+    }
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -51,7 +66,7 @@ class ManifestIssuanceConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         return movement;
     }
@@ -61,9 +76,10 @@ class ManifestIssuanceConcurrencyTest {
     ) {
 
         MovementManifest manifest =
-                manifestService.generateAndPersist(movementId);
+                manifestService.generateAndPersist(organizationId, movementId);
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 reviewerId,
                 "Concurrent issuance test review"
@@ -75,16 +91,16 @@ class ManifestIssuanceConcurrencyTest {
     private ManifestStatus status(UUID manifestId) {
 
         return lifecycleService
-                .getLifecycle(manifestId)
+                .getLifecycle(organizationId, manifestId)
                 .status();
     }
 
     private long countIssuedManifests(UUID movementId) {
 
-        return manifestRepository.findByMovementId(movementId)
+        return manifestRepository.findByMovementId(organizationId, movementId)
                 .stream()
                 .map(manifest ->
-                        lifecycleService.getLifecycle(manifest.id())
+                        lifecycleService.getLifecycle(organizationId, manifest.id())
                 )
                 .filter(ManifestLifecycle::isIssued)
                 .count();
@@ -110,6 +126,7 @@ class ManifestIssuanceConcurrencyTest {
 
             ManifestLifecycle lifecycle =
                     lifecycleService.issue(
+                            organizationId,
                             manifestId,
                             actorId,
                             "Concurrent issuance"
@@ -223,6 +240,7 @@ class ManifestIssuanceConcurrencyTest {
         assertEquals(
                 2,
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 ).size()
         );
@@ -270,6 +288,7 @@ class ManifestIssuanceConcurrencyTest {
             assertEquals(
                     3,
                     eventRepository.findByManifestId(
+                            organizationId,
                             older.id()
                     ).size()
             );
@@ -284,6 +303,7 @@ class ManifestIssuanceConcurrencyTest {
             assertEquals(
                     1,
                     eventRepository.findByManifestId(
+                            organizationId,
                             older.id()
                     ).size()
             );

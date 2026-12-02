@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
 import com.charron.api.movement.domain.MovementQualityVerification;
@@ -28,6 +30,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @Transactional
 @Rollback
 class LegacyVerificationEligibilityMigrationTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -64,6 +69,7 @@ class LegacyVerificationEligibilityMigrationTest {
 
     @BeforeEach
     void verifyIsolatedDatabase() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         assertEquals(
                 "charron_test",
@@ -95,7 +101,7 @@ class LegacyVerificationEligibilityMigrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         return movement;
     }
@@ -106,16 +112,19 @@ class LegacyVerificationEligibilityMigrationTest {
 
         MovementManifest manifest =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 manifestActorId,
                 "Legacy eligibility migration review"
         );
 
         lifecycleService.issue(
+                organizationId,
                 manifest.id(),
                 manifestActorId,
                 "Legacy eligibility migration issuance"
@@ -129,7 +138,7 @@ class LegacyVerificationEligibilityMigrationTest {
     ) {
 
         return movementRepository
-                .findOperationalRevision(movement.id())
+                .findOperationalRevision(organizationId, movement.id())
                 .orElseThrow(
                         () -> new MovementNotFoundException(
                                 movement.id()
@@ -143,6 +152,7 @@ class LegacyVerificationEligibilityMigrationTest {
     ) {
 
         return verificationService.complete(
+                organizationId,
                 movement.id(),
                 manifest.id(),
                 reviewerId,
@@ -159,6 +169,7 @@ class LegacyVerificationEligibilityMigrationTest {
 
         return verificationRepository
                 .existsForCurrentOperationalRevision(
+                        organizationId,
                         manifest.id()
                 );
     }
@@ -293,6 +304,7 @@ class LegacyVerificationEligibilityMigrationTest {
 
         assertTrue(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -320,6 +332,7 @@ class LegacyVerificationEligibilityMigrationTest {
 
         assertFalse(
                 verificationRepository.existsByManifestId(
+                        organizationId,
                         manifest.id()
                 )
         );
@@ -500,12 +513,14 @@ class LegacyVerificationEligibilityMigrationTest {
 
         var originalHistory =
                 verificationService.getHistory(
+                        organizationId,
                         movement.id(),
                         manifest.id()
                 );
 
         var originalLifecycleStatus =
                 lifecycleService.getLifecycle(
+                        organizationId,
                         manifest.id()
                 ).status();
 
@@ -521,6 +536,7 @@ class LegacyVerificationEligibilityMigrationTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );
@@ -529,6 +545,7 @@ class LegacyVerificationEligibilityMigrationTest {
 
         var updatedHistory =
                 verificationService.getHistory(
+                        organizationId,
                         movement.id(),
                         manifest.id()
                 );
@@ -556,12 +573,14 @@ class LegacyVerificationEligibilityMigrationTest {
         assertEquals(
                 originalLifecycleStatus,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         manifest.id()
                 ).status()
         );
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );

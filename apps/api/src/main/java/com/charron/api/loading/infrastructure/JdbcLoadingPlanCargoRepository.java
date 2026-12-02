@@ -1,4 +1,3 @@
-
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.application.LoadingPlanCargoRepository;
@@ -19,7 +18,7 @@ public class JdbcLoadingPlanCargoRepository
 
     private final JdbcTemplate jdbcTemplate;
 
-    private final RowMapper<LoadingPlanCargo> rowMapper =
+    private static final RowMapper<LoadingPlanCargo> ROW_MAPPER =
             (rs, rowNum) -> new LoadingPlanCargo(
                     rs.getObject("id", UUID.class),
                     rs.getObject("loading_plan_id", UUID.class),
@@ -29,17 +28,24 @@ public class JdbcLoadingPlanCargoRepository
                     rs.getTimestamp("updated_at").toInstant()
             );
 
-    public JdbcLoadingPlanCargoRepository(JdbcTemplate jdbcTemplate) {
+    public JdbcLoadingPlanCargoRepository(
+            JdbcTemplate jdbcTemplate
+    ) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 
     @Override
-    public void insert(LoadingPlanCargo cargoLine) {
+    public void insert(
+            UUID organizationId,
+            LoadingPlanCargo cargoLine
+    ) {
+
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(cargoLine);
 
-        jdbcTemplate.update(
-                """
+        int rows = jdbcTemplate.update("""
                 INSERT INTO loading_plan_cargo (
+                    organization_id,
                     id,
                     loading_plan_id,
                     cargo_id,
@@ -47,8 +53,9 @@ public class JdbcLoadingPlanCargoRepository
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
+                organizationId,
                 cargoLine.id(),
                 cargoLine.loadingPlanId(),
                 cargoLine.cargoId(),
@@ -56,75 +63,122 @@ public class JdbcLoadingPlanCargoRepository
                 Timestamp.from(cargoLine.createdAt()),
                 Timestamp.from(cargoLine.updatedAt())
         );
+
+        if (rows != 1) {
+            throw new IllegalStateException(
+                    "Expected exactly one loading plan cargo row"
+            );
+        }
     }
 
     @Override
-    public Optional<LoadingPlanCargo> findById(UUID id) {
-        return jdbcTemplate.query(
-                """
-                SELECT id, loading_plan_id, cargo_id,
-                       quantity, created_at, updated_at
+    public Optional<LoadingPlanCargo> findById(
+            UUID organizationId,
+            UUID id
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(id);
+
+        return jdbcTemplate.query("""
+                SELECT
+                    id,
+                    loading_plan_id,
+                    cargo_id,
+                    quantity,
+                    created_at,
+                    updated_at
                 FROM loading_plan_cargo
-                WHERE id = ?
+                WHERE organization_id = ?
+                  AND id = ?
                 """,
-                rowMapper,
+                ROW_MAPPER,
+                organizationId,
                 id
         ).stream().findFirst();
     }
 
     @Override
     public List<LoadingPlanCargo> findByLoadingPlanId(
+            UUID organizationId,
             UUID loadingPlanId
     ) {
-        return jdbcTemplate.query(
-                """
-                SELECT id, loading_plan_id, cargo_id,
-                       quantity, created_at, updated_at
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(loadingPlanId);
+
+        return jdbcTemplate.query("""
+                SELECT
+                    id,
+                    loading_plan_id,
+                    cargo_id,
+                    quantity,
+                    created_at,
+                    updated_at
                 FROM loading_plan_cargo
-                WHERE loading_plan_id = ?
+                WHERE organization_id = ?
+                  AND loading_plan_id = ?
                 ORDER BY created_at, id
                 """,
-                rowMapper,
+                ROW_MAPPER,
+                organizationId,
                 loadingPlanId
         );
     }
 
     @Override
     public boolean existsByLoadingPlanAndCargo(
+            UUID organizationId,
             UUID loadingPlanId,
             UUID cargoId
     ) {
-        Integer count = jdbcTemplate.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM loading_plan_cargo
-                WHERE loading_plan_id = ?
-                  AND cargo_id = ?
-                """,
-                Integer.class,
-                loadingPlanId,
-                cargoId
-        );
 
-        return count != null && count > 0;
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(loadingPlanId);
+        Objects.requireNonNull(cargoId);
+
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM loading_plan_cargo
+                            WHERE organization_id = ?
+                              AND loading_plan_id = ?
+                              AND cargo_id = ?
+                        )
+                        """,
+                        Boolean.class,
+                        organizationId,
+                        loadingPlanId,
+                        cargoId
+                )
+        );
     }
 
     @Override
-    public void updateQuantity(LoadingPlanCargo cargoLine) {
+    public void updateQuantity(
+            UUID organizationId,
+            LoadingPlanCargo cargoLine
+    ) {
+
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(cargoLine);
 
-        int updated = jdbcTemplate.update(
-                """
+        int updated = jdbcTemplate.update("""
                 UPDATE loading_plan_cargo
                 SET quantity = ?,
                     updated_at = ?
-                WHERE id = ?
+                WHERE organization_id = ?
+                  AND id = ?
                   AND loading_plan_id = ?
+                  AND cargo_id = ?
                 """,
                 cargoLine.quantity(),
                 Timestamp.from(cargoLine.updatedAt()),
+                organizationId,
                 cargoLine.id(),
-                cargoLine.loadingPlanId()
+                cargoLine.loadingPlanId(),
+                cargoLine.cargoId()
         );
 
         if (updated != 1) {
@@ -135,12 +189,20 @@ public class JdbcLoadingPlanCargoRepository
     }
 
     @Override
-    public void deleteById(UUID id) {
-        jdbcTemplate.update(
-                """
+    public void deleteById(
+            UUID organizationId,
+            UUID id
+    ) {
+
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(id);
+
+        jdbcTemplate.update("""
                 DELETE FROM loading_plan_cargo
-                WHERE id = ?
+                WHERE organization_id = ?
+                  AND id = ?
                 """,
+                organizationId,
                 id
         );
     }

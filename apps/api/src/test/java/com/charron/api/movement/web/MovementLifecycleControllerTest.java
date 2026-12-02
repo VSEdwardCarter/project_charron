@@ -1,5 +1,7 @@
 package com.charron.api.movement.web;
 
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import com.charron.api.movement.application.DispatchAuthorizationConflictException;
 import com.charron.api.movement.application.MovementNotFoundException;
 import com.charron.api.movement.application.MovementService;
@@ -21,6 +23,12 @@ import static org.mockito.Mockito.*;
 
 class MovementLifecycleControllerTest {
 
+    private final UUID organizationId = UUID.randomUUID();
+    private final OrganizationAuthorizationService authorizationService =
+            mock(OrganizationAuthorizationService.class);
+    private final CharronNativePrincipal principal = new CharronNativePrincipal(UUID.randomUUID());
+
+
     private MovementService service;
 
     private MovementController controller;
@@ -36,7 +44,7 @@ class MovementLifecycleControllerTest {
 
         service = mock(MovementService.class);
 
-        controller = new MovementController(service);
+        controller = new MovementController(service, authorizationService);
 
         exceptionHandler = new MovementExceptionHandler();
 
@@ -86,7 +94,7 @@ class MovementLifecycleControllerTest {
 
         when(
                 service.dispatch(
-                        movement.id(),
+                        organizationId, movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
                 )
@@ -94,7 +102,7 @@ class MovementLifecycleControllerTest {
 
         MovementResponse response =
                 controller.dispatch(
-                        movement.id(),
+                        organizationId, principal, movement.id(),
                         dispatchRequest()
                 );
 
@@ -114,7 +122,7 @@ class MovementLifecycleControllerTest {
         );
 
         verify(service).dispatch(
-                movement.id(),
+                organizationId, movement.id(),
                 authorizationId,
                 OPERATIONAL_REVISION
         );
@@ -141,13 +149,13 @@ class MovementLifecycleControllerTest {
 
         when(
                 service.transition(
-                        movement.id(),
+                        organizationId, movement.id(),
                         MovementStatus.IN_TRANSIT
                 )
         ).thenReturn(started);
 
         MovementResponse response =
-                controller.start(movement.id());
+                controller.start(organizationId, principal, movement.id());
 
         assertEquals(
                 MovementStatus.IN_TRANSIT,
@@ -155,7 +163,7 @@ class MovementLifecycleControllerTest {
         );
 
         verify(service).transition(
-                movement.id(),
+                organizationId, movement.id(),
                 MovementStatus.IN_TRANSIT
         );
 
@@ -184,13 +192,13 @@ class MovementLifecycleControllerTest {
 
         when(
                 service.transition(
-                        movement.id(),
+                        organizationId, movement.id(),
                         MovementStatus.COMPLETED
                 )
         ).thenReturn(completed);
 
         MovementResponse response =
-                controller.complete(movement.id());
+                controller.complete(organizationId, principal, movement.id());
 
         assertEquals(
                 MovementStatus.COMPLETED,
@@ -198,7 +206,7 @@ class MovementLifecycleControllerTest {
         );
 
         verify(service).transition(
-                movement.id(),
+                organizationId, movement.id(),
                 MovementStatus.COMPLETED
         );
 
@@ -221,13 +229,13 @@ class MovementLifecycleControllerTest {
 
         when(
                 service.transition(
-                        movement.id(),
+                        organizationId, movement.id(),
                         MovementStatus.CANCELLED
                 )
         ).thenReturn(cancelled);
 
         MovementResponse response =
-                controller.cancel(movement.id());
+                controller.cancel(organizationId, principal, movement.id());
 
         assertEquals(
                 MovementStatus.CANCELLED,
@@ -235,7 +243,7 @@ class MovementLifecycleControllerTest {
         );
 
         verify(service).transition(
-                movement.id(),
+                organizationId, movement.id(),
                 MovementStatus.CANCELLED
         );
 
@@ -352,7 +360,7 @@ class MovementLifecycleControllerTest {
 
         when(
                 service.dispatch(
-                        movement.id(),
+                        organizationId, movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
                 )
@@ -362,7 +370,7 @@ class MovementLifecycleControllerTest {
                 assertThrows(
                         MovementTransitionConflictException.class,
                         () -> controller.dispatch(
-                                movement.id(),
+                                organizationId, principal, movement.id(),
                                 dispatchRequest()
                         )
                 );
@@ -370,7 +378,7 @@ class MovementLifecycleControllerTest {
         assertSame(conflict, result);
 
         verify(service).dispatch(
-                movement.id(),
+                organizationId, movement.id(),
                 authorizationId,
                 OPERATIONAL_REVISION
         );
@@ -396,7 +404,7 @@ class MovementLifecycleControllerTest {
 
         when(
                 service.dispatch(
-                        movement.id(),
+                        organizationId, movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
                 )
@@ -406,7 +414,7 @@ class MovementLifecycleControllerTest {
                 assertThrows(
                         DispatchAuthorizationConflictException.class,
                         () -> controller.dispatch(
-                                movement.id(),
+                                organizationId, principal, movement.id(),
                                 dispatchRequest()
                         )
                 );
@@ -424,7 +432,7 @@ class MovementLifecycleControllerTest {
         );
 
         verify(service).dispatch(
-                movement.id(),
+                organizationId, movement.id(),
                 authorizationId,
                 OPERATIONAL_REVISION
         );
@@ -450,7 +458,7 @@ class MovementLifecycleControllerTest {
 
         when(
                 service.dispatch(
-                        movement.id(),
+                        organizationId, movement.id(),
                         authorizationId,
                         OPERATIONAL_REVISION
                 )
@@ -460,7 +468,7 @@ class MovementLifecycleControllerTest {
                 assertThrows(
                         DispatchAuthorizationConflictException.class,
                         () -> controller.dispatch(
-                                movement.id(),
+                                organizationId, principal, movement.id(),
                                 dispatchRequest()
                         )
                 );
@@ -473,7 +481,7 @@ class MovementLifecycleControllerTest {
         );
 
         verify(service).dispatch(
-                movement.id(),
+                organizationId, movement.id(),
                 authorizationId,
                 OPERATIONAL_REVISION
         );
@@ -575,7 +583,7 @@ class MovementLifecycleControllerTest {
 
         when(
                 service.dispatch(
-                        missingId,
+                        organizationId, missingId,
                         authorizationId,
                         OPERATIONAL_REVISION
                 )
@@ -585,7 +593,7 @@ class MovementLifecycleControllerTest {
                 assertThrows(
                         MovementNotFoundException.class,
                         () -> controller.dispatch(
-                                missingId,
+                                organizationId, principal, missingId,
                                 dispatchRequest()
                         )
                 );
@@ -593,7 +601,7 @@ class MovementLifecycleControllerTest {
         assertSame(exception, result);
 
         verify(service).dispatch(
-                missingId,
+                organizationId, missingId,
                 authorizationId,
                 OPERATIONAL_REVISION
         );

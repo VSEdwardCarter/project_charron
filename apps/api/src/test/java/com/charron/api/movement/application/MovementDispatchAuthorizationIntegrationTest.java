@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.loading.application.LoadingPlanService;
 import com.charron.api.loading.application.LoadingPlanCargoService;
 import com.charron.api.loading.application.LoadingPlanArrangementGenerationService;
@@ -36,6 +38,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class MovementDispatchAuthorizationIntegrationTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -102,6 +107,7 @@ class MovementDispatchAuthorizationIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         assertEquals(
                 "charron_test",
@@ -119,7 +125,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         equipmentId = registerEquipment(
                 "Dispatch Authorization Trailer"
@@ -153,12 +159,14 @@ class MovementDispatchAuthorizationIntegrationTest {
         );
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
         );
 
         loadingPlanId = loadingPlanService.create(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 cargoSpaceId
@@ -171,6 +179,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO cargo (
+                            organization_id,
                             id,
                             name,
                             weight_grams,
@@ -178,8 +187,9 @@ class MovementDispatchAuthorizationIntegrationTest {
                             width_mm,
                             height_mm
                         )
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
+                        organizationId,
                         cargoId,
                         "Dispatch Authorization Cargo",
                         25000L,
@@ -190,6 +200,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         );
 
         loadingPlanCargoService.addCargo(
+                organizationId,
                 loadingPlanId,
                 cargoId,
                 2
@@ -197,6 +208,7 @@ class MovementDispatchAuthorizationIntegrationTest {
 
         var arrangement =
                 arrangementGenerationService.generateAndSave(
+                        organizationId,
                         loadingPlanId
                 );
 
@@ -210,6 +222,7 @@ class MovementDispatchAuthorizationIntegrationTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent(),
                 "Test fixture requires a current issued manifest"
@@ -229,12 +242,14 @@ class MovementDispatchAuthorizationIntegrationTest {
                 jdbcTemplate.update(
                         """
                         INSERT INTO equipment (
+                            organization_id,
                             id,
                             name,
                             category
                         )
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         """,
+                        organizationId,
                         id,
                         name,
                         "TRAILER"
@@ -248,16 +263,19 @@ class MovementDispatchAuthorizationIntegrationTest {
 
         MovementManifest generated =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         lifecycleService.review(
+                organizationId,
                 generated.id(),
                 reviewerId,
                 "Dispatch authorization review"
         );
 
         lifecycleService.issue(
+                organizationId,
                 generated.id(),
                 issuerId,
                 "Dispatch authorization issuance"
@@ -269,7 +287,7 @@ class MovementDispatchAuthorizationIntegrationTest {
     private long currentOperationalRevision() {
 
         return movementRepository
-                .findOperationalRevision(movement.id())
+                .findOperationalRevision(organizationId, movement.id())
                 .orElseThrow(
                         () -> new MovementNotFoundException(
                                 movement.id()
@@ -280,7 +298,7 @@ class MovementDispatchAuthorizationIntegrationTest {
     private MovementStatus currentMovementStatus() {
 
         return movementRepository
-                .findById(movement.id())
+                .findById(organizationId, movement.id())
                 .orElseThrow()
                 .status();
     }
@@ -290,6 +308,7 @@ class MovementDispatchAuthorizationIntegrationTest {
     ) {
 
         verificationService.complete(
+                organizationId,
                 movement.id(),
                 target.id(),
                 reviewerId,
@@ -305,7 +324,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         completeVerification(manifest);
 
         DispatchAssessment assessment =
-                assessmentService.assess(movement.id());
+                assessmentService.assess(organizationId, movement.id());
 
         assertFalse(
                 assessment.hasBlockingFindings(),
@@ -317,6 +336,7 @@ class MovementDispatchAuthorizationIntegrationTest {
     private MovementDispatchAuthorization authorize() {
 
         return authorizationService.authorize(
+                organizationId,
                 movement.id(),
                 manifest.id(),
                 authorizedBy,
@@ -328,7 +348,7 @@ class MovementDispatchAuthorizationIntegrationTest {
     private long authorizationCount() {
 
         return authorizationRepository
-                .findByMovementId(movement.id())
+                .findByMovementId(organizationId, movement.id())
                 .size();
     }
 
@@ -484,6 +504,7 @@ class MovementDispatchAuthorizationIntegrationTest {
 
         var persisted =
                 authorizationRepository.findById(
+                        organizationId,
                         authorization.id()
                 ).orElseThrow();
 
@@ -500,6 +521,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertEquals(
                 authorization,
                 authorizationService.requireCurrentAuthorization(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -577,6 +599,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertConflict(
                 "OPERATIONAL_REVISION_CHANGED",
                 () -> authorizationService.authorize(
+                        organizationId,
                         movement.id(),
                         manifest.id(),
                         authorizedBy,
@@ -609,6 +632,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 "DISPATCH_AUTHORIZATION_REQUIRED",
                 () -> authorizationService
                         .requireCurrentAuthorization(
+                                organizationId,
                                 movement.id()
                         )
         );
@@ -637,6 +661,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertEquals(
                 ManifestStatus.SUPERSEDED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         manifest.id()
                 ).status()
         );
@@ -644,6 +669,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertEquals(
                 ManifestStatus.ISSUED,
                 lifecycleService.getLifecycle(
+                        organizationId,
                         replacement.id()
                 ).status()
         );
@@ -654,6 +680,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 "DISPATCH_AUTHORIZATION_STALE",
                 () -> authorizationService
                         .requireCurrentAuthorization(
+                                organizationId,
                                 movement.id()
                         )
         );
@@ -661,6 +688,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertEquals(
                 originalAuthorization,
                 authorizationRepository.findById(
+                        organizationId,
                         originalAuthorization.id()
                 ).orElseThrow()
         );
@@ -698,6 +726,7 @@ class MovementDispatchAuthorizationIntegrationTest {
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );
@@ -710,6 +739,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 "DISPATCH_AUTHORIZATION_STALE",
                 () -> authorizationService
                         .requireCurrentAuthorization(
+                                organizationId,
                                 movement.id()
                         )
         );
@@ -717,6 +747,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertEquals(
                 originalAuthorization,
                 authorizationRepository.findById(
+                        organizationId,
                         originalAuthorization.id()
                 ).orElseThrow()
         );
@@ -756,6 +787,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertEquals(
                 replacementAuthorization,
                 authorizationService.requireCurrentAuthorization(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -767,6 +799,7 @@ class MovementDispatchAuthorizationIntegrationTest {
 
         var history =
                 authorizationService.getHistory(
+                        organizationId,
                         movement.id()
                 );
 
@@ -820,6 +853,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertEquals(
                 authorization,
                 authorizationService.requireCurrentAuthorization(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -868,6 +902,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 "DISPATCH_AUTHORIZATION_REQUIRED",
                 () -> authorizationService
                         .requireCurrentAuthorization(
+                                organizationId,
                                 movement.id()
                         )
         );
@@ -919,6 +954,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 assertEquals(
                         authorization,
                         authorizationRepository.findById(
+                                organizationId,
                                 authorization.id()
                         ).orElseThrow()
                 );
@@ -931,6 +967,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 assertTrue(
                         authorizationRepository
                                 .findForOperationalRevision(
+                                        organizationId,
                                         movement.id(),
                                         manifest.id(),
                                         currentOperationalRevision()
@@ -938,7 +975,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                 );
 
                 assertTrue(
-                        assessmentService.assess(movement.id())
+                        assessmentService.assess(organizationId, movement.id())
                                 .findings()
                                 .stream()
                                 .anyMatch(finding ->
@@ -970,6 +1007,7 @@ class MovementDispatchAuthorizationIntegrationTest {
         assertEquals(
                 authorization,
                 authorizationService.requireCurrentAuthorization(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -984,6 +1022,7 @@ class MovementDispatchAuthorizationIntegrationTest {
 
         DispatchAuthorizationContext beforeVerification =
                 authorizationService.getReviewContext(
+                        organizationId,
                         movement.id()
                 );
 
@@ -995,6 +1034,7 @@ class MovementDispatchAuthorizationIntegrationTest {
 
         DispatchAuthorizationContext afterVerification =
                 authorizationService.getReviewContext(
+                        organizationId,
                         movement.id()
                 );
 
@@ -1079,6 +1119,7 @@ class MovementDispatchAuthorizationIntegrationTest {
                                 );
 
                                 authorizationService.authorize(
+                                        organizationId,
                                         movement.id(),
                                         manifest.id(),
                                         authorizedBy,

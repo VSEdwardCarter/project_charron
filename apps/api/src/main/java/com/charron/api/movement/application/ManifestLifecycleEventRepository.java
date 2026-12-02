@@ -9,23 +9,33 @@ import java.util.UUID;
 public interface ManifestLifecycleEventRepository {
 
     /**
-     * Persists a new immutable lifecycle event.
+     * Persists a new immutable lifecycle event within
+     * the specified organization.
+     *
      * Existing events must never be overwritten.
      */
-    void save(ManifestLifecycleEvent event);
+    void save(
+            UUID organizationId,
+            ManifestLifecycleEvent event
+    );
 
     /**
-     * Retrieves an individual lifecycle event.
+     * Retrieves an individual organization-owned
+     * lifecycle event.
      */
-    Optional<ManifestLifecycleEvent> findById(UUID eventId);
+    Optional<ManifestLifecycleEvent> findById(
+            UUID organizationId,
+            UUID eventId
+    );
 
     /**
      * Retrieves the complete lifecycle history
-     * for a manifest in chronological order.
+     * for an organization-owned manifest in chronological order.
      *
-     * Returns an empty list when no events exist.
+     * Returns an empty list when no matching events exist.
      */
     List<ManifestLifecycleEvent> findByManifestId(
+            UUID organizationId,
             UUID manifestId
     );
 }

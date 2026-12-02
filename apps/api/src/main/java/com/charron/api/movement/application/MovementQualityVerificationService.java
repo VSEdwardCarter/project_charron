@@ -18,24 +18,16 @@ import java.util.UUID;
 public class MovementQualityVerificationService {
 
     public enum VerificationStatus {
-
         NOT_ELIGIBLE,
-
         VERIFICATION_REQUIRED,
-
         REVERIFICATION_REQUIRED,
-
         VERIFIED
     }
 
     private final MovementRepository movementRepository;
-
     private final MovementManifestRepository manifestRepository;
-
     private final ManifestLifecycleService lifecycleService;
-
     private final MovementManifestService manifestService;
-
     private final MovementQualityVerificationRepository verificationRepository;
 
     public MovementQualityVerificationService(
@@ -45,24 +37,16 @@ public class MovementQualityVerificationService {
             MovementManifestService manifestService,
             MovementQualityVerificationRepository verificationRepository
     ) {
-        this.movementRepository =
-                Objects.requireNonNull(movementRepository);
-
-        this.manifestRepository =
-                Objects.requireNonNull(manifestRepository);
-
-        this.lifecycleService =
-                Objects.requireNonNull(lifecycleService);
-
-        this.manifestService =
-                Objects.requireNonNull(manifestService);
-
-        this.verificationRepository =
-                Objects.requireNonNull(verificationRepository);
+        this.movementRepository = Objects.requireNonNull(movementRepository);
+        this.manifestRepository = Objects.requireNonNull(manifestRepository);
+        this.lifecycleService = Objects.requireNonNull(lifecycleService);
+        this.manifestService = Objects.requireNonNull(manifestService);
+        this.verificationRepository = Objects.requireNonNull(verificationRepository);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public MovementQualityVerification complete(
+            UUID organizationId,
             UUID movementId,
             UUID manifestId,
             UUID reviewerId,
@@ -76,6 +60,7 @@ public class MovementQualityVerificationService {
             String remarks
     ) {
 
+        Objects.requireNonNull(organizationId);
         Objects.requireNonNull(reviewerId, "Reviewer ID is required");
 
         if (expectedOperationalRevision < 0) {
@@ -84,21 +69,18 @@ public class MovementQualityVerificationService {
                     "Expected operational revision cannot be negative"
             );
         }
-        // Serialize verification with operational changes
-        // and manifest lifecycle transitions.
-        movementRepository.findByIdForUpdate(movementId)
+
+        movementRepository
+                .findByIdForUpdate(organizationId, movementId)
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );
 
-        long currentRevision =
-                movementRepository
-                        .findOperationalRevision(movementId)
-                        .orElseThrow(
-                                () -> new MovementNotFoundException(
-                                        movementId
-                                )
-                        );
+        long currentRevision = movementRepository
+                .findOperationalRevision(organizationId, movementId)
+                .orElseThrow(
+                        () -> new MovementNotFoundException(movementId)
+                );
 
         if (currentRevision != expectedOperationalRevision) {
 
@@ -109,9 +91,12 @@ public class MovementQualityVerificationService {
             );
         }
 
-        requireManifest(movementId, manifestId);
+        requireManifest(organizationId, movementId, manifestId);
 
-        var lifecycle = lifecycleService.getLifecycle(manifestId);
+        var lifecycle = lifecycleService.getLifecycle(
+                organizationId,
+                manifestId
+        );
 
         if (lifecycle.status() != ManifestStatus.ISSUED) {
 
@@ -121,13 +106,14 @@ public class MovementQualityVerificationService {
             );
         }
 
-        var freshness = manifestService.assessFreshness(manifestId);
+        var freshness = manifestService.assessFreshness(
+                organizationId,
+                manifestId
+        );
 
         if (!freshness.isCurrent()) {
 
-            throw new ManifestFreshnessConflictException(
-                    freshness
-            );
+            throw new ManifestFreshnessConflictException(freshness);
         }
 
         MovementQualityVerification verification =
@@ -145,20 +131,27 @@ public class MovementQualityVerificationService {
                         remarks
                 );
 
-        verificationRepository.save(verification);
+        verificationRepository.save(
+                organizationId,
+                verification
+        );
 
         return verification;
     }
 
     @Transactional(readOnly = true)
     public List<MovementQualityVerification> getHistory(
+            UUID organizationId,
             UUID movementId,
             UUID manifestId
     ) {
 
-        requireManifest(movementId, manifestId);
+        requireManifest(organizationId, movementId, manifestId);
 
-        return verificationRepository.findByManifestId(manifestId);
+        return verificationRepository.findByManifestId(
+                organizationId,
+                manifestId
+        );
     }
 
     @Transactional(
@@ -166,26 +159,24 @@ public class MovementQualityVerificationService {
             isolation = Isolation.REPEATABLE_READ
     )
     public QualityVerificationContext getReviewContext(
+            UUID organizationId,
             UUID movementId,
             UUID manifestId
     ) {
 
-        requireManifest(movementId, manifestId);
+        requireManifest(organizationId, movementId, manifestId);
 
-        long operationalRevision =
-                movementRepository
-                        .findOperationalRevision(movementId)
-                        .orElseThrow(
-                                () -> new MovementNotFoundException(
-                                        movementId
-                                )
-                        );
-
-        VerificationStatus status =
-                getVerificationStatus(
-                        movementId,
-                        manifestId
+        long operationalRevision = movementRepository
+                .findOperationalRevision(organizationId, movementId)
+                .orElseThrow(
+                        () -> new MovementNotFoundException(movementId)
                 );
+
+        VerificationStatus status = getVerificationStatus(
+                organizationId,
+                movementId,
+                manifestId
+        );
 
         return new QualityVerificationContext(
                 movementId,
@@ -200,33 +191,45 @@ public class MovementQualityVerificationService {
             isolation = Isolation.REPEATABLE_READ
     )
     public VerificationStatus getVerificationStatus(
+            UUID organizationId,
             UUID movementId,
             UUID manifestId
     ) {
 
-        requireManifest(movementId, manifestId);
+        requireManifest(organizationId, movementId, manifestId);
 
-        var lifecycle =
-                lifecycleService.getLifecycle(manifestId);
+        var lifecycle = lifecycleService.getLifecycle(
+                organizationId,
+                manifestId
+        );
 
         if (lifecycle.status() != ManifestStatus.ISSUED) {
+
             return VerificationStatus.NOT_ELIGIBLE;
         }
 
-        var freshness =
-                manifestService.assessFreshness(manifestId);
+        var freshness = manifestService.assessFreshness(
+                organizationId,
+                manifestId
+        );
 
         if (!freshness.isCurrent()) {
+
             return VerificationStatus.NOT_ELIGIBLE;
         }
 
-        if (verificationRepository
-                .existsForCurrentOperationalRevision(manifestId)) {
+        if (verificationRepository.existsForCurrentOperationalRevision(
+                organizationId,
+                manifestId
+        )) {
 
             return VerificationStatus.VERIFIED;
         }
 
-        if (verificationRepository.existsByManifestId(manifestId)) {
+        if (verificationRepository.existsByManifestId(
+                organizationId,
+                manifestId
+        )) {
 
             return VerificationStatus.REVERIFICATION_REQUIRED;
         }
@@ -235,11 +238,15 @@ public class MovementQualityVerificationService {
     }
 
     private MovementManifest requireManifest(
+            UUID organizationId,
             UUID movementId,
             UUID manifestId
     ) {
 
-        return manifestRepository.findById(manifestId)
+        Objects.requireNonNull(organizationId);
+
+        return manifestRepository
+                .findById(organizationId, manifestId)
                 .filter(manifest ->
                         manifest.movementId().equals(movementId)
                 )

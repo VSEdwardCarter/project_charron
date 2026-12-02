@@ -1,4 +1,3 @@
-
 package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.EquipmentModification;
@@ -11,22 +10,34 @@ import java.util.List;
 
 public interface EquipmentModificationRepository {
 
-    void insert(EquipmentModification modification);
+    void insert(
+            UUID organizationId,
+            EquipmentModification modification
+    );
 
-    Optional<EquipmentModification> findById(UUID modificationId);
-
-    void insertEvent(EquipmentModificationEvent event);
-
-    List<EquipmentModificationEvent> findEventsByModificationId(
+    Optional<EquipmentModification> findById(
+            UUID organizationId,
             UUID modificationId
     );
 
-    List<EquipmentModification> findByEquipmentId(UUID equipmentId);
+    void insertEvent(
+            UUID organizationId,
+            EquipmentModificationEvent event
+    );
+
+    List<EquipmentModificationEvent> findEventsByModificationId(
+            UUID organizationId,
+            UUID modificationId
+    );
+
+    List<EquipmentModification> findByEquipmentId(
+            UUID organizationId,
+            UUID equipmentId
+    );
 
     boolean markRemoved(
+            UUID organizationId,
             UUID modificationId,
             Instant removedAt
     );
-
-
 }

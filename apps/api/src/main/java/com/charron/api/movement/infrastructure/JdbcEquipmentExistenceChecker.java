@@ -1,10 +1,10 @@
-
 package com.charron.api.movement.infrastructure;
 
 import com.charron.api.movement.application.EquipmentExistenceChecker;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.Objects;
 import java.util.UUID;
 
 @Repository
@@ -13,18 +13,35 @@ public class JdbcEquipmentExistenceChecker
 
     private final JdbcTemplate jdbcTemplate;
 
-    public JdbcEquipmentExistenceChecker(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+    public JdbcEquipmentExistenceChecker(
+            JdbcTemplate jdbcTemplate
+    ) {
+        this.jdbcTemplate =
+                Objects.requireNonNull(jdbcTemplate);
     }
 
     @Override
-    public boolean existsById(UUID equipmentId) {
-        Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM equipment WHERE id = ?",
-                Integer.class,
-                equipmentId
-        );
+    public boolean existsById(
+            UUID organizationId,
+            UUID equipmentId
+    ) {
 
-        return count != null && count > 0;
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(equipmentId);
+
+        return Boolean.TRUE.equals(
+                jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM equipment
+                            WHERE organization_id = ?
+                              AND id = ?
+                        )
+                        """,
+                        Boolean.class,
+                        organizationId,
+                        equipmentId
+                )
+        );
     }
 }

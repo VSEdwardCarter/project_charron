@@ -1,5 +1,9 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementManifest;
 
@@ -19,6 +23,17 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class MovementManifestRollbackTest {
+
+    private UUID organizationId;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+    }
+
 
     @Autowired
     private MovementManifestService service;
@@ -60,18 +75,20 @@ class MovementManifestRollbackTest {
 
         Movement movement = createMovement();
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         MovementManifest rolledBack =
                 nestedTransaction().execute(status -> {
 
                     MovementManifest manifest =
                             service.generateAndPersist(
+                                    organizationId,
                                     movement.id()
                             );
 
                     assertTrue(
                             manifestRepository.findById(
+                                    organizationId,
                                     manifest.id()
                             ).isPresent()
                     );
@@ -85,6 +102,7 @@ class MovementManifestRollbackTest {
 
         assertTrue(
                 manifestRepository.findById(
+                        organizationId,
                         rolledBack.id()
                 ).isEmpty()
         );
@@ -92,6 +110,7 @@ class MovementManifestRollbackTest {
         assertEquals(
                 0,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
@@ -102,12 +121,13 @@ class MovementManifestRollbackTest {
 
         Movement movement = createMovement();
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         nestedTransaction().executeWithoutResult(status -> {
 
             MovementManifest manifest =
                     service.generateAndPersist(
+                            organizationId,
                             movement.id()
                     );
 
@@ -117,13 +137,14 @@ class MovementManifestRollbackTest {
         });
 
         MovementManifest persisted =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(1, persisted.version());
 
         assertEquals(
                 1,
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).size()
         );
@@ -134,15 +155,16 @@ class MovementManifestRollbackTest {
 
         Movement movement = createMovement();
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         MovementManifest first =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         nestedTransaction().executeWithoutResult(status -> {
 
             MovementManifest second =
                     service.generateAndPersist(
+                            organizationId,
                             movement.id()
                     );
 
@@ -154,6 +176,7 @@ class MovementManifestRollbackTest {
         assertEquals(
                 first,
                 manifestRepository.findLatestByMovementId(
+                        organizationId,
                         movement.id()
                 ).orElseThrow()
         );
@@ -161,6 +184,7 @@ class MovementManifestRollbackTest {
         assertEquals(
                 1,
                 manifestRepository.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).size()
         );
@@ -171,15 +195,16 @@ class MovementManifestRollbackTest {
 
         Movement movement = createMovement();
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
-        service.generateAndPersist(movement.id());
+        service.generateAndPersist(organizationId, movement.id());
 
         MovementManifest rolledBack =
                 nestedTransaction().execute(status -> {
 
                     MovementManifest manifest =
                             service.generateAndPersist(
+                                    organizationId,
                                     movement.id()
                             );
 
@@ -193,7 +218,7 @@ class MovementManifestRollbackTest {
         assertNotNull(rolledBack);
 
         MovementManifest replacement =
-                service.generateAndPersist(movement.id());
+                service.generateAndPersist(organizationId, movement.id());
 
         assertEquals(2, replacement.version());
 
@@ -205,12 +230,14 @@ class MovementManifestRollbackTest {
         assertEquals(
                 2,
                 manifestRepository.findLatestVersion(
+                        organizationId,
                         movement.id()
                 )
         );
 
         assertTrue(
                 manifestRepository.findById(
+                        organizationId,
                         rolledBack.id()
                 ).isEmpty()
         );

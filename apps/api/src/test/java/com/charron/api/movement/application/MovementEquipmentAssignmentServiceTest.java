@@ -1,4 +1,3 @@
-
 package com.charron.api.movement.application;
 
 import com.charron.api.movement.domain.Movement;
@@ -18,6 +17,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class MovementEquipmentAssignmentServiceTest {
+
+    private final UUID organizationId = UUID.randomUUID();
 
     private MovementEquipmentAssignmentRepository assignmentRepository;
     private MovementRepository movementRepository;
@@ -57,18 +58,19 @@ class MovementEquipmentAssignmentServiceTest {
                 Instant.parse("2026-12-02T15:00:00Z")
         );
 
-        when(equipmentExistenceChecker.existsById(equipmentId))
+        when(equipmentExistenceChecker.existsById(organizationId, equipmentId))
                 .thenReturn(true);
     }
 
 
     @Test
     void assignsEquipmentToExistingMovement() {
-        when(movementRepository.findByIdForUpdate(movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.of(movement));
 
         MovementEquipmentAssignment assignment =
                 service.assign(
+                        organizationId,
                         movementId,
                         equipmentId,
                         MovementEquipmentRole.POWER_UNIT
@@ -83,17 +85,18 @@ class MovementEquipmentAssignmentServiceTest {
         assertNotNull(assignment.id());
         assertNotNull(assignment.assignedAt());
 
-        verify(assignmentRepository).insert(assignment);
+        verify(assignmentRepository).insert(organizationId, assignment);
     }
 
     @Test
     void rejectsAssignmentForUnknownMovement() {
-        when(movementRepository.findByIdForUpdate(movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
                 () -> service.assign(
+                        organizationId,
                         movementId,
                         equipmentId,
                         MovementEquipmentRole.POWER_UNIT
@@ -101,16 +104,17 @@ class MovementEquipmentAssignmentServiceTest {
         );
 
         verify(assignmentRepository, never())
-                .insert(any());
+                .insert(eq(organizationId), any());
     }
 
     @Test
     void rejectsDuplicateAssignment() {
-        when(movementRepository.findByIdForUpdate(movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.of(movement));
 
         when(assignmentRepository
                 .existsByMovementAndEquipmentAndRole(
+                        organizationId,
                         movementId,
                         equipmentId,
                         MovementEquipmentRole.POWER_UNIT
@@ -120,6 +124,7 @@ class MovementEquipmentAssignmentServiceTest {
         assertThrows(
                 DuplicateMovementEquipmentAssignmentException.class,
                 () -> service.assign(
+                        organizationId,
                         movementId,
                         equipmentId,
                         MovementEquipmentRole.POWER_UNIT
@@ -127,12 +132,12 @@ class MovementEquipmentAssignmentServiceTest {
         );
 
         verify(assignmentRepository, never())
-                .insert(any());
+                .insert(eq(organizationId), any());
     }
 
     @Test
     void retrievesAssignmentsForMovement() {
-        when(movementRepository.findById(movementId))
+        when(movementRepository.findById(organizationId, movementId))
                 .thenReturn(Optional.of(movement));
 
         MovementEquipmentAssignment assignment =
@@ -142,11 +147,11 @@ class MovementEquipmentAssignmentServiceTest {
                         MovementEquipmentRole.CARGO_CARRIER
                 );
 
-        when(assignmentRepository.findByMovementId(movementId))
+        when(assignmentRepository.findByMovementId(organizationId, movementId))
                 .thenReturn(List.of(assignment));
 
         List<MovementEquipmentAssignment> results =
-                service.findByMovementId(movementId);
+                service.findByMovementId(organizationId, movementId);
 
         assertEquals(1, results.size());
         assertEquals(assignment, results.getFirst());
@@ -154,32 +159,33 @@ class MovementEquipmentAssignmentServiceTest {
 
     @Test
     void rejectsRetrievalForUnknownMovement() {
-        when(movementRepository.findById(movementId))
+        when(movementRepository.findById(organizationId, movementId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> service.findByMovementId(movementId)
+                () -> service.findByMovementId(organizationId, movementId)
         );
 
         verify(assignmentRepository, never())
-                .findByMovementId(any());
+                .findByMovementId(eq(organizationId), any());
     }
 
 
     @Test
     void rejectsAssignmentForUnknownEquipment() {
-        when(movementRepository.findByIdForUpdate(movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.of(movement));
 
         UUID unknownEquipmentId = UUID.randomUUID();
 
-        when(equipmentExistenceChecker.existsById(unknownEquipmentId))
+        when(equipmentExistenceChecker.existsById(organizationId, unknownEquipmentId))
                 .thenReturn(false);
 
         assertThrows(
                 EquipmentNotFoundException.class,
                 () -> service.assign(
+                        organizationId,
                         movementId,
                         unknownEquipmentId,
                         MovementEquipmentRole.POWER_UNIT
@@ -187,21 +193,22 @@ class MovementEquipmentAssignmentServiceTest {
         );
 
         verify(assignmentRepository, never())
-                .insert(any());
+                .insert(eq(organizationId), any());
     }
 
     @Test
     void translatesDatabaseDuplicateConflict() {
-        when(movementRepository.findByIdForUpdate(movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.of(movement));
 
         doThrow(new DuplicateKeyException(
                 "Duplicate movement equipment assignment"
-        )).when(assignmentRepository).insert(any());
+        )).when(assignmentRepository).insert(eq(organizationId), any());
 
         assertThrows(
                 DuplicateMovementEquipmentAssignmentException.class,
                 () -> service.assign(
+                        organizationId,
                         movementId,
                         equipmentId,
                         MovementEquipmentRole.POWER_UNIT

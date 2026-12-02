@@ -8,22 +8,34 @@ import java.util.UUID;
 
 public interface MovementManifestRepository {
 
-    void save(MovementManifest manifest);
+    void save(
+            UUID organizationId,
+            MovementManifest manifest
+    );
 
-    Optional<MovementManifest> findById(UUID manifestId);
+    Optional<MovementManifest> findById(
+            UUID organizationId,
+            UUID manifestId
+    );
 
     Optional<MovementManifest> findByMovementIdAndVersion(
+            UUID organizationId,
             UUID movementId,
             int version
     );
 
     Optional<MovementManifest> findLatestByMovementId(
+            UUID organizationId,
             UUID movementId
     );
 
     List<MovementManifest> findByMovementId(
+            UUID organizationId,
             UUID movementId
     );
 
-    int findLatestVersion(UUID movementId);
+    int findLatestVersion(
+            UUID organizationId,
+            UUID movementId
+    );
 }

@@ -1,6 +1,6 @@
-
 package com.charron.api.movement.infrastructure;
 
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.movement.domain.MovementEquipmentAssignment;
 import com.charron.api.movement.domain.MovementEquipmentRole;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class JdbcMovementEquipmentAssignmentRepositoryTest {
+    private UUID organizationId;
+
 
     @Autowired
     private JdbcMovementEquipmentAssignmentRepository repository;
@@ -33,6 +35,7 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
         movementId = UUID.randomUUID();
         equipmentId = UUID.randomUUID();
 
@@ -41,13 +44,14 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO movements (
-                    id, reference, origin, destination,
+                    organization_id, id, reference, origin, destination,
                     planned_departure, planned_arrival,
                     status, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                movementId,
+                organizationId,
+                        movementId,
                 "TEST-" + movementId,
                 "Denver, CO",
                 "Dallas, TX",
@@ -61,11 +65,12 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO equipment (
-                    id, name, category
+                    organization_id, id, name, category
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
                 """,
-                equipmentId,
+                organizationId,
+                        equipmentId,
                 "Test Tractor",
                 "TRACTOR"
         );
@@ -88,9 +93,9 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
         MovementEquipmentAssignment assignment =
                 assignment(MovementEquipmentRole.POWER_UNIT);
 
-        repository.insert(assignment);
+        repository.insert(organizationId, assignment);
 
-        assertTrue(repository.findById(assignment.id()).isPresent());
+        assertTrue(repository.findById(organizationId, assignment.id()).isPresent());
     }
 
     @Test
@@ -98,10 +103,10 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
         MovementEquipmentAssignment assignment =
                 assignment(MovementEquipmentRole.POWER_UNIT);
 
-        repository.insert(assignment);
+        repository.insert(organizationId, assignment);
 
         MovementEquipmentAssignment found =
-                repository.findById(assignment.id()).orElseThrow();
+                repository.findById(organizationId, assignment.id()).orElseThrow();
 
         assertEquals(assignment, found);
     }
@@ -109,14 +114,14 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
     @Test
     void retrievesAssignmentsByMovementId() {
         repository.insert(
-                assignment(MovementEquipmentRole.POWER_UNIT)
+                organizationId, assignment(MovementEquipmentRole.POWER_UNIT)
         );
 
         repository.insert(
-                assignment(MovementEquipmentRole.CARGO_CARRIER)
+                organizationId, assignment(MovementEquipmentRole.CARGO_CARRIER)
         );
 
-        var results = repository.findByMovementId(movementId);
+        var results = repository.findByMovementId(organizationId, movementId);
 
         assertEquals(2, results.size());
         assertTrue(results.stream().allMatch(
@@ -129,11 +134,11 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
         MovementEquipmentAssignment assignment =
                 assignment(MovementEquipmentRole.POWER_UNIT);
 
-        repository.insert(assignment);
+        repository.insert(organizationId, assignment);
 
         assertTrue(
                 repository.existsByMovementAndEquipmentAndRole(
-                        movementId,
+                        organizationId, movementId,
                         equipmentId,
                         MovementEquipmentRole.POWER_UNIT
                 )
@@ -141,7 +146,7 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
 
         assertFalse(
                 repository.existsByMovementAndEquipmentAndRole(
-                        movementId,
+                        organizationId, movementId,
                         equipmentId,
                         MovementEquipmentRole.SUPPORT
                 )
@@ -151,13 +156,13 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
     @Test
     void rejectsDuplicateAssignment() {
         repository.insert(
-                assignment(MovementEquipmentRole.POWER_UNIT)
+                organizationId, assignment(MovementEquipmentRole.POWER_UNIT)
         );
 
         assertThrows(
                 DataIntegrityViolationException.class,
                 () -> repository.insert(
-                        assignment(MovementEquipmentRole.POWER_UNIT)
+                        organizationId, assignment(MovementEquipmentRole.POWER_UNIT)
                 )
         );
     }
@@ -175,7 +180,7 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.insert(invalid)
+                () -> repository.insert(organizationId, invalid)
         );
     }
 
@@ -192,7 +197,7 @@ class JdbcMovementEquipmentAssignmentRepositoryTest {
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> repository.insert(invalid)
+                () -> repository.insert(organizationId, invalid)
         );
     }
 }

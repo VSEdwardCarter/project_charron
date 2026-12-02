@@ -23,10 +23,7 @@ public class JdbcManifestLifecycleEventRepository
     public JdbcManifestLifecycleEventRepository(
             JdbcTemplate jdbcTemplate
     ) {
-        this.jdbcTemplate = Objects.requireNonNull(
-                jdbcTemplate,
-                "JdbcTemplate is required"
-        );
+        this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 
     private static final RowMapper<ManifestLifecycleEvent>
@@ -46,14 +43,15 @@ public class JdbcManifestLifecycleEventRepository
             );
 
     @Override
-    public void save(ManifestLifecycleEvent event) {
+    public void save(
+            UUID organizationId,
+            ManifestLifecycleEvent event
+    ) {
 
-        Objects.requireNonNull(
-                event,
-                "Manifest lifecycle event is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(event);
 
-        jdbcTemplate.update("""
+        int rows = jdbcTemplate.update("""
                 INSERT INTO manifest_lifecycle_events (
                     id,
                     manifest_id,
@@ -63,79 +61,104 @@ public class JdbcManifestLifecycleEventRepository
                     recorded_at,
                     remarks
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                SELECT
+                    ?,
+                    mm.id,
+                    ?,
+                    ?,
+                    ?,
+                    ?,
+                    ?
+                FROM movement_manifests mm
+                JOIN movements m ON m.id = mm.movement_id
+                WHERE m.organization_id = ?
+                  AND mm.id = ?
                 """,
                 event.id(),
-                event.manifestId(),
                 event.previousStatus().name(),
                 event.newStatus().name(),
                 event.actorId(),
                 Timestamp.from(event.recordedAt()),
-                event.remarks()
+                event.remarks(),
+                organizationId,
+                event.manifestId()
         );
+
+        if (rows != 1) {
+            throw new IllegalStateException(
+                    "Manifest not found in organization"
+            );
+        }
     }
 
     @Override
     public Optional<ManifestLifecycleEvent> findById(
+            UUID organizationId,
             UUID eventId
     ) {
 
-        Objects.requireNonNull(
-                eventId,
-                "Event ID is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(eventId);
 
-        List<ManifestLifecycleEvent> results =
-                jdbcTemplate.query("""
-                        SELECT
-                            id,
-                            manifest_id,
-                            previous_status,
-                            new_status,
-                            actor_id,
-                            recorded_at,
-                            remarks
-                        FROM manifest_lifecycle_events
-                        WHERE id = ?
-                        """,
-                        EVENT_ROW_MAPPER,
-                        eventId
-                );
-
-        return results.stream().findFirst();
+        return jdbcTemplate.query("""
+                SELECT
+                    e.id,
+                    e.manifest_id,
+                    e.previous_status,
+                    e.new_status,
+                    e.actor_id,
+                    e.recorded_at,
+                    e.remarks
+                FROM manifest_lifecycle_events e
+                JOIN movement_manifests mm
+                  ON mm.id = e.manifest_id
+                JOIN movements m
+                  ON m.id = mm.movement_id
+                WHERE m.organization_id = ?
+                  AND e.id = ?
+                """,
+                EVENT_ROW_MAPPER,
+                organizationId,
+                eventId
+        ).stream().findFirst();
     }
 
     @Override
     public List<ManifestLifecycleEvent> findByManifestId(
+            UUID organizationId,
             UUID manifestId
     ) {
 
-        Objects.requireNonNull(
-                manifestId,
-                "Manifest ID is required"
-        );
+        Objects.requireNonNull(organizationId);
+        Objects.requireNonNull(manifestId);
 
         return jdbcTemplate.query("""
                 SELECT
-                    id,
-                    manifest_id,
-                    previous_status,
-                    new_status,
-                    actor_id,
-                    recorded_at,
-                    remarks
-                FROM manifest_lifecycle_events
-                WHERE manifest_id = ?
+                    e.id,
+                    e.manifest_id,
+                    e.previous_status,
+                    e.new_status,
+                    e.actor_id,
+                    e.recorded_at,
+                    e.remarks
+                FROM manifest_lifecycle_events e
+                JOIN movement_manifests mm
+                  ON mm.id = e.manifest_id
+                JOIN movements m
+                  ON m.id = mm.movement_id
+                WHERE m.organization_id = ?
+                  AND mm.id = ?
                 ORDER BY
-                    recorded_at ASC,
-                    CASE previous_status
+                    e.recorded_at ASC,
+                    CASE e.previous_status
                         WHEN 'DRAFT' THEN 1
                         WHEN 'REVIEWED' THEN 2
                         WHEN 'ISSUED' THEN 3
                     END ASC,
-                    id ASC
+                    e.id ASC
                 """,
                 EVENT_ROW_MAPPER,
+                organizationId,
                 manifestId
         );
     }

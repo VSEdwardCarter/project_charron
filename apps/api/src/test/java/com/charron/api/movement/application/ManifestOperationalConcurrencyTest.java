@@ -1,5 +1,7 @@
 package com.charron.api.movement.application;
 
+import com.charron.api.support.OrganizationTestFixture;
+
 import com.charron.api.movement.domain.ManifestChangeType;
 import com.charron.api.movement.domain.ManifestFreshnessStatus;
 import com.charron.api.movement.domain.ManifestStatus;
@@ -24,6 +26,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class ManifestOperationalConcurrencyTest {
+
+    private UUID organizationId;
+
 
     @Autowired
     private MovementRepository movementRepository;
@@ -62,6 +67,7 @@ class ManifestOperationalConcurrencyTest {
 
     @BeforeEach
     void setUp() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
 
         movement = Movement.plan(
                 "TEST-MANIFEST-OPERATIONAL-" + UUID.randomUUID(),
@@ -71,17 +77,19 @@ class ManifestOperationalConcurrencyTest {
                 Instant.parse("2026-12-02T08:00:00Z")
         );
 
-        movementRepository.save(movement);
+        movementRepository.save(organizationId, movement);
 
         equipmentId = UUID.randomUUID();
 
         jdbcTemplate.update(
                 """
                 INSERT INTO equipment (
+                    organization_id,
                     id, name, category
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
                 """,
+                organizationId,
                 equipmentId,
                 "Manifest Concurrency Test Trailer",
                 "TRAILER"
@@ -106,10 +114,12 @@ class ManifestOperationalConcurrencyTest {
 
         MovementManifest manifest =
                 manifestService.generateAndPersist(
+                        organizationId,
                         movement.id()
                 );
 
         lifecycleService.review(
+                organizationId,
                 manifest.id(),
                 reviewerId,
                 "Operational concurrency review"
@@ -121,6 +131,7 @@ class ManifestOperationalConcurrencyTest {
     private void assignEquipment() {
 
         assignmentService.assign(
+                organizationId,
                 movement.id(),
                 equipmentId,
                 MovementEquipmentRole.CARGO_CARRIER
@@ -130,7 +141,7 @@ class ManifestOperationalConcurrencyTest {
     private ManifestStatus status(UUID manifestId) {
 
         return lifecycleService
-                .getLifecycle(manifestId)
+                .getLifecycle(organizationId, manifestId)
                 .status();
     }
 
@@ -139,6 +150,7 @@ class ManifestOperationalConcurrencyTest {
         try {
 
             lifecycleService.issue(
+                    organizationId,
                     manifestId,
                     issuerId,
                     "Operational concurrency issuance"
@@ -330,6 +342,7 @@ class ManifestOperationalConcurrencyTest {
         assertEquals(
                 1,
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 ).size()
         );
@@ -337,6 +350,7 @@ class ManifestOperationalConcurrencyTest {
         assertEquals(
                 1,
                 assignmentService.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).size()
         );
@@ -344,12 +358,13 @@ class ManifestOperationalConcurrencyTest {
         assertEquals(
                 manifest,
                 manifestRepository.findById(
+                        organizationId,
                         manifest.id()
                 ).orElseThrow()
         );
 
         var assessment =
-                manifestService.assessFreshness(manifest.id());
+                manifestService.assessFreshness(organizationId, manifest.id());
 
         assertEquals(
                 ManifestFreshnessStatus.STALE,
@@ -383,6 +398,7 @@ class ManifestOperationalConcurrencyTest {
 
         assertTrue(
                 assignmentService.findByMovementId(
+                        organizationId,
                         movement.id()
                 ).isEmpty()
         );
@@ -390,12 +406,14 @@ class ManifestOperationalConcurrencyTest {
         assertEquals(
                 2,
                 eventRepository.findByManifestId(
+                        organizationId,
                         manifest.id()
                 ).size()
         );
 
         assertTrue(
                 manifestService.assessFreshness(
+                        organizationId,
                         manifest.id()
                 ).isCurrent()
         );
@@ -427,6 +445,7 @@ class ManifestOperationalConcurrencyTest {
                             .executeWithoutResult(status -> {
 
                                 lifecycleService.issue(
+                                        organizationId,
                                         manifest.id(),
                                         issuerId,
                                         "Issue before modification"
@@ -477,6 +496,7 @@ class ManifestOperationalConcurrencyTest {
             assertEquals(
                     manifest,
                     manifestRepository.findById(
+                            organizationId,
                             manifest.id()
                     ).orElseThrow()
             );
@@ -484,6 +504,7 @@ class ManifestOperationalConcurrencyTest {
             assertEquals(
                     2,
                     eventRepository.findByManifestId(
+                            organizationId,
                             manifest.id()
                     ).size()
             );
@@ -491,12 +512,14 @@ class ManifestOperationalConcurrencyTest {
             assertEquals(
                     1,
                     assignmentService.findByMovementId(
+                            organizationId,
                             movement.id()
                     ).size()
             );
 
             assertTrue(
                     manifestService.assessFreshness(
+                            organizationId,
                             manifest.id()
                     ).isStale()
             );

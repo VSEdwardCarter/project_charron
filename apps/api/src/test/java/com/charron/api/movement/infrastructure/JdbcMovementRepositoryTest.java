@@ -1,6 +1,8 @@
-
 package com.charron.api.movement.infrastructure;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementStatus;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class JdbcMovementRepositoryTest {
+    private UUID organizationId;
+
+    @BeforeEach
+    void createOrganization() {
+        organizationId = OrganizationTestFixture.create(jdbcTemplate);
+    }
+
+    @AfterEach
+    void deleteOrganization() {
+        OrganizationTestFixture.delete(jdbcTemplate, organizationId);
+    }
+
+
 
     @Autowired
     private JdbcMovementRepository repository;
@@ -53,7 +68,7 @@ class JdbcMovementRepositoryTest {
             Instant timestamp
     ) {
         return repository.updateStatus(
-                movement.id(),
+                organizationId, movement.id(),
                 expected,
                 target,
                 timestamp
@@ -65,9 +80,9 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
-            Movement restored = repository.findById(movement.id())
+            Movement restored = repository.findById(organizationId, movement.id())
                     .orElseThrow();
 
             assertEquals(movement.id(), restored.id());
@@ -87,7 +102,7 @@ class JdbcMovementRepositoryTest {
     @Test
     void returnsEmptyForUnknownMovement() {
         assertTrue(
-                repository.findById(UUID.randomUUID()).isEmpty()
+                repository.findById(organizationId, UUID.randomUUID()).isEmpty()
         );
     }
 
@@ -96,10 +111,10 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             assertTrue(
-                    repository.findAll().stream()
+                    repository.findAll(organizationId).stream()
                             .anyMatch(item ->
                                     item.id().equals(movement.id())
                             )
@@ -114,14 +129,14 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         assertFalse(
-                repository.existsByReference(movement.reference())
+                repository.existsByReference(organizationId, movement.reference())
         );
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             assertTrue(
-                    repository.existsByReference(movement.reference())
+                    repository.existsByReference(organizationId, movement.reference())
             );
         } finally {
             deleteMovement(movement);
@@ -141,14 +156,14 @@ class JdbcMovementRepositoryTest {
         );
 
         try {
-            repository.save(first);
+            repository.save(organizationId, first);
 
             assertThrows(
                     DuplicateKeyException.class,
-                    () -> repository.save(second)
+                    () -> repository.save(organizationId, second)
             );
 
-            assertTrue(repository.findById(second.id()).isEmpty());
+            assertTrue(repository.findById(organizationId, second.id()).isEmpty());
         } finally {
             deleteMovement(first);
             deleteMovement(second);
@@ -160,7 +175,7 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             Instant updatedAt = movement.updatedAt().plusSeconds(1);
 
@@ -171,7 +186,7 @@ class JdbcMovementRepositoryTest {
                     updatedAt
             ));
 
-            Movement restored = repository.findById(movement.id())
+            Movement restored = repository.findById(organizationId, movement.id())
                     .orElseThrow();
 
             assertEquals(MovementStatus.DISPATCHED, restored.status());
@@ -188,7 +203,7 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             Instant t1 = movement.updatedAt().plusSeconds(1);
             Instant t2 = t1.plusSeconds(1);
@@ -215,7 +230,7 @@ class JdbcMovementRepositoryTest {
                     t3
             ));
 
-            Movement restored = repository.findById(movement.id())
+            Movement restored = repository.findById(organizationId, movement.id())
                     .orElseThrow();
 
             assertEquals(MovementStatus.COMPLETED, restored.status());
@@ -230,7 +245,7 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             boolean updated = transition(
                     movement,
@@ -243,7 +258,7 @@ class JdbcMovementRepositoryTest {
 
             assertEquals(
                     MovementStatus.PLANNED,
-                    repository.findById(movement.id()).orElseThrow().status()
+                    repository.findById(organizationId, movement.id()).orElseThrow().status()
             );
         } finally {
             deleteMovement(movement);
@@ -255,7 +270,7 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             Instant t1 = movement.updatedAt().plusSeconds(1);
             Instant t2 = t1.plusSeconds(1);
@@ -274,7 +289,7 @@ class JdbcMovementRepositoryTest {
                     t2
             ));
 
-            Movement restored = repository.findById(movement.id())
+            Movement restored = repository.findById(organizationId, movement.id())
                     .orElseThrow();
 
             assertEquals(MovementStatus.DISPATCHED, restored.status());
@@ -288,7 +303,7 @@ class JdbcMovementRepositoryTest {
     void returnsFalseForNonexistentMovement() {
         assertFalse(
                 repository.updateStatus(
-                        UUID.randomUUID(),
+                        organizationId, UUID.randomUUID(),
                         MovementStatus.PLANNED,
                         MovementStatus.DISPATCHED,
                         Instant.now()
@@ -301,7 +316,7 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             assertThrows(
                     IllegalArgumentException.class,
@@ -315,7 +330,7 @@ class JdbcMovementRepositoryTest {
 
             assertEquals(
                     MovementStatus.PLANNED,
-                    repository.findById(movement.id()).orElseThrow().status()
+                    repository.findById(organizationId, movement.id()).orElseThrow().status()
             );
         } finally {
             deleteMovement(movement);
@@ -327,7 +342,7 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             Instant t1 = movement.updatedAt().plusSeconds(10);
             Instant earlier = movement.updatedAt().plusSeconds(5);
@@ -346,7 +361,7 @@ class JdbcMovementRepositoryTest {
                     earlier
             ));
 
-            Movement restored = repository.findById(movement.id())
+            Movement restored = repository.findById(organizationId, movement.id())
                     .orElseThrow();
 
             assertEquals(MovementStatus.DISPATCHED, restored.status());
@@ -361,7 +376,7 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             assertTrue(transition(
                     movement,
@@ -372,7 +387,7 @@ class JdbcMovementRepositoryTest {
 
             assertEquals(
                     MovementStatus.CANCELLED,
-                    repository.findById(movement.id()).orElseThrow().status()
+                    repository.findById(organizationId, movement.id()).orElseThrow().status()
             );
         } finally {
             deleteMovement(movement);
@@ -385,7 +400,7 @@ class JdbcMovementRepositoryTest {
         Movement movement = createMovement();
 
         try {
-            repository.save(movement);
+            repository.save(organizationId, movement);
 
             TransactionTemplate transaction =
                     new TransactionTemplate(transactionManager);
@@ -393,7 +408,7 @@ class JdbcMovementRepositoryTest {
             transaction.executeWithoutResult(status -> {
 
                 Movement locked = repository
-                        .findByIdForUpdate(movement.id())
+                        .findByIdForUpdate(organizationId, movement.id())
                         .orElseThrow();
 
                 assertEquals(movement, locked);
@@ -409,7 +424,7 @@ class JdbcMovementRepositoryTest {
 
         assertThrows(
                 IllegalTransactionStateException.class,
-                () -> repository.findByIdForUpdate(UUID.randomUUID())
+                () -> repository.findByIdForUpdate(organizationId, UUID.randomUUID())
         );
     }
 
@@ -423,7 +438,7 @@ class JdbcMovementRepositoryTest {
 
             assertTrue(
                     repository.findByIdForUpdate(
-                            UUID.randomUUID()
+                            organizationId, UUID.randomUUID()
                     ).isEmpty()
             );
         });
