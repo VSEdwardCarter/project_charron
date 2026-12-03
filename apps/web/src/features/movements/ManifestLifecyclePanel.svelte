@@ -24,10 +24,6 @@
         manifestId: string
     } = $props()
 
-    // Temporary development identity.
-    // Replace with authenticated user identity before production.
-    const DEVELOPMENT_ACTOR_ID =
-        '00000000-0000-4000-8000-000000000001'
 
     let lifecycle = $state<ManifestLifecycle | null>(null)
     let freshness = $state<ManifestFreshnessAssessment | null>(null)
@@ -102,7 +98,6 @@
         try {
 
             const request = {
-                actorId: DEVELOPMENT_ACTOR_ID,
                 remarks: remarks.trim() || null
             }
 
@@ -300,9 +295,9 @@
                     </ul>
                 {/if}
 
-                <p class="mt-2">
-                    Review and issuance are unavailable.
-                    Generate a new manifest if operational data has changed.
+                <p class="text-xs text-slate-400">
+                    Review and issuance are attributed to your
+                    authenticated CHARRON account.
                 </p>
 
             </div>

@@ -1,3 +1,4 @@
+import { operationalContext, checkOperationalResponse } from '../auth/session'
 import {
     ApiError,
     readApiError,
@@ -119,6 +120,11 @@ export class ApiClient {
         options: ApiRequestOptions = {}
     ): Promise<T> {
 
+        const context = operationalContext()
+        if (!/^\/api\/(equipment|cargo|movements|loading-plans|loading|vehicles)(?:\/|$|\?)/.test(path)) {
+            throw new ApiError('Unsupported operational API path', 400, 'INVALID_API_PATH')
+        }
+        const scopedPath = `/api/organizations/${encodeURIComponent(context.organizationId)}${path.slice(4)}`
         const hasBody = body !== undefined
 
         const request: RequestInit = {
@@ -132,7 +138,12 @@ export class ApiClient {
 
             signal: options.signal,
 
-            credentials: 'same-origin'
+            credentials: 'same-origin',
+            redirect: 'manual'
+        }
+
+        if (method !== 'GET') {
+            ;(request.headers as Headers).set(context.csrf.headerName, context.csrf.token)
         }
 
         if (method === 'GET') {
@@ -148,9 +159,11 @@ export class ApiClient {
         }
 
         const response = await fetch(
-            `${this.baseUrl}${path}`,
+            `${this.baseUrl}${scopedPath}`,
             request
         )
+
+        checkOperationalResponse(response, context)
 
         if (!response.ok) {
 
@@ -188,7 +201,9 @@ export class ApiClient {
             )
         }
 
-        return (await response.json()) as T
+        const result = (await response.json()) as T
+        checkOperationalResponse(response, context)
+        return result
     }
 
     // ========================================================

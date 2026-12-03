@@ -13,6 +13,7 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -26,6 +27,9 @@ public class CharronAuthenticationSuccessHandler
             LoggerFactory.getLogger(
                     CharronAuthenticationSuccessHandler.class
             );
+
+    @Value("${charron.auth.oauth-success-url:}")
+    private String oauthSuccessUrl = "";
 
     private final ExternalIdentityRepository
             externalIdentityRepository;
@@ -183,7 +187,11 @@ public class CharronAuthenticationSuccessHandler
                 authenticatedAt
         );
 
-        writeSuccessResponse(response);
+        if (!oauthSuccessUrl.isBlank()) {
+            response.sendRedirect(oauthSuccessUrl);
+        } else {
+            writeSuccessResponse(response);
+        }
     }
 
     private void handleNativeAuthentication(

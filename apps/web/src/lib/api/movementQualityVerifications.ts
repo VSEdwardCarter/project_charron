@@ -31,7 +31,6 @@ export interface MovementQualityVerification
 export interface QualityVerificationRequest
     extends QualityVerificationChecks {
 
-    reviewerId: string
     expectedOperationalRevision: number
     remarks: string | null
 }

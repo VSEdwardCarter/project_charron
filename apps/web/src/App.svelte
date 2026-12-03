@@ -1,4 +1,68 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
+  import LoginPage from './features/auth/LoginPage.svelte'
+  import {
+    getSession, getProviders, selectedOrganization, chooseOrganization,
+    initializeOperationalContext, clearOperationalContext, logout,
+    SESSION_EXPIRED, type Session, type OrganizationAccess,
+    type AuthenticationProviders,
+  } from './lib/auth/session'
+
+  let session: Session | null = $state(null)
+  let organization: OrganizationAccess | null = $state(null)
+  let providers: AuthenticationProviders | null = $state(null)
+  let initializing = $state(true)
+  let initializationError = $state('')
+  let signingOut = $state(false)
+  let signOutError = $state('')
+  let expired = $state(false)
+
+  async function initialize(): Promise<void> {
+    initializing = true
+    initializationError = ''
+    clearOperationalContext()
+    try {
+      session = await getSession()
+      if (session) {
+        organization = selectedOrganization(session)
+        if (organization) await initializeOperationalContext(organization.id)
+      } else {
+        providers = await getProviders()
+      }
+    } catch (failure) {
+      initializationError = failure instanceof Error ? failure.message : 'Unable to initialize CHARRON.'
+    } finally {
+      initializing = false
+    }
+  }
+
+  onMount(() => {
+    const handleExpiration = () => {
+      clearOperationalContext()
+      expired = true
+    }
+    window.addEventListener(SESSION_EXPIRED, handleExpiration)
+    void initialize()
+    return () => window.removeEventListener(SESSION_EXPIRED, handleExpiration)
+  })
+
+  function selectOrganization(id: string): void {
+    if (session) chooseOrganization(session, id)
+  }
+
+  async function signOut(): Promise<void> {
+    signingOut = true
+    signOutError = ''
+    try {
+      await logout()
+      window.location.reload()
+    } catch (failure) {
+      signOutError = failure instanceof Error ? failure.message : 'Sign-out failed.'
+    } finally {
+      signingOut = false
+    }
+  }
+
   import RoadmapSection from './features/overview/RoadmapSection.svelte'
   import AboutPage from './features/about/AboutPage.svelte'
   import Header from './lib/components/layout/Header.svelte'
@@ -28,8 +92,44 @@
   />
 </svelte:head>
 
+{#if initializing || initializationError || expired || signingOut || signOutError}
+  <main class="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
+    <section class="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 p-8">
+      <h1 class="text-xl font-semibold">CHARRON</h1>
+      {#if expired}
+        <p class="mt-4 text-slate-300">Your operational session has expired.</p>
+        <button class="mt-5 rounded-lg bg-emerald-600 px-4 py-2" onclick={() => window.location.reload()}>Continue</button>
+      {:else if initializationError}
+        <p role="alert" class="mt-4 text-red-300">{initializationError}</p>
+        <button class="mt-5 rounded-lg bg-emerald-600 px-4 py-2" onclick={initialize}>Retry</button>
+      {:else if signOutError}
+        <p role="alert" class="mt-4 text-red-300">{signOutError}</p>
+        <button class="mt-5 rounded-lg bg-emerald-600 px-4 py-2" onclick={signOut}>Retry sign-out</button>
+      {:else}
+        <p class="mt-4 text-slate-400" role="status">{signingOut ? 'Signing out…' : 'Loading session…'}</p>
+      {/if}
+    </section>
+  </main>
+{:else if !session}
+  {#if providers}<LoginPage {providers} />{/if}
+{:else if !organization}
+  <main class="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
+    <section class="w-full max-w-lg rounded-xl border border-slate-800 bg-slate-900 p-8">
+      <h1 class="text-2xl font-semibold">Choose your organization</h1>
+      <p class="mt-2 text-sm text-slate-400">Signed in as {session.displayName}</p>
+      {#each session.organizations as org (org.id)}
+        <button class="mt-4 flex w-full justify-between rounded-lg border border-slate-700 p-4 text-left hover:border-emerald-500" onclick={() => selectOrganization(org.id)}>
+          <span>{org.name}</span><span class="text-sm text-slate-400">{org.role}</span>
+        </button>
+      {:else}
+        <p class="mt-5 text-slate-300">No active organization membership is available. Contact your organization administrator.</p>
+      {/each}
+      <button class="mt-6 rounded-lg border border-slate-700 px-4 py-2" onclick={signOut}>Sign out</button>
+    </section>
+  </main>
+{:else}
 <div class="min-h-screen bg-slate-950 text-slate-100">
-  <Header />
+  <Header {session} {organization} onSelectOrganization={selectOrganization} onLogout={signOut} />
 
   <div class="flex min-h-[calc(100vh-4rem)]">
     <Sidebar
@@ -119,3 +219,4 @@
     </main>
   </div>
 </div>
+{/if}

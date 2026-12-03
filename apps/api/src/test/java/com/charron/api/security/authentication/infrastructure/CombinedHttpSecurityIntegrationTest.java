@@ -107,12 +107,12 @@ class CombinedHttpSecurityIntegrationTest {
     }
 
     @Test
-    void redirectsUnauthenticatedRequestsToCharronLogin()
+    void rejectsUnauthenticatedApiRequests()
             throws Exception {
 
         mockMvc.perform(get("/api/equipment"))
-                .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/login"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"));
     }
 
     @Test

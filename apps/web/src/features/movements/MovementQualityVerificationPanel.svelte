@@ -30,9 +30,6 @@
         movementId: string
     } = $props()
 
-    // Temporary development reviewer identity.
-    const DEVELOPMENT_REVIEWER_ID =
-        '00000000-0000-4000-8000-000000000002'
 
     const checklist: {
         key: keyof QualityVerificationChecks
@@ -418,7 +415,6 @@
                 selectedMovementId,
                 selectedManifestId,
                 {
-                    reviewerId: DEVELOPMENT_REVIEWER_ID,
                     expectedOperationalRevision,
                     ...submittedChecks,
                     remarks: submittedRemarks
@@ -905,11 +901,9 @@
 
             </button>
 
-            <p class="mt-3 text-xs text-amber-400">
-
-                Development mode — authenticated reviewer
-                identity is not yet implemented.
-
+            <p class="mt-3 text-xs text-slate-400">
+                Quality verification is attributed to your
+                authenticated CHARRON account.
             </p>
 
             <p class="mt-2 text-xs text-slate-400">

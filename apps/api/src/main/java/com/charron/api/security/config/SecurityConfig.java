@@ -13,13 +13,17 @@ import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import jakarta.servlet.DispatcherType;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import com.charron.api.security.authentication.infrastructure.ActiveAccountFilter;
 import com.charron.api.security.identity.application.UserRepository;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 
 @Configuration
 @EnableWebSecurity
@@ -91,11 +95,35 @@ public class SecurityConfig {
                     }
 
                     authorize
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/auth/csrf",
+                                    "/api/auth/providers"
+                            )
+                            .permitAll();
+
+                    authorize
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/auth/session"
+                            )
+                            .authenticated();
+
+                    authorize
                             .requestMatchers("/api/organizations/*/**")
                             .authenticated();
 
                     authorize.anyRequest().denyAll();
                 })
+
+                .exceptionHandling(exceptions -> exceptions
+                        .defaultAuthenticationEntryPointFor(
+                                new HttpStatusEntryPoint(
+                                        HttpStatus.UNAUTHORIZED
+                                ),
+                                AnyRequestMatcher.INSTANCE
+                        )
+                )
 
                 .formLogin(form -> form
 

@@ -214,6 +214,7 @@ class EquipmentControllerTest {
                                 organizationId
                         )
                 )
-                .andExpect(status().is3xxRedirection());
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"));
     }
 }

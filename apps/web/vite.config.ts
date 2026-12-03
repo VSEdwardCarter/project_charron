@@ -1,7 +1,11 @@
-
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
+
+const backend = {
+  target: 'http://localhost:8080',
+  changeOrigin: true,
+}
 
 export default defineConfig({
   plugins: [
@@ -10,10 +14,10 @@ export default defineConfig({
   ],
   server: {
     proxy: {
-      '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
+      '/api': backend,
+      '/login': backend,
+      '/logout': backend,
+      '/oauth2': backend,
     },
   },
 })

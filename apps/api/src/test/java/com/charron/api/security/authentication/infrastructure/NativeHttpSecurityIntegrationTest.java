@@ -116,12 +116,12 @@ class NativeHttpSecurityIntegrationTest {
     }
 
     @Test
-    void redirectsUnauthenticatedOperationalRequest()
+    void rejectsUnauthenticatedOperationalRequest()
             throws Exception {
 
         mockMvc.perform(get("/api/equipment"))
-                .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/login"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"));
     }
 
     @Test
@@ -319,9 +319,9 @@ class NativeHttpSecurityIntegrationTest {
 
         assertTrue(session.isInvalid());
 
-        mockMvc.perform(get("/api/equipment"))
-                .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/login"));
+        mockMvc.perform(get("/api/auth/session"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"));
     }
 
     @Test
@@ -329,8 +329,22 @@ class NativeHttpSecurityIntegrationTest {
             throws Exception {
 
         mockMvc.perform(get("/swagger-ui.html"))
-                .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/login"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"));
+
+        MockHttpSession session = authenticate();
+
+        mockMvc.perform(
+                        get("/swagger-ui.html")
+                                .session(session)
+                )
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(
+                        get("/v3/api-docs")
+                                .session(session)
+                )
+                .andExpect(status().isForbidden());
     }
 
     private MockHttpSession authenticate()

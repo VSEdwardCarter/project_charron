@@ -25,10 +25,7 @@
         movementId: string
     } = $props()
 
-    // Temporary development identity.
-    // Replace with authenticated principal before production.
-    const DEVELOPMENT_AUTHORIZER_ID =
-        '00000000-0000-4000-8000-000000000003'
+
 
     // ========================================================
     // Workspace state
@@ -476,7 +473,6 @@
                 selectedMovementId,
                 {
                     expectedManifestId,
-                    authorizedBy: DEVELOPMENT_AUTHORIZER_ID,
                     expectedOperationalRevision,
                     remarks: submittedRemarks
                 }
@@ -1115,12 +1111,9 @@
 
             </button>
 
-            <p class="mt-3 text-xs text-amber-400">
-
-                Development mode — authenticated authorizing
-                individual identity and permissions are not yet
-                implemented.
-
+            <p class="mt-3 text-xs text-slate-400">
+                Dispatch authorization is attributed to your
+                authenticated CHARRON account.
             </p>
 
             <p class="mt-2 text-xs text-slate-400">

@@ -110,7 +110,6 @@ export interface ManifestFreshnessAssessment {
 }
 
 export interface ManifestTransitionRequest {
-    actorId: string
     remarks: string | null
 }
 

@@ -23,7 +23,6 @@ export interface MovementDispatchAuthorization {
 
 export interface DispatchAuthorizationRequest {
     expectedManifestId: string
-    authorizedBy: string
     expectedOperationalRevision: number
     remarks: string | null
 }
