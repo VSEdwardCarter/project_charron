@@ -99,10 +99,14 @@ public final class ActiveAccountFilter
                     principal.getUserId()
             );
 
-            response.sendRedirect(
-                    request.getContextPath() + "/login?error"
+            response.setStatus(
+                    HttpServletResponse.SC_UNAUTHORIZED
             );
 
+            response.setHeader(
+                    "Cache-Control",
+                    "no-store"
+            );
             return;
         }
 

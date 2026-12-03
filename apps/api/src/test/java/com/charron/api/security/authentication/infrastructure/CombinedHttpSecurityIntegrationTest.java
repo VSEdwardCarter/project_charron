@@ -283,4 +283,50 @@ class CombinedHttpSecurityIntegrationTest {
 
         return session;
     }
+
+    @Test
+    void discoversBothAuthenticationProviders()
+            throws Exception {
+
+        mockMvc.perform(get("/api/auth/providers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nativeAuthentication")
+                        .value(true))
+                .andExpect(jsonPath("$.google")
+                        .value(true))
+                .andExpect(header().string(
+                        "Cache-Control",
+                        containsString("no-store")
+                ));
+    }
+
+    @Test
+    void discoversSessionAfterNativeAuthentication()
+            throws Exception {
+
+        MockHttpSession session = authenticateNative();
+
+        mockMvc.perform(
+                        get("/api/auth/session")
+                                .session(session)
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId")
+                        .value(userId.toString()))
+                .andExpect(jsonPath("$.email")
+                        .value(email))
+                .andExpect(header().string(
+                        "Cache-Control",
+                        containsString("no-store")
+                ));
+    }
+
+    @Test
+    void rejectsAnonymousSessionDiscoveryWithGoogleEnabled()
+            throws Exception {
+
+        mockMvc.perform(get("/api/auth/session"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"));
+    }
 }

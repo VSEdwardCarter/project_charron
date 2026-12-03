@@ -621,11 +621,15 @@ class NativeHttpSecurityIntegrationTest {
         assertEquals(1, updated);
 
         mockMvc.perform(
-                        get("/api/equipment")
+                        get("/api/auth/session")
                                 .session(session)
                 )
-                .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/login?error"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string(
+                        "Cache-Control",
+                        "no-store"
+                ));
 
         assertTrue(session.isInvalid());
     }
