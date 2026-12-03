@@ -30,10 +30,9 @@
 
     let name = $state('')
     let type = $state<CargoSpaceType>('ENCLOSED')
-    let length = $state('')
-    let width = $state('')
-    let height = $state('')
-
+    let length = $state<number | undefined>(undefined)
+    let width = $state<number | undefined>(undefined)
+    let height = $state<number | undefined>(undefined)
 
     function createDemoPlacements(
         cargoSpaceId: string
@@ -101,21 +100,25 @@
         }
     }
 
-    function feetToMm(value: string, field: string): number {
-        const parsed = Number(value)
+    function feetToMm(
+        value: number | undefined,
+        field: string
+    ): number {
 
-        if (!value.trim() ||
-            !Number.isFinite(parsed) ||
-            parsed <= 0) {
+        if (value === undefined ||
+            !Number.isFinite(value) ||
+            value <= 0) {
+
             throw new Error(
                 `${field} must be greater than zero.`
             )
         }
 
-        const millimeters = Math.round(parsed * MM_PER_FOOT)
+        const millimeters = Math.round(value * MM_PER_FOOT)
 
         if (!Number.isSafeInteger(millimeters) ||
             millimeters <= 0) {
+
             throw new Error(
                 `${field} is outside the supported range.`
             )
@@ -144,9 +147,9 @@
     function resetForm(): void {
         name = ''
         type = 'ENCLOSED'
-        length = ''
-        width = ''
-        height = ''
+        length = undefined
+        width = undefined
+        height = undefined
         formError = null
     }
 
@@ -168,10 +171,10 @@
             const usableWidthMm =
                 feetToMm(width, 'Usable width')
 
-            const usableHeightMm = height.trim()
-                ? feetToMm(height, 'Usable height')
-                : null
-
+            const usableHeightMm = height === undefined
+                ? null
+                : feetToMm(height, 'Usable height')
+            
             if (type === 'ENCLOSED' &&
                 usableHeightMm === null) {
                 throw new Error(
