@@ -6,6 +6,7 @@ import com.charron.api.fleet.domain.EquipmentCategory;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.support.OrganizationTestFixture;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,7 +17,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.UUID;
@@ -30,7 +32,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "security-test"})
-@Transactional
 class EquipmentControllerTest {
 
     @Autowired
@@ -41,6 +42,9 @@ class EquipmentControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private UUID organizationId;
     private UUID otherOrganizationId;
@@ -130,6 +134,29 @@ class EquipmentControllerTest {
         );
 
         return equipmentId;
+    }
+
+    @AfterEach
+    void tearDown() {
+
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> {
+
+                    OrganizationTestFixture.deleteOperationalFixtures(
+                            jdbcTemplate,
+                            organizationId
+                    );
+
+                    OrganizationTestFixture.deleteOperationalFixtures(
+                            jdbcTemplate,
+                            otherOrganizationId
+                    );
+
+                    OrganizationTestFixture.deleteUserFixture(
+                            jdbcTemplate,
+                            userId
+                    );
+                });
     }
 
     @Test

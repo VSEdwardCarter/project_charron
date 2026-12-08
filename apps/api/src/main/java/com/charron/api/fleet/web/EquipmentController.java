@@ -12,6 +12,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -43,6 +44,7 @@ public class EquipmentController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public List<EquipmentResponse> findAll(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal
@@ -85,6 +87,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/{id}/specifications")
+    @Transactional(readOnly = true)
     public ResponseEntity<EquipmentSpecificationsResponse> findSpecifications(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -108,6 +111,7 @@ public class EquipmentController {
     }
 
     @PutMapping("/{id}/specifications")
+    @Transactional
     public EquipmentSpecificationsResponse saveSpecifications(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -179,6 +183,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/{id}/capabilities")
+    @Transactional(readOnly = true)
     public ResponseEntity<Set<EquipmentCapability>> findCapabilities(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -203,6 +208,7 @@ public class EquipmentController {
 
     @PostMapping("/{id}/capabilities")
     @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public void addCapability(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -242,6 +248,7 @@ public class EquipmentController {
 
     @DeleteMapping("/{id}/capabilities/{capability}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
     public void removeCapability(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -272,6 +279,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/{id}/configurations")
+    @Transactional(readOnly = true)
     public ResponseEntity<List<EquipmentConfigurationResponse>> findConfigurations(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -299,6 +307,7 @@ public class EquipmentController {
 
     @PostMapping("/{id}/configurations")
     @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public EquipmentConfigurationResponse createConfiguration(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -340,6 +349,7 @@ public class EquipmentController {
     }
 
     @PutMapping("/{id}/configurations/{configurationId}")
+    @Transactional
     public EquipmentConfigurationResponse updateConfiguration(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -394,6 +404,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/{id}/configurations/{configurationId}/capabilities")
+    @Transactional(readOnly = true)
     public ResponseEntity<Set<EquipmentCapability>> findConfigurationCapabilities(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -423,6 +434,7 @@ public class EquipmentController {
 
     @PostMapping("/{id}/configurations/{configurationId}/capabilities")
     @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public void addConfigurationCapability(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -467,6 +479,7 @@ public class EquipmentController {
 
     @DeleteMapping("/{id}/configurations/{configurationId}/capabilities/{capability}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
     public void removeConfigurationCapability(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -502,6 +515,7 @@ public class EquipmentController {
     }
 
     @PutMapping("/{id}/configurations/{configurationId}/weight-adjustment")
+    @Transactional
     public EquipmentConfigurationResponse updateConfigurationWeightAdjustment(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -557,6 +571,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/{id}/configurations/{configurationId}/operating-weights")
+    @Transactional(readOnly = true)
     public OperatingWeightsResponse getConfigurationOperatingWeights(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,

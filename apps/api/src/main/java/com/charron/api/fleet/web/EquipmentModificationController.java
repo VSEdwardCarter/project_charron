@@ -11,6 +11,7 @@ import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -48,6 +49,7 @@ public class EquipmentModificationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public ModificationResponse record(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -109,6 +111,7 @@ public class EquipmentModificationController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public List<EquipmentModification> findAll(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -133,6 +136,7 @@ public class EquipmentModificationController {
     }
 
     @PostMapping("/{modificationId}/remove")
+    @Transactional
     public EquipmentModificationEvent remove(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,

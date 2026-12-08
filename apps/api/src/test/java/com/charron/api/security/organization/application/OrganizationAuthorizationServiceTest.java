@@ -6,6 +6,8 @@ import com.charron.api.security.organization.domain.Organization;
 import com.charron.api.security.organization.domain.OrganizationMembership;
 import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.tenant.domain.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,6 +56,41 @@ class OrganizationAuthorizationServiceTest {
                 organizationRepository,
                 membershipRepository
         );
+    }
+
+    private OrganizationMembership configureActiveMembership(
+            OrganizationRole role
+    ) {
+
+        configureActiveUser();
+        configureActiveOrganization();
+
+        OrganizationMembership membership =
+                mock(OrganizationMembership.class);
+
+        when(membership.id())
+                .thenReturn(UUID.randomUUID());
+
+        when(membership.userId())
+                .thenReturn(USER_ID);
+
+        when(membership.organizationId())
+                .thenReturn(ORGANIZATION_ID);
+
+        when(membership.role())
+                .thenReturn(role);
+
+        when(membership.isActive())
+                .thenReturn(true);
+
+        when(membershipRepository
+                .findByOrganizationIdAndUserId(
+                        ORGANIZATION_ID,
+                        USER_ID
+                ))
+                .thenReturn(Optional.of(membership));
+
+        return membership;
     }
 
     @Test
@@ -261,6 +298,12 @@ class OrganizationAuthorizationServiceTest {
         when(membership.role())
                 .thenReturn(role);
 
+        when(membership.organizationId())
+                .thenReturn(ORGANIZATION_ID);
+
+        when(membership.userId())
+                .thenReturn(USER_ID);
+
         when(membershipRepository
                 .findByOrganizationIdAndUserId(
                         ORGANIZATION_ID,
@@ -343,5 +386,189 @@ class OrganizationAuthorizationServiceTest {
                                     permitted.contains(permission)
                             ));
                 });
+    }
+
+    @Test
+    void resolvesAuthorizedTenantContext() {
+
+        OrganizationMembership membership =
+                configureActiveMembership(
+                        OrganizationRole.OWNER
+                );
+
+        CharronPrincipal principal = () -> USER_ID;
+
+        TenantContext context = service.requireTenantContext(
+                principal,
+                ORGANIZATION_ID
+        );
+
+        assertAll(
+                () -> assertEquals(
+                        USER_ID,
+                        context.userId()
+                ),
+                () -> assertEquals(
+                        ORGANIZATION_ID,
+                        context.organizationId()
+                ),
+                () -> assertEquals(
+                        membership.id(),
+                        context.membershipId()
+                ),
+                () -> assertEquals(
+                        OrganizationRole.OWNER,
+                        context.role()
+                ),
+                () -> assertEquals(
+                        Set.of(OrganizationPermission.values()),
+                        context.permissions()
+                )
+        );
+    }
+
+    @Test
+    void tenantContextPermissionsAreImmutable() {
+
+        configureActiveMembership(OrganizationRole.VIEWER);
+
+        TenantContext context = service.requireTenantContext(
+                () -> USER_ID,
+                ORGANIZATION_ID
+        );
+
+        assertThrows(
+                UnsupportedOperationException.class,
+                () -> context.permissions().add(
+                        OrganizationPermission.MANAGE_EQUIPMENT
+                )
+        );
+    }
+
+    @Test
+    void deniesTenantContextWithoutPrincipal() {
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.requireTenantContext(
+                        null,
+                        ORGANIZATION_ID
+                )
+        );
+    }
+
+    @Test
+    void deniesTenantContextWithoutOrganization() {
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.requireTenantContext(
+                        () -> USER_ID,
+                        null
+                )
+        );
+    }
+
+    @Test
+    void deniesTenantContextWithoutMembership() {
+
+        configureActiveUser();
+        configureActiveOrganization();
+
+        when(membershipRepository
+                .findByOrganizationIdAndUserId(
+                        ORGANIZATION_ID,
+                        USER_ID
+                ))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.requireTenantContext(
+                        () -> USER_ID,
+                        ORGANIZATION_ID
+                )
+        );
+    }
+
+    @Test
+    void deniesTenantContextWithInactiveMembership() {
+
+        OrganizationMembership membership =
+                configureActiveMembership(
+                        OrganizationRole.OWNER
+                );
+
+        when(membership.isActive())
+                .thenReturn(false);
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.requireTenantContext(
+                        () -> USER_ID,
+                        ORGANIZATION_ID
+                )
+        );
+    }
+
+    @Test
+    void deniesTenantContextWithMismatchedOrganization() {
+
+        OrganizationMembership membership =
+                configureActiveMembership(
+                        OrganizationRole.OWNER
+                );
+
+        when(membership.organizationId())
+                .thenReturn(UUID.randomUUID());
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.requireTenantContext(
+                        () -> USER_ID,
+                        ORGANIZATION_ID
+                )
+        );
+    }
+
+    @Test
+    void deniesTenantContextWithMismatchedUser() {
+
+        OrganizationMembership membership =
+                configureActiveMembership(
+                        OrganizationRole.OWNER
+                );
+
+        when(membership.userId())
+                .thenReturn(UUID.randomUUID());
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.requireTenantContext(
+                        () -> USER_ID,
+                        ORGANIZATION_ID
+                )
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("rolePermissionCases")
+    void tenantContextEnforcesExistingPermissionMatrix(
+            OrganizationRole role,
+            OrganizationPermission permission,
+            boolean expected
+    ) {
+
+        configureActiveMembership(role);
+
+        TenantContext context = service.requireTenantContext(
+                () -> USER_ID,
+                ORGANIZATION_ID
+        );
+
+        assertEquals(
+                expected,
+                context.hasPermission(permission)
+        );
     }
 }

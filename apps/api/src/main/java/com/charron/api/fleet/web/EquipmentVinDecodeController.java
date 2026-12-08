@@ -7,6 +7,7 @@ import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -34,6 +35,7 @@ public class EquipmentVinDecodeController {
     }
 
     @GetMapping("/latest")
+    @Transactional(readOnly = true)
     public ResponseEntity<VinDecodeSnapshot> findLatest(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,

@@ -28,3 +28,6 @@ Thumbs.db
 
 # Local database backups
 /backups/
+
+# External reference datasets and database archives
+/data/reference/

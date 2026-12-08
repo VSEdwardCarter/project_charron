@@ -6,6 +6,8 @@ import com.charron.api.security.authentication.infrastructure.CharronLogoutSucce
 import com.charron.api.security.authentication.infrastructure.CharronOidcUserService;
 import com.charron.api.security.authentication.infrastructure.NativeAuthenticationRateLimiter;
 import com.charron.api.security.authentication.infrastructure.NativeAuthenticationRateLimitFilter;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.infrastructure.TenantContextFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -65,7 +67,8 @@ public class SecurityConfig {
             CharronOidcUserService oidcUserService,
             CharronAuthenticationSuccessHandler successHandler,
             CharronAuthenticationFailureHandler failureHandler,
-            CharronLogoutSuccessHandler logoutSuccessHandler
+            CharronLogoutSuccessHandler logoutSuccessHandler,
+            OrganizationAuthorizationService organizationAuthorizationService
     ) throws Exception {
 
         boolean googleEnabled =
@@ -176,6 +179,13 @@ public class SecurityConfig {
 
         http.addFilterBefore(
                 new ActiveAccountFilter(userRepository),
+                AuthorizationFilter.class
+        );
+
+        http.addFilterAfter(
+                new TenantContextFilter(
+                        organizationAuthorizationService
+                ),
                 AuthorizationFilter.class
         );
 

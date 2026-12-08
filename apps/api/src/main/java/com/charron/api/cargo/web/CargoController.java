@@ -11,6 +11,7 @@ import com.charron.api.security.organization.domain.OrganizationPermission;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -37,6 +38,7 @@ public class CargoController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public CargoResponse register(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -115,6 +117,7 @@ public class CargoController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public List<CargoResponse> findAll(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal
@@ -133,6 +136,7 @@ public class CargoController {
     }
 
     @GetMapping("/{cargoId}")
+    @Transactional(readOnly = true)
     public CargoResponse findById(
             @PathVariable UUID organizationId,
             @PathVariable UUID cargoId,

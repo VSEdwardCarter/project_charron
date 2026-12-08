@@ -2,12 +2,14 @@ package com.charron.api.fleet.application;
 
 import com.charron.api.fleet.domain.EquipmentModificationLifecycle;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 @Service
+@Transactional(readOnly = true)
 public class EquipmentModificationHistoryService {
 
     private final EquipmentModificationRepository repository;

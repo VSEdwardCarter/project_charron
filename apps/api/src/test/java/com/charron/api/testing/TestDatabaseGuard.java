@@ -3,6 +3,7 @@ package com.charron.api.testing;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 
 public class TestDatabaseGuard
         implements ApplicationContextInitializer<
@@ -11,8 +12,17 @@ public class TestDatabaseGuard
     private static final String EXPECTED_URL =
             "jdbc:postgresql://127.0.0.1:5435/charron_test";
 
+    private static final String EXPECTED_CONCURRENCY_URL =
+            "jdbc:postgresql://127.0.0.1:5435/charron_test_concurrency";
+
     private static final String EXPECTED_USER =
             "charron_test";
+
+    private static final String EXPECTED_RUNTIME_USER =
+            "charron_test_runtime";
+
+    private static final String EXPECTED_MIGRATION_USER =
+            "charron_test_migration";
 
     private static final String EXPECTED_VPIC_URL =
             "jdbc:postgresql://127.0.0.1:5436/vpic_test";
@@ -27,33 +37,64 @@ public class TestDatabaseGuard
 
         Environment environment = context.getEnvironment();
 
+        boolean restrictedRuntime = environment.acceptsProfiles(
+                Profiles.of("restricted-runtime")
+        );
+
+        boolean concurrencyTest = environment.acceptsProfiles(
+                Profiles.of("concurrency-test")
+        );
+
+        // Concurrency tests must use restricted-runtime privileges.
+
+        if (concurrencyTest && !restrictedRuntime) {
+
+            throw new IllegalStateException(
+                    "TEST DATABASE SAFETY VIOLATION: "
+                            + "concurrency-test requires the "
+                            + "restricted-runtime profile. "
+                            + "Application startup aborted."
+            );
+        }
+
+        String expectedUrl = concurrencyTest
+                ? EXPECTED_CONCURRENCY_URL
+                : EXPECTED_URL;
+
+        String expectedDatasourceUser = restrictedRuntime
+                ? EXPECTED_RUNTIME_USER
+                : EXPECTED_USER;
+
         // Operational database protection.
+
         require(
                 environment,
                 "spring.datasource.url",
-                EXPECTED_URL
+                expectedUrl
         );
 
         require(
                 environment,
                 "spring.datasource.username",
-                EXPECTED_USER
+                expectedDatasourceUser
         );
 
         // Flyway database protection.
+
         require(
                 environment,
                 "spring.flyway.url",
-                EXPECTED_URL
+                expectedUrl
         );
 
         require(
                 environment,
                 "spring.flyway.user",
-                EXPECTED_USER
+                EXPECTED_MIGRATION_USER
         );
 
         // Isolated vPIC reference database protection.
+
         require(
                 environment,
                 "charron.vpic.enabled",

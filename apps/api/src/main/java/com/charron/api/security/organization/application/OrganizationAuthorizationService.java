@@ -6,10 +6,13 @@ import com.charron.api.security.identity.domain.User;
 import com.charron.api.security.organization.domain.Organization;
 import com.charron.api.security.organization.domain.OrganizationMembership;
 import com.charron.api.security.organization.domain.OrganizationPermission;
+import com.charron.api.security.tenant.domain.TenantContext;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
+import java.util.EnumSet;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -42,37 +45,14 @@ public class OrganizationAuthorizationService {
             OrganizationPermission permission
     ) {
 
-        if (userId == null
-                || organizationId == null
-                || permission == null) {
-
+        if (permission == null) {
             return false;
         }
 
-        boolean activeUser = userRepository
-                .findById(userId)
-                .map(User::isActive)
-                .orElse(false);
-
-        if (!activeUser) {
-            return false;
-        }
-
-        boolean activeOrganization = organizationRepository
-                .findById(organizationId)
-                .map(Organization::isActive)
-                .orElse(false);
-
-        if (!activeOrganization) {
-            return false;
-        }
-
-        return membershipRepository
-                .findByOrganizationIdAndUserId(
-                        organizationId,
-                        userId
-                )
-                .filter(OrganizationMembership::isActive)
+        return resolveActiveMembership(
+                userId,
+                organizationId
+        )
                 .map(membership ->
                         hasPermission(membership, permission)
                 )
@@ -170,6 +150,87 @@ public class OrganizationAuthorizationService {
                 principal.getUserId(),
                 organizationId,
                 permission
+        );
+    }
+
+    private Optional<OrganizationMembership> resolveActiveMembership(
+            UUID userId,
+            UUID organizationId
+    ) {
+
+        if (userId == null || organizationId == null) {
+            return Optional.empty();
+        }
+
+        boolean activeUser = userRepository
+                .findById(userId)
+                .map(User::isActive)
+                .orElse(false);
+
+        if (!activeUser) {
+            return Optional.empty();
+        }
+
+        boolean activeOrganization = organizationRepository
+                .findById(organizationId)
+                .map(Organization::isActive)
+                .orElse(false);
+
+        if (!activeOrganization) {
+            return Optional.empty();
+        }
+
+        return membershipRepository
+                .findByOrganizationIdAndUserId(
+                        organizationId,
+                        userId
+                )
+                .filter(OrganizationMembership::isActive)
+                .filter(membership ->
+                        organizationId.equals(membership.organizationId())
+                                && userId.equals(membership.userId())
+                );
+    }
+
+    public TenantContext requireTenantContext(
+            CharronPrincipal principal,
+            UUID organizationId
+    ) {
+
+        if (principal == null) {
+            throw new AccessDeniedException(
+                    "Authentication required"
+            );
+        }
+
+        OrganizationMembership membership =
+                resolveActiveMembership(
+                        principal.getUserId(),
+                        organizationId
+                )
+                        .orElseThrow(() ->
+                                new AccessDeniedException(
+                                        "Organization access denied"
+                                )
+                        );
+
+        EnumSet<OrganizationPermission> permissions =
+                EnumSet.noneOf(OrganizationPermission.class);
+
+        for (OrganizationPermission permission :
+                OrganizationPermission.values()) {
+
+            if (hasPermission(membership, permission)) {
+                permissions.add(permission);
+            }
+        }
+
+        return new TenantContext(
+                membership.userId(),
+                membership.organizationId(),
+                membership.id(),
+                membership.role(),
+                permissions
         );
     }
 }

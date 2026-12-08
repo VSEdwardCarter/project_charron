@@ -32,14 +32,15 @@ class TestDatabaseIsolationTest {
     @Test
     void applicationUsesIsolatedDatabase() throws SQLException {
 
-        assertIsolatedDatabase(dataSource);
+        assertIsolatedDatabase(dataSource, "charron_test");
     }
 
     @Test
     void flywayUsesIsolatedDatabase() throws SQLException {
 
         assertIsolatedDatabase(
-                flyway.getConfiguration().getDataSource()
+                flyway.getConfiguration().getDataSource(),
+                "charron_test_migration"
         );
     }
 
@@ -49,7 +50,7 @@ class TestDatabaseIsolationTest {
         assertNotNull(flyway.info().current());
 
         assertEquals(
-                "34",
+                "43",
                 flyway.info()
                         .current()
                         .getVersion()
@@ -63,7 +64,8 @@ class TestDatabaseIsolationTest {
     }
 
     private void assertIsolatedDatabase(
-            DataSource source
+            DataSource source,
+            String expectedUser
     ) throws SQLException {
 
         try (Connection connection = source.getConnection()) {
@@ -90,7 +92,7 @@ class TestDatabaseIsolationTest {
                 );
 
                 assertEquals(
-                        "charron_test",
+                        expectedUser,
                         result.getString(2)
                 );
             }

@@ -59,7 +59,22 @@ tasks.named('bootRun') {
 				def parts = trimmed.split('=', 2)
 
 				if (parts.length == 2) {
-					environment parts[0].trim(), parts[1].trim()
+					def key = parts[0].trim()
+					def value = parts[1].trim()
+
+					if (!System.getenv().containsKey(key)) {
+						if (
+								value.length() >= 2 &&
+										(
+												(value.startsWith("'") && value.endsWith("'")) ||
+														(value.startsWith('"') && value.endsWith('"'))
+										)
+						) {
+							value = value.substring(1, value.length() - 1)
+						}
+
+						environment key, value
+					}
 				}
 			}
 		}
@@ -70,7 +85,8 @@ tasks.named('bootRun') {
 tasks.named('test') {
 
 	useJUnitPlatform()
-
+	exclude '**/RuntimeSecurity*Test.class'
+	exclude '**/RuntimeConcurrency*Test.class'
 	// Remove inherited CHARRON and Spring configuration.
 	setEnvironment(
 			System.getenv().findAll { key, value ->
@@ -135,10 +151,10 @@ tasks.named('test') {
 			'jdbc:postgresql://127.0.0.1:5435/charron_test'
 
 	systemProperty 'spring.flyway.user',
-			'charron_test'
+			'charron_test_migration'
 
 	systemProperty 'spring.flyway.password',
-			'charron_test_only'
+			'charron_test_migration_only'
 }
 
 def webDirectory = rootProject.file('../../apps/web')
@@ -150,6 +166,35 @@ def nodeDirectory = {
 	def nodeVersion = 'v22.21.1'
 
 	return file("${nvmDirectory}/versions/node/${nodeVersion}/bin")
+}
+
+tasks.register('runtimeSecurityTest', Test) {
+
+	group = 'verification'
+	description = 'Validate restricted database runtime security'
+
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+
+	useJUnitPlatform()
+
+	include '**/RuntimeSecurity*Test.class'
+
+	def functionalTest = tasks.named('test').get()
+
+	setEnvironment(functionalTest.environment)
+	setSystemProperties(functionalTest.systemProperties)
+
+	systemProperty 'spring.profiles.active',
+			'test,restricted-runtime,security-test'
+
+	systemProperty 'spring.datasource.username',
+			'charron_test_runtime'
+
+	systemProperty 'spring.datasource.password',
+			'charron_test_runtime_only'
+
+	shouldRunAfter tasks.named('test')
 }
 
 tasks.register('webDev', Exec) {
@@ -206,5 +251,65 @@ tasks.register('writeAdminRuntimeClasspath') {
 		outputFile.parentFile.mkdirs()
 
 		outputFile.text = sourceSets.main.runtimeClasspath.asPath
+	}
+}
+
+tasks.register('runtimeConcurrencyTest', Test) {
+
+	group = 'verification'
+
+	description =
+			'Validate concurrent operations under restricted database privileges'
+
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+
+	useJUnitPlatform()
+
+	include '**/RuntimeConcurrency*Test.class'
+
+	def restrictedTest =
+			tasks.named('runtimeSecurityTest').get()
+
+	setEnvironment(restrictedTest.environment)
+	setSystemProperties(restrictedTest.systemProperties)
+
+	def concurrencyUrl =
+			'jdbc:postgresql://127.0.0.1:5435/charron_test_concurrency'
+
+	environment 'CHARRON_DB_URL', concurrencyUrl
+
+	systemProperty 'spring.profiles.active',
+			'test,restricted-runtime,security-test,concurrency-test'
+
+	systemProperty 'spring.datasource.url',
+			concurrencyUrl
+
+	systemProperty 'spring.flyway.url',
+			concurrencyUrl
+
+	maxParallelForks = 1
+
+	outputs.upToDateWhen { false }
+
+	shouldRunAfter tasks.named('test')
+	shouldRunAfter tasks.named('runtimeSecurityTest')
+}
+
+tasks.register('migrateDatabase', JavaExec) {
+
+	group = 'charron'
+
+	description =
+			'Execute CHARRON database migrations independently'
+
+	dependsOn 'classes'
+
+	classpath = sourceSets.main.runtimeClasspath
+
+	mainClass = 'com.charron.api.admin.DatabaseMigrationCommand'
+
+	javaLauncher = javaToolchains.launcherFor {
+		languageVersion = JavaLanguageVersion.of(21)
 	}
 }

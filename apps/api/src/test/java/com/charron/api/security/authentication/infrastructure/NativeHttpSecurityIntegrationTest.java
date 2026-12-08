@@ -609,10 +609,10 @@ class NativeHttpSecurityIntegrationTest {
 
         int updated = jdbcTemplate.update(
                 """
-                UPDATE users
-                SET status = ?,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
+                    UPDATE users
+                    SET status = ?,
+                        updated_at = GREATEST(clock_timestamp(), updated_at, created_at)
+                    WHERE id = ?
                 """,
                 status.name(),
                 userId

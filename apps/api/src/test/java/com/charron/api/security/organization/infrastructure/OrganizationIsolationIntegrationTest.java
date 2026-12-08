@@ -9,8 +9,10 @@ import com.charron.api.movement.application.MovementRepository;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementEquipmentRole;
 import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
+import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.support.OrganizationTestFixture;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,9 +26,11 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,7 +42,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "security-test"})
-@Transactional
 class OrganizationIsolationIntegrationTest {
 
     @Autowired
@@ -58,6 +61,12 @@ class OrganizationIsolationIntegrationTest {
 
     @Autowired
     private LoadingPlanService loadingPlanService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<UUID> fixtureUserIds =
+            new ArrayList<>();
 
     private UUID organizationA;
     private UUID organizationB;
@@ -124,6 +133,7 @@ class OrganizationIsolationIntegrationTest {
     ) {
 
         UUID userId = UUID.randomUUID();
+        fixtureUserIds.add(userId);
 
         jdbcTemplate.update("""
                 INSERT INTO users (
@@ -285,6 +295,32 @@ class OrganizationIsolationIntegrationTest {
                 Long.class,
                 loadingPlanId
         );
+    }
+
+    @AfterEach
+    void tearDown() {
+
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> {
+
+                    OrganizationTestFixture.deleteOperationalFixtures(
+                            jdbcTemplate,
+                            organizationA
+                    );
+
+                    OrganizationTestFixture.deleteOperationalFixtures(
+                            jdbcTemplate,
+                            organizationB
+                    );
+
+                    for (UUID userId : fixtureUserIds) {
+
+                        OrganizationTestFixture.deleteUserFixture(
+                                jdbcTemplate,
+                                userId
+                        );
+                    }
+                });
     }
 
     // ========================================================
@@ -642,5 +678,144 @@ class OrganizationIsolationIntegrationTest {
         mockMvc.perform(
                 get(path).with(authentication(ownerA))
         ).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void clearsTenantContextAfterSuccessfulRequest()
+            throws Exception {
+
+        mockMvc.perform(
+                get(endpoint(organizationA, "equipment"))
+                        .with(authentication(ownerA))
+        ).andExpect(status().isOk());
+
+        assertTrue(
+                TenantContextHolder.current().isEmpty()
+        );
+    }
+
+    @Test
+    void clearsTenantContextAfterRejectedOrganizationRequest()
+            throws Exception {
+
+        mockMvc.perform(
+                get(endpoint(organizationB, "equipment"))
+                        .with(authentication(ownerA))
+        ).andExpect(status().isForbidden());
+
+        assertTrue(
+                TenantContextHolder.current().isEmpty()
+        );
+    }
+
+    @Test
+    void clearsTenantContextAfterPermissionDenial()
+            throws Exception {
+
+        mockMvc.perform(
+                post(endpoint(organizationA, "cargo"))
+                        .with(authentication(viewerA))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {
+                                "name": "Unauthorized Cargo",
+                                "weightGrams": 100000,
+                                "lengthMm": 1000,
+                                "widthMm": 800,
+                                "heightMm": 600
+                            }
+                            """)
+        ).andExpect(status().isForbidden());
+
+        assertTrue(
+                TenantContextHolder.current().isEmpty()
+        );
+    }
+
+    @Test
+    void allowsSameUserToSwitchAuthorizedOrganizations()
+            throws Exception {
+
+        CharronNativePrincipal principal =
+                (CharronNativePrincipal) ownerA.getPrincipal();
+
+        jdbcTemplate.update("""
+            INSERT INTO organization_memberships (
+                id,
+                organization_id,
+                user_id,
+                role,
+                status,
+                joined_at,
+                updated_at
+            )
+            VALUES (?, ?, ?, 'VIEWER', 'ACTIVE',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            """,
+                UUID.randomUUID(),
+                organizationB,
+                principal.getUserId()
+        );
+
+        mockMvc.perform(
+                        get(endpoint(organizationA, "equipment"))
+                                .with(authentication(ownerA))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id")
+                        .value(equipmentA.toString()));
+
+        assertTrue(
+                TenantContextHolder.current().isEmpty()
+        );
+
+        mockMvc.perform(
+                        get(endpoint(organizationB, "equipment"))
+                                .with(authentication(ownerA))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id")
+                        .value(equipmentB.toString()));
+
+        assertTrue(
+                TenantContextHolder.current().isEmpty()
+        );
+
+        mockMvc.perform(
+                post(endpoint(organizationB, "cargo"))
+                        .with(authentication(ownerA))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {
+                                "name": "Unauthorized Cargo",
+                                "weightGrams": 100000,
+                                "lengthMm": 1000,
+                                "widthMm": 800,
+                                "heightMm": 600
+                            }
+                            """)
+        ).andExpect(status().isForbidden());
+
+        assertTrue(
+                TenantContextHolder.current().isEmpty()
+        );
+    }
+
+    @Test
+    void rejectsMalformedOrganizationIdentifier()
+            throws Exception {
+
+        mockMvc.perform(
+                get("/api/organizations/invalid/equipment")
+                        .with(authentication(ownerA))
+        ).andExpect(status().isBadRequest());
+
+        assertTrue(
+                TenantContextHolder.current().isEmpty()
+        );
     }
 }

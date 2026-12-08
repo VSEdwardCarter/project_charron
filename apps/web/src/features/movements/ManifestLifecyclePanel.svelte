@@ -349,10 +349,6 @@
 
                 </div>
 
-                <p class="text-xs text-amber-400">
-                    Development mode — authenticated operator identity
-                    is not yet implemented.
-                </p>
 
             </div>
 

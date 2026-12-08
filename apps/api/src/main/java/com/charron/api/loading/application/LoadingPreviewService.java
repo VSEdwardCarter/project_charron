@@ -13,6 +13,7 @@ import com.charron.api.loading.domain.MixedCargoPlacementGenerator;
 import com.charron.api.loading.web.LoadingPreviewRequest;
 import com.charron.api.loading.web.LoadingPreviewResponse;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,6 +34,7 @@ public class LoadingPreviewService {
                 Objects.requireNonNull(cargoSpaceRepository);
     }
 
+    @Transactional(readOnly = true)
     public LoadingPreviewResponse preview(
             UUID organizationId,
             LoadingPreviewRequest request

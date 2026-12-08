@@ -7,6 +7,8 @@ import com.charron.api.security.organization.application.OrganizationAuthorizati
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -74,6 +76,7 @@ public class MovementManifestController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public List<MovementManifest> list(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -95,6 +98,7 @@ public class MovementManifestController {
     }
 
     @GetMapping("/{manifestId}")
+    @Transactional(readOnly = true)
     public MovementManifest get(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -116,6 +120,7 @@ public class MovementManifestController {
     }
 
     @GetMapping("/{manifestId}/lifecycle")
+    @Transactional(readOnly = true)
     public LifecycleResponse getLifecycle(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -140,6 +145,7 @@ public class MovementManifestController {
     }
 
     @GetMapping("/{manifestId}/freshness")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ManifestFreshnessAssessment getFreshness(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -162,6 +168,7 @@ public class MovementManifestController {
     }
 
     @PostMapping("/{manifestId}/review")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LifecycleResponse review(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -189,6 +196,7 @@ public class MovementManifestController {
     }
 
     @PostMapping("/{manifestId}/issue")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LifecycleResponse issue(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -212,6 +220,18 @@ public class MovementManifestController {
                         principal.getUserId(),
                         request.remarks()
                 )
+        );
+    }
+    @ExceptionHandler(MovementNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ConflictResponse handleMovementNotFound(
+            MovementNotFoundException exception
+    ) {
+
+        return new ConflictResponse(
+                "MOVEMENT_NOT_FOUND",
+                exception.getMessage(),
+                null
         );
     }
 

@@ -1,0 +1,124 @@
+\set ON_ERROR_STOP on
+
+BEGIN;
+
+-- Remove existing runtime table and sequence grants.
+-- Reapply only the explicitly approved permissions.
+
+REVOKE ALL PRIVILEGES
+    ON ALL TABLES IN SCHEMA public
+    FROM :"runtime_user";
+
+REVOKE ALL PRIVILEGES
+    ON ALL SEQUENCES IN SCHEMA public
+    FROM :"runtime_user";
+
+-- Prevent unintended access through PUBLIC grants.
+
+REVOKE ALL PRIVILEGES
+    ON ALL TABLES IN SCHEMA public
+    FROM PUBLIC;
+
+REVOKE ALL PRIVILEGES
+    ON ALL SEQUENCES IN SCHEMA public
+    FROM PUBLIC;
+
+-- Runtime schema access.
+
+GRANT USAGE ON SCHEMA public
+    TO :"runtime_user";
+
+REVOKE CREATE ON SCHEMA public
+    FROM :"runtime_user";
+
+-- ==================================================
+-- Mutable operational tables
+-- SELECT, INSERT, UPDATE, DELETE
+-- ==================================================
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.cargo,
+    public.equipment,
+    public.equipment_capabilities,
+    public.equipment_cargo_spaces,
+    public.equipment_configuration_capabilities,
+    public.equipment_configurations,
+    public.equipment_modifications,
+    public.equipment_specifications,
+    public.equipment_vin_decodes,
+    public.loading_plan_arrangements,
+    public.loading_plan_cargo,
+    public.loading_plans,
+    public.movement_equipment_assignments,
+    public.movements
+    TO :"runtime_user";
+
+-- ==================================================
+-- Historical and append-only operational tables
+-- SELECT, INSERT
+-- ==================================================
+
+GRANT SELECT, INSERT ON TABLE
+    public.equipment_modification_events,
+    public.manifest_lifecycle_events,
+    public.movement_dispatch_authorizations,
+    public.movement_manifests,
+    public.movement_quality_verifications
+    TO :"runtime_user";
+
+-- ==================================================
+-- Identity and organizational tables
+-- SELECT only
+-- ==================================================
+
+GRANT SELECT ON TABLE
+    public.users,
+    public.user_password_credentials,
+    public.user_external_identities,
+    public.organizations,
+    public.organization_memberships,
+    public.organization_profiles,
+    public.organization_registrations
+    TO :"runtime_user";
+
+-- ==================================================
+-- Administrative and external source tables
+-- No runtime access
+-- ==================================================
+
+REVOKE ALL PRIVILEGES ON TABLE
+    public.external_source_records,
+    public.flyway_schema_history
+    FROM :"runtime_user";
+
+COMMIT;
+
+\echo Operational post-migration provisioning complete.
+
+-- Display effective runtime table permissions.
+
+SELECT
+    c.relname AS table_name,
+    has_table_privilege(
+:'runtime_user', c.oid, 'SELECT'
+) AS can_select,
+has_table_privilege(
+:'runtime_user', c.oid, 'INSERT'
+) AS can_insert,
+has_table_privilege(
+:'runtime_user', c.oid, 'UPDATE'
+) AS can_update,
+has_table_privilege(
+:'runtime_user', c.oid, 'DELETE'
+) AS can_delete,
+has_table_privilege(
+:'runtime_user', c.oid, 'TRUNCATE'
+) AS can_truncate,
+c.relrowsecurity AS rls_enabled,
+c.relforcerowsecurity AS rls_forced
+FROM pg_class c
+JOIN pg_namespace n
+ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+AND c.relkind IN ('r', 'p')
+ORDER BY c.relname;

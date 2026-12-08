@@ -8,6 +8,7 @@ import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -38,6 +39,7 @@ public class EquipmentCargoSpaceController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public List<CargoSpaceResponse> findByEquipment(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,
@@ -66,6 +68,7 @@ public class EquipmentCargoSpaceController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public CargoSpaceResponse create(
             @PathVariable UUID organizationId,
             @AuthenticationPrincipal CharronPrincipal principal,

@@ -42,7 +42,7 @@ class TestDatabaseGuardTest {
                 )
                 .withProperty(
                         "spring.flyway.user",
-                        "charron_test"
+                        "charron_test_migration"
                 )
                 .withProperty(
                         "charron.vpic.enabled",
@@ -204,6 +204,144 @@ class TestDatabaseGuardTest {
                 () -> assertTrue(
                         exception.getMessage().contains(property)
                 )
+        );
+    }
+
+    @Test
+    void permitsRestrictedRuntimeUser() {
+
+        environment.setActiveProfiles(
+                "test",
+                "restricted-runtime"
+        );
+
+        environment.setProperty(
+                "spring.datasource.username",
+                "charron_test_runtime"
+        );
+
+        assertDoesNotThrow(this::initializeGuard);
+    }
+
+    @Test
+    void rejectsAdministratorInRestrictedRuntimeProfile() {
+
+        environment.setActiveProfiles(
+                "test",
+                "restricted-runtime"
+        );
+
+        assertSafetyViolation("spring.datasource.username");
+    }
+
+    @Test
+    void rejectsRestrictedRuntimeUserInFunctionalProfile() {
+
+        environment.setProperty(
+                "spring.datasource.username",
+                "charron_test_runtime"
+        );
+
+        assertSafetyViolation("spring.datasource.username");
+    }
+
+    @Test
+    void permitsRestrictedConcurrencyDatabase() {
+
+        configureConcurrencyProfile();
+
+        assertDoesNotThrow(this::initializeGuard);
+    }
+
+    @Test
+    void rejectsConcurrencyProfileWithoutRestrictedRuntime() {
+
+        configureConcurrencyProfile();
+
+        environment.setActiveProfiles(
+                "test",
+                "concurrency-test"
+        );
+
+        assertSafetyViolation("concurrency-test");
+    }
+
+    @Test
+    void rejectsPersistentDatabaseInConcurrencyProfile() {
+
+        configureConcurrencyProfile();
+
+        environment.setProperty(
+                "spring.datasource.url",
+                TEST_URL
+        );
+
+        assertSafetyViolation("spring.datasource.url");
+    }
+
+    @Test
+    void rejectsPersistentFlywayDatabaseInConcurrencyProfile() {
+
+        configureConcurrencyProfile();
+
+        environment.setProperty(
+                "spring.flyway.url",
+                TEST_URL
+        );
+
+        assertSafetyViolation("spring.flyway.url");
+    }
+
+    @Test
+    void rejectsAdministratorInConcurrencyProfile() {
+
+        configureConcurrencyProfile();
+
+        environment.setProperty(
+                "spring.datasource.username",
+                "charron_test"
+        );
+
+        assertSafetyViolation("spring.datasource.username");
+    }
+
+    @Test
+    void rejectsConcurrencyDatabaseWithoutConcurrencyProfile() {
+
+        configureConcurrencyProfile();
+
+        environment.setActiveProfiles(
+                "test",
+                "restricted-runtime"
+        );
+
+        assertSafetyViolation("spring.datasource.url");
+    }
+
+    private void configureConcurrencyProfile() {
+
+        String concurrencyUrl =
+                "jdbc:postgresql://127.0.0.1:5435/charron_test_concurrency";
+
+        environment.setActiveProfiles(
+                "test",
+                "restricted-runtime",
+                "concurrency-test"
+        );
+
+        environment.setProperty(
+                "spring.datasource.url",
+                concurrencyUrl
+        );
+
+        environment.setProperty(
+                "spring.datasource.username",
+                "charron_test_runtime"
+        );
+
+        environment.setProperty(
+                "spring.flyway.url",
+                concurrencyUrl
         );
     }
 }
