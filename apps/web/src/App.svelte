@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import LoginPage from './features/auth/LoginPage.svelte'
+  import LandingPage from './features/public/LandingPage.svelte'
   import CharronBrand from './lib/components/branding/CharronBrand.svelte'
   import OrganizationOnboardingPage
     from './features/business/OrganizationOnboardingPage.svelte'
@@ -20,6 +21,7 @@
   let signOutError = $state('')
   let expired = $state(false)
   let onboarding = $state(false)
+  let publicPage: 'landing' | 'login' = $state('landing')
 
   async function initialize(): Promise<void> {
 
@@ -242,8 +244,19 @@
   </main>
 {:else if !session}
 
-  {#if providers}
-    <LoginPage {providers} />
+  {#if publicPage === 'landing'}
+
+    <LandingPage
+            onSignIn={() => publicPage = 'login'}
+    />
+
+  {:else if providers}
+
+    <LoginPage
+            {providers}
+            onBack={() => publicPage = 'landing'}
+    />
+
   {/if}
 
 {:else if onboarding}

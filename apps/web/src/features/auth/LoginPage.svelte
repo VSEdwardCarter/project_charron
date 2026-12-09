@@ -7,12 +7,12 @@
     import CharronBrand from
             '../../lib/components/branding/CharronBrand.svelte'
 
-    let {
-        providers
-    }: {
+    interface Props {
         providers: AuthenticationProviders
-    } = $props()
+        onBack: () => void
+    }
 
+    let { providers, onBack }: Props = $props()
     let email = $state('')
     let password = $state('')
     let busy = $state(false)
@@ -55,6 +55,18 @@
             border border-border-default
             bg-surface-panel p-8 shadow-xl"
     >
+        <button
+                type="button"
+                onclick={onBack}
+                disabled={busy}
+                class="mb-6 inline-flex items-center gap-2
+           text-sm text-action-accent
+           hover:text-brand-platinum
+           disabled:opacity-50"
+        >
+            <span aria-hidden="true">←</span>
+            Back to CHARRON
+        </button>
         <div class="mb-8">
             <CharronBrand
                     size="md"
