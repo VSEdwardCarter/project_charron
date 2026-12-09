@@ -170,7 +170,7 @@ class RuntimeSecurityPrivilegeTest {
     }
 
     @Test
-    void runtimeIdentityAccessIsReadOnly() {
+    void runtimeIdentityTableAccessIsReadOnly() {
 
         String[] tables = {
                 "users",
@@ -189,6 +189,64 @@ class RuntimeSecurityPrivilegeTest {
             assertPrivilege(table, "UPDATE", false);
             assertPrivilege(table, "DELETE", false);
             assertPrivilege(table, "TRUNCATE", false);
+        }
+    }
+
+    @Test
+    void runtimeCanRecordSuccessfulExternalAuthentication() {
+
+        Boolean permitted = jdbcTemplate.queryForObject("""
+            SELECT has_column_privilege(
+                current_user,
+                'public.user_external_identities',
+                'last_authenticated_at',
+                'UPDATE'
+            )
+            """,
+                Boolean.class
+        );
+
+        assertEquals(Boolean.TRUE, permitted);
+
+        int updatedRows = jdbcTemplate.update("""
+            UPDATE public.user_external_identities
+            SET last_authenticated_at = CURRENT_TIMESTAMP
+            WHERE FALSE
+            """);
+
+        assertEquals(0, updatedRows);
+    }
+
+    @Test
+    void runtimeCannotModifyExternalIdentityAttributes() {
+
+        String[] protectedColumns = {
+                "id",
+                "user_id",
+                "issuer",
+                "subject",
+                "created_at"
+        };
+
+        for (String column : protectedColumns) {
+
+            Boolean permitted = jdbcTemplate.queryForObject("""
+                SELECT has_column_privilege(
+                    current_user,
+                    'public.user_external_identities',
+                    ?,
+                    'UPDATE'
+                )
+                """,
+                    Boolean.class,
+                    column
+            );
+
+            assertEquals(
+                    Boolean.FALSE,
+                    permitted,
+                    "Unexpected UPDATE privilege: " + column
+            );
         }
     }
 

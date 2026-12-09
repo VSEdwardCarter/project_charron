@@ -13,6 +13,15 @@ REVOKE ALL PRIVILEGES
     ON ALL SEQUENCES IN SCHEMA public
     FROM :"runtime_user";
 
+-- ==================================================
+-- External authentication audit timestamp
+-- Column-level UPDATE only
+-- ==================================================
+
+GRANT UPDATE (last_authenticated_at)
+    ON TABLE public.user_external_identities
+    TO :"runtime_user";
+
 -- Prevent unintended access through PUBLIC grants.
 
 REVOKE ALL PRIVILEGES
