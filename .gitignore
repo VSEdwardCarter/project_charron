@@ -31,3 +31,13 @@ Thumbs.db
 
 # External reference datasets and database archives
 /data/reference/
+
+# AWS beta deployment artifacts
+/infrastructure/beta/web/
+/infrastructure/beta/apps/
+/infrastructure/beta/caddy/*.backup
+/infrastructure/beta/caddy/*-backup
+
+# Accidental Git artifacts
+/FETCH_HEAD
+/infrastructure/beta/caddy/auth.caddy

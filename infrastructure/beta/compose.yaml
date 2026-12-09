@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: charron-beta-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${CHARRON_DB_NAME}
+      POSTGRES_USER: ${CHARRON_DB_USER}
+      POSTGRES_PASSWORD: ${CHARRON_DB_PASSWORD}
+
+    volumes:
+      - charron_beta_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    mem_limit: 384m
+
+  api:
+    image: charron-api:beta
+    container_name: charron-beta-api
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      CHARRON_DB_URL: jdbc:postgresql://postgres:5432/${CHARRON_DB_NAME}
+
+      CHARRON_DB_RUNTIME_USER: ${CHARRON_DB_RUNTIME_USER}
+      CHARRON_DB_RUNTIME_PASSWORD: ${CHARRON_DB_RUNTIME_PASSWORD}
+
+      CHARRON_DB_MIGRATION_USER: ${CHARRON_DB_MIGRATION_USER}
+      CHARRON_DB_MIGRATION_PASSWORD: ${CHARRON_DB_MIGRATION_PASSWORD}
+
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx640m"
+
+      CHARRON_VPIC_ENABLED: "false"
+      CHARRON_FMCSA_ENABLED: "true"
+      FMCSA_JDBC_URL: "jdbc:postgresql://charron-beta-fmcsa:5432/${FMCSA_DB_NAME}"
+      FMCSA_DB_USERNAME: "${FMCSA_DB_USERNAME}"
+      FMCSA_DB_PASSWORD: "${FMCSA_DB_PASSWORD}"
+
+      SPRING_PROFILES_ACTIVE: "beta,google"
+
+      CHARRON_GOOGLE_CLIENT_ID: ${CHARRON_GOOGLE_CLIENT_ID}
+      CHARRON_GOOGLE_CLIENT_SECRET: ${CHARRON_GOOGLE_CLIENT_SECRET}
+      CHARRON_AUTH_OAUTH_SUCCESS_URL: "https://beta-api.vsfootage.com/"
+      SERVER_FORWARD_HEADERS_STRATEGY: "framework"
+
+    mem_limit: 896m
+
+volumes:
+  charron_beta_postgres_data:

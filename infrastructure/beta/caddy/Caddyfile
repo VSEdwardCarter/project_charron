@@ -1,0 +1,15 @@
+beta-api.vsfootage.com {
+    @documentation path /v3/api-docs* /swagger-ui* /webjars/*
+    respond @documentation 404
+
+    @backend path /api/* /login /login/* /logout /oauth2/*
+    handle @backend {
+        reverse_proxy api:8080
+    }
+
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+}

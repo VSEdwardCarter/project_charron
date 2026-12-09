@@ -1,0 +1,3 @@
+basic_auth {
+    beta REPLACE_WITH_BCRYPT_PASSWORD_HASH
+}

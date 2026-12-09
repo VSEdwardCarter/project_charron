@@ -1,0 +1,19 @@
+services:
+  caddy:
+    image: caddy:2
+    container_name: charron-beta-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/auth.caddy:/etc/caddy/auth.caddy:ro
+      - ./web:/srv:ro
+      - charron_caddy_data:/data
+      - charron_caddy_config:/config
+    mem_limit: 128m
+
+volumes:
+  charron_caddy_data:
+  charron_caddy_config:
