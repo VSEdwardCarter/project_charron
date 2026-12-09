@@ -113,6 +113,22 @@ public class SecurityConfig {
                             .authenticated();
 
                     authorize
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/business/directory/availability",
+                                    "/api/business/directory/registration",
+                                    "/api/business/directory/search"
+                            )
+                            .authenticated();
+
+                    authorize
+                            .requestMatchers(
+                                    HttpMethod.POST,
+                                    "/api/business/onboarding"
+                            )
+                            .authenticated();
+
+                    authorize
                             .requestMatchers("/api/organizations/*/**")
                             .authenticated();
 

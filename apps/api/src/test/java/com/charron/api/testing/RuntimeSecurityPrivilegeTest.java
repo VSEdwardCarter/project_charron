@@ -262,6 +262,47 @@ class RuntimeSecurityPrivilegeTest {
         assertNoDataPrivileges("flyway_schema_history");
     }
 
+    @Test
+    void runtimeCanExecuteOrganizationProvisioning() {
+
+        Boolean permitted = jdbcTemplate.queryForObject("""
+            SELECT has_function_privilege(
+                current_user,
+                'public.create_organization(uuid,text,jsonb,jsonb)',
+                'EXECUTE'
+            )
+            """,
+                Boolean.class
+        );
+
+        assertEquals(Boolean.TRUE, permitted);
+    }
+
+    @Test
+    void organizationProvisioningIsNotPubliclyExecutable() {
+
+        Boolean publiclyExecutable = jdbcTemplate.queryForObject("""
+            SELECT EXISTS (
+                SELECT 1
+                FROM pg_proc p
+                CROSS JOIN LATERAL aclexplode(
+                    COALESCE(
+                        p.proacl,
+                        acldefault('f', p.proowner)
+                    )
+                ) AS privilege
+                WHERE p.oid =
+                    'public.create_organization(uuid,text,jsonb,jsonb)'::regprocedure
+                  AND privilege.grantee = 0
+                  AND privilege.privilege_type = 'EXECUTE'
+            )
+            """,
+                Boolean.class
+        );
+
+        assertEquals(Boolean.FALSE, publiclyExecutable);
+    }
+
     private void assertNoDataPrivileges(String table) {
 
         assertPrivilege(table, "SELECT", false);

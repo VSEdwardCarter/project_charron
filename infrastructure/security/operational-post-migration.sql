@@ -100,6 +100,30 @@ REVOKE ALL PRIVILEGES ON TABLE
     public.flyway_schema_history
     FROM :"runtime_user";
 
+
+-- ==================================================
+-- Organization onboarding
+-- Controlled provisioning operation
+-- ==================================================
+
+REVOKE ALL
+    ON FUNCTION public.create_organization(
+    UUID,
+    TEXT,
+    JSONB,
+    JSONB
+    )
+    FROM PUBLIC;
+
+GRANT EXECUTE
+    ON FUNCTION public.create_organization(
+    UUID,
+    TEXT,
+    JSONB,
+    JSONB
+    )
+    TO :"runtime_user";
+
 COMMIT;
 
 \echo Operational post-migration provisioning complete.

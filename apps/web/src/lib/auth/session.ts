@@ -63,7 +63,7 @@ export async function getProviders(): Promise<AuthenticationProviders> {
     return await response.json() as AuthenticationProviders
 }
 
-async function getCsrf(): Promise<CsrfToken> {
+export async function getCsrf(): Promise<CsrfToken> {
     const response = await authRequest('/api/auth/csrf')
     if (!response.ok) throw new Error('Unable to initialize request protection.')
     return await response.json() as CsrfToken
@@ -133,5 +133,23 @@ export function checkOperationalResponse(response: Response, expected: Operation
         clearOperationalContext()
         window.dispatchEvent(new Event(SESSION_EXPIRED))
         throw new ApiError('Your session has expired. Sign in again.', 401, 'SESSION_EXPIRED')
+    }
+}
+
+export function checkAuthenticatedResponse(response: Response): void {
+
+    if (response.status === 401 || isRedirect(response)) {
+
+        clearOperationalContext()
+
+        window.dispatchEvent(
+            new Event(SESSION_EXPIRED)
+        )
+
+        throw new ApiError(
+            'Your session has expired. Sign in again.',
+            401,
+            'SESSION_EXPIRED'
+        )
     }
 }

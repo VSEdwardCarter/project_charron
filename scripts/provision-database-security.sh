@@ -242,8 +242,8 @@ case "$STAGE" in
                 LIMIT 1;
             ")"
 
-            [[ "$VERSION" == "43" ]] ||
-                fail "Post-migration provisioning requires V43."
+            [[ "$VERSION" == "44" ]] ||
+                fail "Post-migration provisioning requires V44."
 
             admin_psql \
                 -v runtime_user="$RUNTIME_USER" \

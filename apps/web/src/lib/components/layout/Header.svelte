@@ -5,8 +5,15 @@
         organization: OrganizationAccess
         onSelectOrganization: (id: string) => void
         onLogout: () => void
+        onCreateOrganization: () => void
     }
-    let { session, organization, onSelectOrganization, onLogout }: Props = $props()
+    let {
+        session,
+        organization,
+        onSelectOrganization,
+        onCreateOrganization,
+        onLogout
+    }: Props = $props()
 </script>
 <header
         class="flex h-16 items-center justify-between border-b border-slate-800 bg-slate-900 px-6"
@@ -41,6 +48,15 @@
                 <option value={org.id}>{org.name}</option>
             {/each}
         </select>
+        <button
+                type="button"
+                onclick={onCreateOrganization}
+                class="rounded-lg border border-emerald-700
+           px-3 py-2 text-sm text-emerald-400
+           hover:bg-emerald-950"
+        >
+            + Organization
+        </button>
         <button type="button" onclick={onLogout} class="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800">Sign out</button>
     </div>
 </header>

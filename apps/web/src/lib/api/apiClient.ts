@@ -1,4 +1,9 @@
-import { operationalContext, checkOperationalResponse } from '../auth/session'
+import {
+    operationalContext,
+    checkOperationalResponse,
+    checkAuthenticatedResponse,
+    getCsrf
+} from '../auth/session'
 import {
     ApiError,
     readApiError,
@@ -120,11 +125,33 @@ export class ApiClient {
         options: ApiRequestOptions = {}
     ): Promise<T> {
 
-        const context = operationalContext()
-        if (!/^\/api\/(equipment|cargo|movements|loading-plans|loading|vehicles)(?:\/|$|\?)/.test(path)) {
-            throw new ApiError('Unsupported operational API path', 400, 'INVALID_API_PATH')
+        const businessRequest =
+            (method === 'GET' &&
+                /^\/api\/business\/directory\/(availability|registration|search)(?:\?|$)/.test(path))
+            ||
+            (method === 'POST' &&
+                path === '/api/business/onboarding')
+
+        const operationalRequest =
+            /^\/api\/(equipment|cargo|movements|loading-plans|loading|vehicles)(?:\/|$|\?)/.test(path)
+
+        if (!businessRequest && !operationalRequest) {
+
+            throw new ApiError(
+                'Unsupported API path',
+                400,
+                'INVALID_API_PATH'
+            )
         }
-        const scopedPath = `/api/organizations/${encodeURIComponent(context.organizationId)}${path.slice(4)}`
+
+        const context = businessRequest
+            ? null
+            : operationalContext()
+
+        const scopedPath = context
+            ? `/api/organizations/${encodeURIComponent(context.organizationId)}${path.slice(4)}`
+            : path
+
         const hasBody = body !== undefined
 
         const request: RequestInit = {
@@ -143,7 +170,15 @@ export class ApiClient {
         }
 
         if (method !== 'GET') {
-            ;(request.headers as Headers).set(context.csrf.headerName, context.csrf.token)
+
+            const csrf = context
+                ? context.csrf
+                : await getCsrf()
+
+            ;(request.headers as Headers).set(
+                csrf.headerName,
+                csrf.token
+            )
         }
 
         if (method === 'GET') {
@@ -163,7 +198,14 @@ export class ApiClient {
             request
         )
 
-        checkOperationalResponse(response, context)
+        if (context) {
+
+            checkOperationalResponse(response, context)
+
+        } else {
+
+            checkAuthenticatedResponse(response)
+        }
 
         if (!response.ok) {
 
@@ -202,7 +244,14 @@ export class ApiClient {
         }
 
         const result = (await response.json()) as T
-        checkOperationalResponse(response, context)
+        if (context) {
+
+            checkOperationalResponse(response, context)
+
+        } else {
+
+            checkAuthenticatedResponse(response)
+        }
         return result
     }
 
