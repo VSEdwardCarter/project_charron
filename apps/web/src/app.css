@@ -1,2 +1,51 @@
-
 @import "tailwindcss";
+
+@theme {
+    /* CHARRON brand identity */
+
+    --color-brand-navy: #041222;
+    --color-brand-blue: #008FE8;
+    --color-brand-silver: #A8B6C6;
+    --color-brand-platinum: #E8EDF2;
+    --color-brand-gold: #D4AA62;
+
+    /* Application surfaces */
+
+    --color-surface-base: #041222;
+    --color-surface-panel: #0B1C30;
+    --color-surface-elevated: #12283F;
+    --color-surface-hover: #1A354F;
+
+    /* Borders */
+
+    --color-border-default: #243B53;
+    --color-border-strong: #38536D;
+
+    /* Text */
+
+    --color-content-primary: #E8EDF2;
+    --color-content-secondary: #A8B6C6;
+    --color-content-muted: #8295AA;
+
+    /* Interactive elements */
+
+    --color-action-primary: #008FE8;
+    --color-action-hover: #0077C2;
+    --color-action-muted: #0B2C48;
+    --color-action-text: #041222;
+    --color-action-accent: #55BDFF;
+
+    /* Semantic status colors */
+
+    --color-status-success: #10B981;
+    --color-status-warning: #F59E0B;
+    --color-status-error: #EF4444;
+    --color-status-info: #38BDF8;
+}
+
+@layer base {
+    body {
+        background-color: var(--color-surface-base);
+        color: var(--color-content-primary);
+    }
+}

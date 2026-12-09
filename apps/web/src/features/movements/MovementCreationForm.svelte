@@ -82,20 +82,20 @@
             Create Movement
         </h3>
 
-        <p class="mt-1 text-sm text-slate-400">
+        <p class="mt-1 text-sm text-content-secondary">
             Register a new transportation movement.
         </p>
     </div>
 
     <form
             onsubmit={submitMovement}
-            class="space-y-4 rounded-xl border border-slate-800 p-5"
+            class="space-y-4 rounded-xl border border-border-default p-5"
     >
         <div class="grid gap-4 md:grid-cols-2">
 
             <div class="space-y-2">
                 <label for="movement-reference"
-                       class="block text-sm text-slate-300">
+                       class="block text-sm text-content-secondary">
                     Movement Reference
                 </label>
 
@@ -106,14 +106,14 @@
                         maxlength="100"
                         required
                         placeholder="MOV-002"
-                        class="w-full rounded-lg border border-slate-700
-                           bg-slate-950 px-3 py-2 text-white"
+                        class="w-full rounded-lg border border-border-strong
+                           bg-surface-base px-3 py-2 text-white"
                 />
             </div>
 
             <div class="space-y-2">
                 <label for="movement-origin"
-                       class="block text-sm text-slate-300">
+                       class="block text-sm text-content-secondary">
                     Origin
                 </label>
 
@@ -123,14 +123,14 @@
                         bind:value={origin}
                         required
                         placeholder="Denver, CO"
-                        class="w-full rounded-lg border border-slate-700
-                           bg-slate-950 px-3 py-2 text-white"
+                        class="w-full rounded-lg border border-border-strong
+                           bg-surface-base px-3 py-2 text-white"
                 />
             </div>
 
             <div class="space-y-2">
                 <label for="movement-destination"
-                       class="block text-sm text-slate-300">
+                       class="block text-sm text-content-secondary">
                     Destination
                 </label>
 
@@ -140,14 +140,14 @@
                         bind:value={destination}
                         required
                         placeholder="Dallas, TX"
-                        class="w-full rounded-lg border border-slate-700
-                           bg-slate-950 px-3 py-2 text-white"
+                        class="w-full rounded-lg border border-border-strong
+                           bg-surface-base px-3 py-2 text-white"
                 />
             </div>
 
             <div class="space-y-2">
                 <label for="movement-departure"
-                       class="block text-sm text-slate-300">
+                       class="block text-sm text-content-secondary">
                     Planned Departure
                 </label>
 
@@ -156,14 +156,14 @@
                         type="datetime-local"
                         bind:value={plannedDeparture}
                         required
-                        class="w-full rounded-lg border border-slate-700
-                           bg-slate-950 px-3 py-2 text-white"
+                        class="w-full rounded-lg border border-border-strong
+                           bg-surface-base px-3 py-2 text-white"
                 />
             </div>
 
             <div class="space-y-2">
                 <label for="movement-arrival"
-                       class="block text-sm text-slate-300">
+                       class="block text-sm text-content-secondary">
                     Planned Arrival
                 </label>
 
@@ -172,8 +172,8 @@
                         type="datetime-local"
                         bind:value={plannedArrival}
                         required
-                        class="w-full rounded-lg border border-slate-700
-                           bg-slate-950 px-3 py-2 text-white"
+                        class="w-full rounded-lg border border-border-strong
+                           bg-surface-base px-3 py-2 text-white"
                 />
             </div>
         </div>
@@ -194,9 +194,9 @@
             <button
                     type="submit"
                     disabled={submitting}
-                    class="rounded-lg bg-emerald-600 px-5 py-2.5
-                       text-sm font-medium text-white
-                       hover:bg-emerald-500
+                    class="rounded-lg bg-action-primary px-5 py-2.5
+                       text-sm font-medium text-action-text
+                       hover:bg-action-accent
                        disabled:cursor-not-allowed
                        disabled:opacity-50"
             >

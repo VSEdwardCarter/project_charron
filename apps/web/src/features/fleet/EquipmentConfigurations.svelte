@@ -400,7 +400,7 @@
     })
 </script>
 
-<section class="mt-8 border-t border-slate-800 pt-6">
+<section class="mt-8 border-t border-border-default pt-6">
 
     <div class="mb-5 flex items-center justify-between gap-4">
         <h4 class="text-lg font-semibold text-white">
@@ -411,7 +411,7 @@
             <button
                     type="button"
                     onclick={() => showCreateForm = true}
-                    class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500"
+                    class="rounded-lg bg-action-primary px-4 py-2 text-sm font-medium text-action-text hover:bg-action-accent"
             >
                 + Add Configuration
             </button>
@@ -421,7 +421,7 @@
     {#if showCreateForm}
         <form
                 onsubmit={handleCreate}
-                class="mb-6 rounded-lg border border-slate-700 bg-slate-800/50 p-5"
+                class="mb-6 rounded-lg border border-border-strong bg-surface-elevated/50 p-5"
         >
             <div class="mb-5 flex items-center justify-between">
                 <h5 class="font-medium text-white">
@@ -436,7 +436,7 @@
                 }}
                         disabled={saving}
                         aria-label="Close configuration form"
-                        class="text-slate-400 hover:text-white disabled:opacity-50"
+                        class="text-content-secondary hover:text-white disabled:opacity-50"
                 >
                     ✕
                 </button>
@@ -445,7 +445,7 @@
             <fieldset disabled={saving}>
                 <label
                         for="configuration-name"
-                        class="mb-2 block text-sm text-slate-300"
+                        class="mb-2 block text-sm text-content-secondary"
                 >
                     Configuration Name
                 </label>
@@ -457,14 +457,14 @@
                         required
                         maxlength="255"
                         placeholder="e.g. Heavy Cargo"
-                        class="mb-5 w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-white"
+                        class="mb-5 w-full rounded-lg border border-border-strong bg-surface-base px-4 py-3 text-white"
                 />
 
-                <label class="flex items-center gap-3 text-sm text-slate-200">
+                <label class="flex items-center gap-3 text-sm text-content-primary">
                     <input
                             type="checkbox"
                             bind:checked={configurationActive}
-                            class="h-4 w-4 accent-emerald-600"
+                            class="h-4 w-4 accent-action-primary"
                     />
                     Active configuration
                 </label>
@@ -481,7 +481,7 @@
                         type="button"
                         onclick={() => showCreateForm = false}
                         disabled={saving}
-                        class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 disabled:opacity-50"
+                        class="rounded-lg border border-border-strong px-4 py-2 text-sm text-content-secondary disabled:opacity-50"
                 >
                     Cancel
                 </button>
@@ -489,7 +489,7 @@
                 <button
                         type="submit"
                         disabled={saving}
-                        class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                        class="rounded-lg bg-action-primary px-4 py-2 text-sm font-medium text-action-text disabled:opacity-50"
                 >
                     {saving ? 'Saving...' : 'Create Configuration'}
                 </button>
@@ -497,12 +497,12 @@
         </form>
     {/if}
 
-    <p class="mb-5 text-sm text-slate-400">
+    <p class="mb-5 text-sm text-content-secondary">
         Operational arrangements associated with this equipment.
     </p>
 
     {#if loading}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             Loading configurations...
         </p>
     {:else if error}
@@ -511,20 +511,20 @@
             <button
                     type="button"
                     onclick={loadConfigurations}
-                    class="mt-2 text-sm text-emerald-400 hover:underline"
+                    class="mt-2 text-sm text-action-accent hover:underline"
             >
                 Retry
             </button>
         </div>
     {:else if configurations.length === 0}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             No configurations registered for this equipment.
         </p>
 
     {:else}
         <div class="space-y-3">
             {#each configurations as configuration (configuration.id)}
-                <div class="rounded-lg border border-slate-700 bg-slate-800/50 p-4">
+                <div class="rounded-lg border border-border-strong bg-surface-elevated/50 p-4">
                     <div class="flex items-center justify-between gap-4">
                         <p class="font-medium text-white">
                             {configuration.name}
@@ -534,7 +534,7 @@
                         <span
                                 class={configuration.active
                                 ? 'rounded-full bg-emerald-900/50 px-3 py-1 text-xs text-emerald-300'
-                                : 'rounded-full bg-slate-700 px-3 py-1 text-xs text-slate-300'}
+                                : 'rounded-full bg-surface-hover px-3 py-1 text-xs text-content-secondary'}
                         >
                             {configuration.active ? 'Active' : 'Inactive'}
                         </span>
@@ -542,7 +542,7 @@
                             <button
                                     type="button"
                                     onclick={() => toggleConfigurationCapabilities(configuration.id)}
-                                    class="rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                                    class="rounded-full border border-slate-600 px-3 py-1.5 text-xs text-content-primary hover:bg-surface-hover"
                             >
                                 {expandedConfigurationId === configuration.id
                                     ? 'Hide Capabilities'
@@ -552,7 +552,7 @@
                             <button
                                     type="button"
                                     onclick={() => handleEdit(configuration)}
-                                    class="text-sm text-emerald-400 hover:underline"
+                                    class="text-sm text-action-accent hover:underline"
                             >
                                 Edit
                             </button>
@@ -560,13 +560,13 @@
                     </div>
 
                     {#if expandedConfigurationId === configuration.id}
-                        <div class="mt-4 border-t border-slate-700 pt-4">
+                        <div class="mt-4 border-t border-border-strong pt-4">
                             <h5 class="mb-3 text-sm font-medium text-white">
                                 Configuration Capabilities
                             </h5>
 
                             {#if capabilitiesLoading}
-                                <p class="text-sm text-slate-400">
+                                <p class="text-sm text-content-secondary">
                                     Loading capabilities...
                                 </p>
                             {:else}
@@ -578,15 +578,15 @@
                                                 disabled={capabilitiesSaving}
                                                 aria-pressed={configurationCapabilities.includes(capability)}
                                                 class={configurationCapabilities.includes(capability)
-                                            ? 'rounded-full border border-emerald-600 bg-emerald-900/40 px-3 py-1.5 text-xs text-emerald-300 disabled:opacity-50'
-                                            : 'rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-700 disabled:opacity-50'}
+                                            ? 'rounded-full border border-action-primary bg-action-muted px-3 py-1.5 text-xs text-action-accent disabled:opacity-50'
+                                            : 'rounded-full border border-slate-600 px-3 py-1.5 text-xs text-content-secondary hover:bg-surface-hover disabled:opacity-50'}
                                         >
                                             {capability.replaceAll('_', ' ')}
                                         </button>
                                     {/each}
                                 </div>
 
-                                <p class="mt-3 text-xs text-slate-400">
+                                <p class="mt-3 text-xs text-content-secondary">
                                     Select a capability to assign it.
                                     Select it again to remove it.
                                 </p>
@@ -599,26 +599,26 @@
                             {/if}
                         </div>
                     {/if}
-                        <div class="mt-4 border-t border-slate-700 pt-4">
+                        <div class="mt-4 border-t border-border-strong pt-4">
                             <div class="flex flex-wrap items-center justify-between gap-3">
                                 <div>
                                     <p class="text-sm font-medium text-white">
                                         Weight Adjustment
                                     </p>
-                                    <p class="mt-1 text-xs text-slate-400">
+                                    <p class="mt-1 text-xs text-content-secondary">
                                         {configuration.weightAdjustmentGrams === null
                                             ? 'Not configured'
                                             : `${configuration.weightAdjustmentGrams / 1000} kg`}
                                     </p>
                                 </div>
 
-                                <div class="mt-4 border-t border-slate-700 pt-4">
+                                <div class="mt-4 border-t border-border-strong pt-4">
                                     <div class="flex flex-wrap items-center justify-between gap-3">
                                         <div>
                                             <p class="text-sm font-medium text-white">
                                                 Calculated Operating Weights
                                             </p>
-                                            <p class="mt-1 text-xs text-slate-400">
+                                            <p class="mt-1 text-xs text-content-secondary">
                                                 Effective empty weight and available payload
                                             </p>
                                         </div>
@@ -627,23 +627,23 @@
                                             <button
                                                     type="button"
                                                     onclick={() => toggleOperatingWeights(configuration)}
-                                                    class="rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                                                    class="rounded-full border border-slate-600 px-3 py-1.5 text-xs text-content-primary hover:bg-surface-hover"
                                             >
                                                 {operatingWeightsId === configuration.id
                                                     ? 'Hide Weights'
                                                     : 'View Weights'}
                                             </button>
                                         {:else}
-            <span class="text-xs text-slate-400">
+            <span class="text-xs text-content-secondary">
                 Activate configuration to calculate
             </span>
                                         {/if}
                                     </div>
 
                                     {#if operatingWeightsId === configuration.id && configuration.active}
-                                        <div class="mt-4 rounded-lg bg-slate-950/60 p-4">
+                                        <div class="mt-4 rounded-lg bg-surface-base/60 p-4">
                                             {#if operatingWeightsLoading}
-                                                <p class="text-sm text-slate-400">
+                                                <p class="text-sm text-content-secondary">
                                                     Calculating operating weights...
                                                 </p>
                                             {:else if operatingWeightsError}
@@ -653,7 +653,7 @@
                                             {:else if operatingWeights}
                                                 <div class="grid gap-4 sm:grid-cols-2">
                                                     <div>
-                                                        <p class="text-xs text-slate-400">
+                                                        <p class="text-xs text-content-secondary">
                                                             Effective Empty Weight
                                                         </p>
                                                         <p class="mt-1 text-lg font-semibold text-white">
@@ -664,7 +664,7 @@
                                                     </div>
 
                                                     <div>
-                                                        <p class="text-xs text-slate-400">
+                                                        <p class="text-xs text-content-secondary">
                                                             Available Payload
                                                         </p>
                                                         <p class="mt-1 text-lg font-semibold text-emerald-300">
@@ -675,7 +675,7 @@
                                                     </div>
                                                 </div>
 
-                                                <p class="mt-3 text-xs text-slate-500">
+                                                <p class="mt-3 text-xs text-content-muted">
                                                     Calculated values. Baseline specifications remain unchanged.
                                                 </p>
                                             {/if}
@@ -686,7 +686,7 @@
                                     <button
                                             type="button"
                                             onclick={() => startWeightEdit(configuration)}
-                                            class="rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                                            class="rounded-full border border-slate-600 px-3 py-1.5 text-xs text-content-primary hover:bg-surface-hover"
                                     >
                                         {configuration.weightAdjustmentGrams === null
                                             ? 'Set Adjustment'
@@ -699,7 +699,7 @@
                                 <div class="mt-4 space-y-3">
                                     <label
                                             for="configuration-weight-kg"
-                                            class="block text-sm text-slate-300"
+                                            class="block text-sm text-content-secondary"
                                     >
                                         Adjustment (kg)
                                     </label>
@@ -710,10 +710,10 @@
                                             step="0.001"
                                             bind:value={weightAdjustmentKg}
                                             placeholder="e.g. 25 or -10"
-                                            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-white"
+                                            class="w-full rounded-lg border border-border-strong bg-surface-base px-4 py-3 text-white"
                                     />
 
-                                    <p class="text-xs text-slate-400">
+                                    <p class="text-xs text-content-secondary">
                                         Positive values add weight; negative values reduce weight.
                                         This does not change the equipment's baseline specifications.
                                     </p>
@@ -729,7 +729,7 @@
                                                 type="button"
                                                 onclick={() => saveWeightAdjustment(configuration)}
                                                 disabled={weightSaving}
-                                                class="rounded-full bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                                                class="rounded-full bg-action-primary px-4 py-2 text-sm font-medium text-action-text disabled:opacity-50"
                                         >
                                             {weightSaving ? 'Saving...' : 'Save Adjustment'}
                                         </button>
@@ -749,7 +749,7 @@
                                                 type="button"
                                                 onclick={cancelWeightEdit}
                                                 disabled={weightSaving}
-                                                class="rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-300 disabled:opacity-50"
+                                                class="rounded-full border border-border-strong px-4 py-2 text-sm text-content-secondary disabled:opacity-50"
                                         >
                                             Cancel
                                         </button>
@@ -768,7 +768,7 @@
     {#if editingConfigurationId}
         <form
                 onsubmit={handleUpdate}
-                class="mb-6 rounded-lg border border-slate-700 bg-slate-800/50 p-5"
+                class="mb-6 rounded-lg border border-border-strong bg-surface-elevated/50 p-5"
         >
             <div class="mb-5 flex items-center justify-between">
                 <h5 class="font-medium text-white">
@@ -780,7 +780,7 @@
                         onclick={cancelEdit}
                         disabled={saving}
                         aria-label="Close edit form"
-                        class="text-slate-400 hover:text-white disabled:opacity-50"
+                        class="text-content-secondary hover:text-white disabled:opacity-50"
                 >
                     ✕
                 </button>
@@ -789,7 +789,7 @@
             <fieldset disabled={saving}>
                 <label
                         for="edit-configuration-name"
-                        class="mb-2 block text-sm text-slate-300"
+                        class="mb-2 block text-sm text-content-secondary"
                 >
                     Configuration Name
                 </label>
@@ -800,14 +800,14 @@
                         bind:value={configurationName}
                         required
                         maxlength="255"
-                        class="mb-5 w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-white"
+                        class="mb-5 w-full rounded-lg border border-border-strong bg-surface-base px-4 py-3 text-white"
                 />
 
-                <label class="flex items-center gap-3 text-sm text-slate-200">
+                <label class="flex items-center gap-3 text-sm text-content-primary">
                     <input
                             type="checkbox"
                             bind:checked={configurationActive}
-                            class="h-4 w-4 accent-emerald-600"
+                            class="h-4 w-4 accent-action-primary"
                     />
                     Active configuration
                 </label>
@@ -824,7 +824,7 @@
                         type="button"
                         onclick={cancelEdit}
                         disabled={saving}
-                        class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 disabled:opacity-50"
+                        class="rounded-lg border border-border-strong px-4 py-2 text-sm text-content-secondary disabled:opacity-50"
                 >
                     Cancel
                 </button>
@@ -832,7 +832,7 @@
                 <button
                         type="submit"
                         disabled={saving}
-                        class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                        class="rounded-lg bg-action-primary px-4 py-2 text-sm font-medium text-action-text disabled:opacity-50"
                 >
                     {saving ? 'Saving...' : 'Save Changes'}
                 </button>

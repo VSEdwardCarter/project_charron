@@ -162,7 +162,7 @@
                 Movement Loading
             </h3>
 
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
                 Select assigned equipment and a cargo space
                 to manage loading arrangements.
             </p>
@@ -170,7 +170,7 @@
 
         {#if loading}
 
-            <p class="text-sm text-slate-400">
+            <p class="text-sm text-content-secondary">
                 Loading assigned cargo spaces...
             </p>
 
@@ -194,15 +194,15 @@
 
         {:else if options.length === 0}
 
-            <div class="rounded-xl border border-slate-800
-                        bg-slate-900 p-5">
+            <div class="rounded-xl border border-border-default
+                        bg-surface-panel p-5">
 
-                <p class="text-sm text-slate-300">
+                <p class="text-sm text-content-secondary">
                     No cargo spaces are available on equipment
                     assigned to this movement.
                 </p>
 
-                <p class="mt-2 text-sm text-slate-400">
+                <p class="mt-2 text-sm text-content-secondary">
                     Assign equipment in the Equipment tab.
                     Cargo spaces can be configured in Fleet.
                 </p>
@@ -211,13 +211,13 @@
         {:else}
 
             <div class="space-y-4 rounded-xl
-                        border border-slate-800
-                        bg-slate-900 p-5">
+                        border border-border-default
+                        bg-surface-panel p-5">
 
                 <div>
                     <label
                             for="movement-loading-space"
-                            class="mb-2 block text-sm text-slate-300"
+                            class="mb-2 block text-sm text-content-secondary"
                     >
                         Equipment / Cargo Space
                     </label>
@@ -226,7 +226,7 @@
                             id="movement-loading-space"
                             bind:value={selectedSpaceId}
                             class="w-full rounded-lg border
-                               border-slate-700 bg-slate-950
+                               border-border-strong bg-surface-base
                                px-3 py-2 text-white"
                     >
                         <option value="">
@@ -244,19 +244,19 @@
 
                 {#if selectedOption}
 
-                    <div class="rounded-lg border border-slate-700
-                                bg-slate-950 p-4 text-sm">
+                    <div class="rounded-lg border border-border-strong
+                                bg-surface-base p-4 text-sm">
 
                         <p class="font-medium text-white">
                             {selectedOption.equipment.name}
                         </p>
 
-                        <p class="mt-1 text-slate-400">
+                        <p class="mt-1 text-content-secondary">
                             {selectedOption.space.name}
                             ({selectedOption.space.type.replaceAll('_', ' ')})
                         </p>
 
-                        <p class="mt-2 text-slate-400">
+                        <p class="mt-2 text-content-secondary">
                             Usable dimensions:
                             {selectedOption.space.usableLengthMm}
                             × {selectedOption.space.usableWidthMm}
@@ -279,9 +279,9 @@
                     <button
                             type="button"
                             onclick={loadOptions}
-                            class="rounded-lg border border-slate-700
-                               px-4 py-2 text-sm text-slate-300
-                               hover:bg-slate-800"
+                            class="rounded-lg border border-border-strong
+                               px-4 py-2 text-sm text-content-secondary
+                               hover:bg-surface-elevated"
                     >
                         Refresh
                     </button>
@@ -293,9 +293,9 @@
                             !selectedOption ||
                             selectedOption.space.usableHeightMm === null
                         }
-                            class="rounded-lg bg-emerald-600
+                            class="rounded-lg bg-action-primary
                                px-5 py-2 text-sm font-medium
-                               text-white hover:bg-emerald-500
+                               text-action-text hover:bg-action-accent
                                disabled:cursor-not-allowed
                                disabled:opacity-50"
                     >

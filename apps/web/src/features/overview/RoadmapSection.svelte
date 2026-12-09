@@ -67,7 +67,7 @@
             Product Roadmap
         </h3>
 
-        <p class="mt-2 text-sm text-slate-400">
+        <p class="mt-2 text-sm text-content-secondary">
             Planned capabilities supporting the continued evolution
             of CHARRON into an integrated logistics orchestration platform.
         </p>
@@ -76,11 +76,11 @@
     <!-- Planned capabilities -->
 
     <section>
-        <h4 class="text-lg font-medium text-slate-200">
+        <h4 class="text-lg font-medium text-content-primary">
             Planned Capabilities
         </h4>
 
-        <p class="mt-1 text-sm text-slate-500">
+        <p class="mt-1 text-sm text-content-muted">
             Future operational and business intelligence capabilities.
         </p>
 
@@ -88,8 +88,8 @@
 
             {#each plannedCapabilities as capability (capability.title)}
 
-                <article class="rounded-xl border border-slate-800
-                                bg-slate-950/50 p-5">
+                <article class="rounded-xl border border-border-default
+                                bg-surface-base/50 p-5">
 
                     <div class="flex flex-wrap items-center
                                 justify-between gap-2">
@@ -100,21 +100,21 @@
                             Planned
                         </span>
 
-                        <span class="text-xs text-slate-500">
+                        <span class="text-xs text-content-muted">
                             {capability.release}
                         </span>
 
                     </div>
 
-                    <h5 class="mt-4 text-base font-semibold text-slate-200">
+                    <h5 class="mt-4 text-base font-semibold text-content-primary">
                         {capability.title}
                     </h5>
 
-                    <p class="mt-2 text-sm leading-relaxed text-slate-400">
+                    <p class="mt-2 text-sm leading-relaxed text-content-secondary">
                         {capability.description}
                     </p>
 
-                    <p class="mt-4 text-xs text-slate-500">
+                    <p class="mt-4 text-xs text-content-muted">
                         Not yet available
                     </p>
 
@@ -128,11 +128,11 @@
     <!-- Advanced operational capabilities -->
 
     <section>
-        <h4 class="text-lg font-medium text-slate-200">
+        <h4 class="text-lg font-medium text-content-primary">
             Advanced Operations
         </h4>
 
-        <p class="mt-1 text-sm text-slate-500">
+        <p class="mt-1 text-sm text-content-muted">
             Planned for the CHARRON 3.x.x release series.
         </p>
 
@@ -140,8 +140,8 @@
 
             {#each advancedCapabilities as capability (capability.title)}
 
-                <article class="rounded-xl border border-slate-800
-                                bg-slate-950/50 p-5">
+                <article class="rounded-xl border border-border-default
+                                bg-surface-base/50 p-5">
 
                     <div class="flex flex-wrap items-center
                                 justify-between gap-2">
@@ -152,21 +152,21 @@
                             Planned
                         </span>
 
-                        <span class="text-xs text-slate-500">
+                        <span class="text-xs text-content-muted">
                             Version {capability.release}
                         </span>
 
                     </div>
 
-                    <h5 class="mt-4 text-base font-semibold text-slate-200">
+                    <h5 class="mt-4 text-base font-semibold text-content-primary">
                         {capability.title}
                     </h5>
 
-                    <p class="mt-2 text-sm leading-relaxed text-slate-400">
+                    <p class="mt-2 text-sm leading-relaxed text-content-secondary">
                         {capability.description}
                     </p>
 
-                    <p class="mt-4 text-xs text-slate-500">
+                    <p class="mt-4 text-xs text-content-muted">
                         Not yet available
                     </p>
 
@@ -177,7 +177,7 @@
         </div>
     </section>
 
-    <p class="border-t border-slate-800 pt-4 text-xs text-slate-500">
+    <p class="border-t border-border-default pt-4 text-xs text-content-muted">
         Roadmap capabilities represent planned product development.
         Scope and release sequencing are subject to change.
     </p>

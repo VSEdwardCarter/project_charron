@@ -125,8 +125,8 @@
             <button
                     type="button"
                     onclick={onBack}
-                    class="text-sm text-emerald-400
-                       hover:text-emerald-300"
+                    class="text-sm text-action-accent
+                       hover:text-brand-platinum"
             >
                 ← Back to Movements
             </button>
@@ -137,7 +137,7 @@
 
             </h2>
 
-            <p class="text-sm text-slate-400">
+            <p class="text-sm text-content-secondary">
 
                 {movement.origin}
                 →
@@ -147,9 +147,9 @@
 
         </div>
 
-        <span class="rounded-lg border border-slate-700
-                     bg-slate-900 px-3 py-1.5
-                     text-xs font-medium text-slate-200">
+        <span class="rounded-lg border border-border-strong
+                     bg-surface-panel px-3 py-1.5
+                     text-xs font-medium text-content-primary">
 
             {movement.status.replaceAll('_', ' ')}
 
@@ -162,7 +162,7 @@
     <nav
             aria-label="Movement workspace"
             class="flex flex-wrap gap-2 border-b
-               border-slate-800 pb-3"
+               border-border-default pb-3"
     >
 
         {#each tabs as tab (tab.id)}
@@ -178,8 +178,8 @@
                     class="rounded-lg px-4 py-2
                        text-sm font-medium transition-colors
                        {activeTab === tab.id
-                           ? 'bg-emerald-600 text-white'
-                           : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-white'}"
+                           ? 'bg-action-primary text-action-text'
+                           : 'bg-surface-panel text-content-secondary hover:bg-surface-elevated hover:text-action-text'}"
             >
 
                 {tab.label}
@@ -196,8 +196,8 @@
 
         <section class="space-y-5">
 
-            <div class="rounded-xl border border-slate-800
-                        bg-slate-900 p-5">
+            <div class="rounded-xl border border-border-default
+                        bg-surface-panel p-5">
 
                 <h3 class="text-lg font-semibold text-white">
 
@@ -210,7 +210,7 @@
 
                     <div>
 
-                        <dt class="text-xs text-slate-400">
+                        <dt class="text-xs text-content-secondary">
                             Origin
                         </dt>
 
@@ -222,7 +222,7 @@
 
                     <div>
 
-                        <dt class="text-xs text-slate-400">
+                        <dt class="text-xs text-content-secondary">
                             Destination
                         </dt>
 
@@ -234,7 +234,7 @@
 
                     <div>
 
-                        <dt class="text-xs text-slate-400">
+                        <dt class="text-xs text-content-secondary">
                             Planned Departure
                         </dt>
 
@@ -246,7 +246,7 @@
 
                     <div>
 
-                        <dt class="text-xs text-slate-400">
+                        <dt class="text-xs text-content-secondary">
                             Planned Arrival
                         </dt>
 
@@ -275,8 +275,8 @@
 
         <!-- Equipment Assignments -->
 
-        <section class="rounded-xl border border-slate-800
-                        bg-slate-900 p-5">
+        <section class="rounded-xl border border-border-default
+                        bg-surface-panel p-5">
 
             {#key movement.id}
 

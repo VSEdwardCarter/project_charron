@@ -136,12 +136,12 @@
 <div class="space-y-6">
 
     <!-- Equipment target card header -->
-    <header class="rounded-xl border border-slate-800 bg-slate-900 p-6">
+    <header class="rounded-xl border border-border-default bg-surface-panel p-6">
 
         <button
                 type="button"
                 onclick={onBack}
-                class="mb-6 inline-flex items-center gap-2 text-sm text-emerald-400 hover:text-emerald-300"
+                class="mb-6 inline-flex items-center gap-2 text-sm text-action-accent hover:text-brand-platinum"
         >
             <span aria-hidden="true">←</span>
             Back to Fleet
@@ -151,12 +151,12 @@
 
             <div class="flex items-start gap-4">
 
-                <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-2xl">
+                <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-surface-elevated text-2xl">
                     🚛
                 </div>
 
                 <div>
-                    <p class="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <p class="mb-1 text-xs font-semibold uppercase tracking-wider text-content-muted">
                         Equipment Profile
                     </p>
 
@@ -164,12 +164,12 @@
                         {equipment.name}
                     </h2>
 
-                    <p class="mt-2 break-all text-sm text-slate-400">
+                    <p class="mt-2 break-all text-sm text-content-secondary">
                         VIN: {equipment.vin ?? 'Not recorded'}
                     </p>
 
                     {#if vehicle}
-                        <p class="mt-2 text-sm text-slate-300">
+                        <p class="mt-2 text-sm text-content-secondary">
                             {formatValue(vehicle.modelYear)}
                             {formatValue(vehicle.make)}
                             {formatValue(vehicle.model)}
@@ -179,7 +179,7 @@
                 </div>
             </div>
 
-            <span class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200">
+            <span class="rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-xs font-medium text-content-primary">
                 {categoryLabels[equipment.category]}
             </span>
         </div>
@@ -187,7 +187,7 @@
         <!-- Workspace navigation -->
         <nav
                 aria-label="Equipment sections"
-                class="mt-7 flex flex-wrap gap-2 border-t border-slate-800 pt-5"
+                class="mt-7 flex flex-wrap gap-2 border-t border-border-default pt-5"
         >
             {#each tabs as tab}
                 <button
@@ -195,8 +195,8 @@
                         onclick={() => activeTab = tab}
                         aria-pressed={activeTab === tab}
                         class={activeTab === tab
-                        ? 'rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white'
-                        : 'rounded-full border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 hover:text-white'}
+                        ? 'rounded-full bg-action-primary px-3 py-1.5 text-xs font-medium text-action-text'
+                        : 'rounded-full border border-border-strong bg-surface-base px-3 py-1.5 text-xs text-content-secondary hover:bg-surface-elevated hover:text-action-text'}
                 >
                     {tab}
                 </button>
@@ -205,7 +205,7 @@
     </header>
 
     <!-- Selected equipment section -->
-    <main class="rounded-xl border border-slate-800 bg-slate-900 p-6">
+    <main class="rounded-xl border border-border-default bg-surface-panel p-6">
 
         {#if activeTab === 'Overview'}
 
@@ -213,31 +213,31 @@
                 <h3 class="text-lg font-semibold text-white">
                     Equipment Overview
                 </h3>
-                <p class="mt-1 text-sm text-slate-400">
+                <p class="mt-1 text-sm text-content-secondary">
                     Identity and currently recorded equipment information.
                 </p>
             </div>
 
             <div class="grid gap-4 md:grid-cols-2">
 
-                <section class="rounded-lg border border-slate-800 bg-slate-950 p-5">
+                <section class="rounded-lg border border-border-default bg-surface-base p-5">
                     <h4 class="mb-4 font-medium text-white">
                         Asset Identity
                     </h4>
 
                     <dl class="space-y-4 text-sm">
                         <div>
-                            <dt class="text-slate-400">Equipment Name</dt>
+                            <dt class="text-content-secondary">Equipment Name</dt>
                             <dd class="mt-1 text-white">{equipment.name}</dd>
                         </div>
                         <div>
-                            <dt class="text-slate-400">Category</dt>
+                            <dt class="text-content-secondary">Category</dt>
                             <dd class="mt-1 text-white">
                                 {categoryLabels[equipment.category]}
                             </dd>
                         </div>
                         <div>
-                            <dt class="text-slate-400">VIN</dt>
+                            <dt class="text-content-secondary">VIN</dt>
                             <dd class="mt-1 break-all text-white">
                                 {equipment.vin ?? 'Not recorded'}
                             </dd>
@@ -245,13 +245,13 @@
                     </dl>
                 </section>
 
-                <section class="rounded-lg border border-slate-800 bg-slate-950 p-5">
+                <section class="rounded-lg border border-border-default bg-surface-base p-5">
                     <h4 class="mb-4 font-medium text-white">
                         Vehicle Summary
                     </h4>
 
                     {#if vinLoading}
-                        <p class="text-sm text-slate-400">
+                        <p class="text-sm text-content-secondary">
                             Loading vehicle information...
                         </p>
                     {:else if vinError}
@@ -259,20 +259,20 @@
                         <button
                                 type="button"
                                 onclick={loadVinOverview}
-                                class="mt-3 text-sm text-emerald-400 hover:underline"
+                                class="mt-3 text-sm text-action-accent hover:underline"
                         >
                             Retry
                         </button>
                     {:else if vehicle}
                         <dl class="space-y-4 text-sm">
                             <div>
-                                <dt class="text-slate-400">Manufacturer</dt>
+                                <dt class="text-content-secondary">Manufacturer</dt>
                                 <dd class="mt-1 text-white">
                                     {formatValue(vehicle.manufacturer)}
                                 </dd>
                             </div>
                             <div>
-                                <dt class="text-slate-400">Year / Make / Model</dt>
+                                <dt class="text-content-secondary">Year / Make / Model</dt>
                                 <dd class="mt-1 text-white">
                                     {formatValue(vehicle.modelYear)}
                                     {formatValue(vehicle.make)}
@@ -280,7 +280,7 @@
                                 </dd>
                             </div>
                             <div>
-                                <dt class="text-slate-400">Engine</dt>
+                                <dt class="text-content-secondary">Engine</dt>
                                 <dd class="mt-1 text-white">
                                     {formatValue(vehicle.displacementLiters)} L
                                     /
@@ -288,7 +288,7 @@
                                 </dd>
                             </div>
                             <div>
-                                <dt class="text-slate-400">Fuel / Drive Type</dt>
+                                <dt class="text-content-secondary">Fuel / Drive Type</dt>
                                 <dd class="mt-1 text-white">
                                     {formatValue(vehicle.fuelType)}
                                     /
@@ -300,25 +300,25 @@
                         <button
                                 type="button"
                                 onclick={() => activeTab = 'VIN Decode'}
-                                class="mt-5 text-sm font-medium text-emerald-400 hover:underline"
+                                class="mt-5 text-sm font-medium text-action-accent hover:underline"
                         >
                             View VIN Information →
                         </button>
                     {:else}
-                        <p class="text-sm text-slate-400">
+                        <p class="text-sm text-content-secondary">
                             No VIN decoding information recorded.
                         </p>
                     {/if}
                 </section>
 
-                <section class="rounded-lg border border-slate-800 bg-slate-950 p-5 md:col-span-2">
+                <section class="rounded-lg border border-border-default bg-surface-base p-5 md:col-span-2">
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h4 class="font-medium text-white">
                                 Operational Specifications
                             </h4>
 
-                            <p class="mt-2 text-sm text-slate-400">
+                            <p class="mt-2 text-sm text-content-secondary">
                                 {specificationsLoading
                                     ? 'Loading specifications...'
                                     : specificationsError
@@ -332,7 +332,7 @@
                         <button
                                 type="button"
                                 onclick={() => activeTab = 'Specifications'}
-                                class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-emerald-400 hover:bg-slate-800"
+                                class="rounded-lg border border-border-strong px-4 py-2 text-sm text-action-accent hover:bg-surface-elevated"
                         >
                             View Specifications →
                         </button>
@@ -352,7 +352,7 @@
                     <button
                             type="button"
                             onclick={() => editingSpecifications = true}
-                            class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-500"
+                            class="rounded-lg bg-action-primary px-4 py-2.5 text-sm font-medium text-action-text hover:bg-action-accent"
                     >
                         {specifications
                             ? 'Edit Specifications'
@@ -369,7 +369,7 @@
                 />
 
             {:else if specificationsLoading}
-                <p class="text-sm text-slate-400">
+                <p class="text-sm text-content-secondary">
                     Loading specifications...
                 </p>
 
@@ -380,13 +380,13 @@
                 <button
                         type="button"
                         onclick={loadSpecifications}
-                        class="mt-3 text-sm text-emerald-400 hover:underline"
+                        class="mt-3 text-sm text-action-accent hover:underline"
                 >
                     Retry
                 </button>
 
             {:else if specifications === null}
-                <p class="text-sm text-slate-400">
+                <p class="text-sm text-content-secondary">
                     No specifications recorded for this equipment.
                 </p>
 
@@ -394,25 +394,25 @@
                 <div class="grid gap-8 md:grid-cols-2">
 
                     <section>
-                        <h4 class="mb-4 font-medium text-slate-200">
+                        <h4 class="mb-4 font-medium text-content-primary">
                             Exterior Dimensions
                         </h4>
 
                         <dl class="space-y-4 text-sm">
                             <div>
-                                <dt class="text-slate-400">Length</dt>
+                                <dt class="text-content-secondary">Length</dt>
                                 <dd class="text-white">
                                     {formatMillimeters(specifications.lengthMm)}
                                 </dd>
                             </div>
                             <div>
-                                <dt class="text-slate-400">Width</dt>
+                                <dt class="text-content-secondary">Width</dt>
                                 <dd class="text-white">
                                     {formatMillimeters(specifications.widthMm)}
                                 </dd>
                             </div>
                             <div>
-                                <dt class="text-slate-400">Height</dt>
+                                <dt class="text-content-secondary">Height</dt>
                                 <dd class="text-white">
                                     {formatMillimeters(specifications.heightMm)}
                                 </dd>
@@ -421,30 +421,30 @@
                     </section>
 
                     <section>
-                        <h4 class="mb-4 font-medium text-slate-200">
+                        <h4 class="mb-4 font-medium text-content-primary">
                             Weight Specifications
                         </h4>
 
                         {#if !specifications.weightSpecificationsPresent}
-                            <p class="text-sm text-slate-400">
+                            <p class="text-sm text-content-secondary">
                                 Weight specifications not recorded.
                             </p>
                         {:else}
                             <dl class="space-y-4 text-sm">
                                 <div>
-                                    <dt class="text-slate-400">Empty Weight</dt>
+                                    <dt class="text-content-secondary">Empty Weight</dt>
                                     <dd class="text-white">
                                         {formatGrams(specifications.emptyWeightGrams)}
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt class="text-slate-400">Gross Weight Rating</dt>
+                                    <dt class="text-content-secondary">Gross Weight Rating</dt>
                                     <dd class="text-white">
                                         {formatGrams(specifications.grossWeightRatingGrams)}
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt class="text-slate-400">Rated Payload Capacity</dt>
+                                    <dt class="text-content-secondary">Rated Payload Capacity</dt>
                                     <dd class="text-white">
                                         {formatGrams(specifications.ratedPayloadCapacityGrams)}
                                     </dd>

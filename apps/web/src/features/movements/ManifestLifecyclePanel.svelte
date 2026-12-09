@@ -195,7 +195,7 @@
                 return 'bg-purple-950 text-purple-300'
 
             default:
-                return 'bg-slate-800 text-slate-200'
+                return 'bg-surface-elevated text-content-primary'
         }
     }
 
@@ -204,7 +204,7 @@
     }
 </script>
 
-<section class="rounded-lg border border-slate-800 bg-slate-900 p-5">
+<section class="rounded-lg border border-border-default bg-surface-panel p-5">
 
     <div class="mb-4 flex items-center justify-between">
         <div>
@@ -212,14 +212,14 @@
                 Manifest Lifecycle
             </h3>
 
-            <p class="text-sm text-slate-400">
+            <p class="text-sm text-content-secondary">
                 Review, issuance, and historical accountability
             </p>
         </div>
 
         <button
-                class="rounded border border-slate-700 px-3 py-2 text-sm
-                   hover:bg-slate-800 disabled:opacity-50"
+                class="rounded border border-border-strong px-3 py-2 text-sm
+                   hover:bg-surface-elevated disabled:opacity-50"
                 onclick={refresh}
                 disabled={loading || submitting}
         >
@@ -242,7 +242,7 @@
     {/if}
 
     {#if loading}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             Loading manifest lifecycle...
         </p>
 
@@ -250,8 +250,8 @@
 
         <div class="mb-5 grid grid-cols-1 gap-4 md:grid-cols-2">
 
-            <div class="rounded border border-slate-800 p-4">
-                <p class="mb-2 text-sm text-slate-400">
+            <div class="rounded border border-border-default p-4">
+                <p class="mb-2 text-sm text-content-secondary">
                     Lifecycle Status
                 </p>
 
@@ -261,8 +261,8 @@
                 </span>
             </div>
 
-            <div class="rounded border border-slate-800 p-4">
-                <p class="mb-2 text-sm text-slate-400">
+            <div class="rounded border border-border-default p-4">
+                <p class="mb-2 text-sm text-content-secondary">
                     Operational Freshness
                 </p>
 
@@ -295,7 +295,7 @@
                     </ul>
                 {/if}
 
-                <p class="text-xs text-slate-400">
+                <p class="text-xs text-content-secondary">
                     Review and issuance are attributed to your
                     authenticated CHARRON account.
                 </p>
@@ -311,7 +311,7 @@
 
                 <label
                         for="manifest-remarks"
-                        class="block text-sm font-medium text-slate-200"
+                        class="block text-sm font-medium text-content-primary"
                 >
                     Remarks (optional)
                 </label>
@@ -322,7 +322,7 @@
                         disabled={submitting}
                         rows="2"
                         placeholder="Enter review or issuance remarks..."
-                        class="w-full rounded border border-slate-700 p-2 text-sm"
+                        class="w-full rounded border border-border-strong p-2 text-sm"
                 ></textarea>
 
                 <div class="flex gap-3">
@@ -330,8 +330,8 @@
                     <button
                             onclick={() => transition('review')}
                             disabled={!canReview}
-                            class="rounded bg-blue-600 px-4 py-2 text-sm
-                               font-medium text-white hover:bg-blue-700
+                            class="rounded bg-action-primary px-4 py-2 text-sm
+                               font-medium text-action-text hover:bg-action-accent
                                disabled:cursor-not-allowed disabled:opacity-40"
                     >
                         Review Manifest
@@ -340,8 +340,8 @@
                     <button
                             onclick={() => transition('issue')}
                             disabled={!canIssue}
-                            class="rounded bg-green-600 px-4 py-2 text-sm
-                               font-medium text-white hover:bg-green-700
+                            class="rounded bg-action-primary px-4 py-2 text-sm
+                               font-medium text-action-text hover:bg-action-accent
                                disabled:cursor-not-allowed disabled:opacity-40"
                     >
                         Issue Manifest
@@ -354,25 +354,25 @@
 
         {/if}
 
-        <div class="border-t border-slate-800 pt-4">
+        <div class="border-t border-border-default pt-4">
 
             <h4 class="mb-3 font-semibold text-white">
                 Lifecycle History
             </h4>
 
-            <div class="mb-3 rounded bg-slate-800 p-3 text-sm">
-                <p class="font-medium text-slate-200">
+            <div class="mb-3 rounded bg-surface-elevated p-3 text-sm">
+                <p class="font-medium text-content-primary">
                     Manifest Generated
                 </p>
 
-                <p class="text-slate-400">
+                <p class="text-content-secondary">
                     {formatDate(lifecycle.generatedAt)}
                 </p>
             </div>
 
             {#each lifecycle.events as event (event.id)}
 
-                <div class="mb-3 rounded border border-slate-800 p-3">
+                <div class="mb-3 rounded border border-border-default p-3">
 
                     <div class="flex flex-wrap items-center gap-2 text-sm">
 
@@ -381,7 +381,7 @@
                             {event.previousStatus}
                         </span>
 
-                        <span class="text-slate-400">→</span>
+                        <span class="text-content-secondary">→</span>
 
                         <span class="rounded px-2 py-1
                                      {statusClass(event.newStatus)}">
@@ -390,16 +390,16 @@
 
                     </div>
 
-                    <p class="mt-2 text-xs text-slate-400">
+                    <p class="mt-2 text-xs text-content-secondary">
                         {formatDate(event.recordedAt)}
                     </p>
 
-                    <p class="mt-1 break-all text-xs text-slate-400">
+                    <p class="mt-1 break-all text-xs text-content-secondary">
                         Actor: {event.actorId}
                     </p>
 
                     {#if event.remarks}
-                        <p class="mt-2 text-sm text-slate-200">
+                        <p class="mt-2 text-sm text-content-primary">
                             {event.remarks}
                         </p>
                     {/if}

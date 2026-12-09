@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import LoginPage from './features/auth/LoginPage.svelte'
+  import CharronBrand from './lib/components/branding/CharronBrand.svelte'
   import OrganizationOnboardingPage
     from './features/business/OrganizationOnboardingPage.svelte'
   import {
@@ -160,29 +161,83 @@
 </script>
 
 <svelte:head>
-  <title>CHARRON | Logistics Operations</title>
+  <title>CHARRON | Track · Manage · Deliver</title>
+
   <meta
           name="description"
-          content="CHARRON is a unified logistics management and resource orchestration platform."
+          content="CHARRON — A unified logistics orchestration platform by Aelum Foundry."
   />
 </svelte:head>
 
 {#if initializing || initializationError || expired || signingOut || signOutError}
-  <main class="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
-    <section class="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 p-8">
-      <h1 class="text-xl font-semibold">CHARRON</h1>
+  <main
+          class="flex min-h-screen items-center justify-center
+           bg-surface-base p-6 text-content-primary"
+  >
+    <section
+            class="w-full max-w-md rounded-2xl border
+             border-border-default bg-surface-panel
+             p-8 shadow-xl"
+    >
+      <CharronBrand size="md" showTagline={true} />
+
       {#if expired}
-        <p class="mt-4 text-slate-300">Your operational session has expired.</p>
-        <button class="mt-5 rounded-lg bg-emerald-600 px-4 py-2" onclick={() => window.location.reload()}>Continue</button>
+        <p class="mt-6 text-content-secondary">
+          Your operational session has expired.
+        </p>
+
+        <button
+                class="mt-5 rounded-lg bg-action-primary
+                 px-4 py-2 font-medium text-action-text
+                 hover:bg-action-accent"
+                onclick={() => window.location.reload()}
+        >
+          Continue
+        </button>
+
       {:else if initializationError}
-        <p role="alert" class="mt-4 text-red-300">{initializationError}</p>
-        <button class="mt-5 rounded-lg bg-emerald-600 px-4 py-2" onclick={initialize}>Retry</button>
+        <p role="alert" class="mt-6 text-red-300">
+          {initializationError}
+        </p>
+
+        <button
+                class="mt-5 rounded-lg bg-action-primary
+                 px-4 py-2 font-medium text-action-text
+                 hover:bg-action-accent"
+                onclick={initialize}
+        >
+          Retry
+        </button>
+
       {:else if signOutError}
-        <p role="alert" class="mt-4 text-red-300">{signOutError}</p>
-        <button class="mt-5 rounded-lg bg-emerald-600 px-4 py-2" onclick={signOut}>Retry sign-out</button>
+        <p role="alert" class="mt-6 text-red-300">
+          {signOutError}
+        </p>
+
+        <button
+                class="mt-5 rounded-lg bg-action-primary
+                 px-4 py-2 font-medium text-action-text
+                 hover:bg-action-accent"
+                onclick={signOut}
+        >
+          Retry sign-out
+        </button>
+
       {:else}
-        <p class="mt-4 text-slate-400" role="status">{signingOut ? 'Signing out…' : 'Loading session…'}</p>
+        <p class="mt-6 text-content-secondary" role="status">
+          {signingOut ? 'Signing out…' : 'Loading session…'}
+        </p>
       {/if}
+
+      <div
+              class="mt-6 border-t border-border-default
+               pt-4 text-center"
+      >
+        <p class="text-xs text-brand-gold">
+          An Aelum Foundry Product
+        </p>
+      </div>
+
     </section>
   </main>
 {:else if !session}
@@ -195,46 +250,107 @@
 
   <OrganizationOnboardingPage
           displayName={session.displayName}
+          canCancel={session.organizations.length > 0}
           onCreated={organizationCreated}
           onCancel={cancelOnboarding}
           onLogout={signOut}
   />
 
 {:else if !organization}
-  <main class="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
-    <section class="w-full max-w-lg rounded-xl border border-slate-800 bg-slate-900 p-8">
-      <h1 class="text-2xl font-semibold">Choose your organization</h1>
-      <p class="mt-2 text-sm text-slate-400">Signed in as {session.displayName}</p>
-      {#each session.organizations as org (org.id)}
-        <button class="mt-4 flex w-full justify-between rounded-lg border border-slate-700 p-4 text-left hover:border-emerald-500" onclick={() => selectOrganization(org.id)}>
-          <span>{org.name}</span><span class="text-sm text-slate-400">{org.role}</span>
-        </button>
-      {:else}
+  <main
+          class="flex min-h-screen items-center justify-center
+           bg-surface-base p-6 text-content-primary"
+  >
+    <section
+            class="w-full max-w-lg rounded-2xl border
+             border-border-default bg-surface-panel
+             p-8 shadow-xl"
+    >
+      <div class="mb-8">
+        <CharronBrand size="md" showTagline={true} />
+      </div>
 
-        <p class="mt-5 text-slate-300">
+      <h1 class="text-2xl font-semibold">
+        Choose your organization
+      </h1>
 
-          You do not currently have an active organization.
-          Create an organization to establish your workspace.
+      <p class="mt-2 text-sm text-content-secondary">
+        Signed in as {session.displayName}
+      </p>
 
-        </p>
+      <div class="mt-6 space-y-3">
 
-      {/each}
+        {#each session.organizations as org (org.id)}
+          <button
+                  type="button"
+                  class="flex w-full items-center justify-between
+                   gap-3 rounded-lg border border-border-strong
+                   bg-surface-base p-4 text-left
+                   transition-colors hover:border-action-primary
+                   hover:bg-surface-hover"
+                  onclick={() => selectOrganization(org.id)}
+          >
+            <span class="font-medium">
+              {org.name}
+            </span>
+
+            <span class="flex items-center gap-3">
+              <span class="text-xs text-content-secondary">
+                {org.role}
+              </span>
+
+              <span
+                      aria-hidden="true"
+                      class="text-action-accent"
+              >
+                →
+              </span>
+            </span>
+          </button>
+
+        {:else}
+          <p class="text-content-secondary">
+            You do not currently have an active organization.
+            Create an organization to establish your workspace.
+          </p>
+        {/each}
+
+      </div>
 
       <button
               type="button"
               onclick={startOnboarding}
-              class="mt-4 w-full rounded-lg border border-emerald-700
-           bg-emerald-950/30 px-4 py-3 text-sm
-           font-medium text-emerald-400
-           hover:bg-emerald-950"
+              class="mt-4 w-full rounded-lg border
+               border-action-primary bg-action-muted
+               px-4 py-3 text-sm font-medium
+               text-action-accent transition-colors
+               hover:bg-surface-hover"
       >
         + Create organization
       </button>
-      <button class="mt-6 rounded-lg border border-slate-700 px-4 py-2" onclick={signOut}>Sign out</button>
+
+      <button
+              type="button"
+              class="mt-6 rounded-lg border border-border-strong
+               px-4 py-2 text-sm hover:bg-surface-hover"
+              onclick={signOut}
+      >
+        Sign out
+      </button>
+
+      <div
+              class="mt-6 border-t border-border-default
+               pt-4 text-center"
+      >
+        <p class="text-xs text-brand-gold">
+          An Aelum Foundry Product
+        </p>
+      </div>
+
     </section>
   </main>
 {:else}
-<div class="min-h-screen bg-slate-950 text-slate-100">
+<div class="min-h-screen bg-surface-base text-content-primary">
   <Header
           {session}
           {organization}
@@ -260,14 +376,14 @@
             {titles[activeSection]}
           </h2>
 
-          <p class="mt-2 text-slate-400">
+          <p class="mt-2 text-content-secondary">
             {descriptions[activeSection]}
           </p>
         {/if}
 
         <div
-                class="mt-8 rounded-xl border border-slate-800
-                           bg-slate-900 p-6"
+                class="mt-8 rounded-xl border border-border-default
+                           bg-surface-panel p-6"
         >
           {#if activeSection === 'overview'}
             <section class="space-y-4 pb-8">
@@ -275,19 +391,19 @@
                 Welcome to CHARRON
               </h3>
 
-              <p class="text-sm font-medium text-slate-400">
+              <p class="text-sm font-medium text-content-secondary">
                 Cargo Handling, Allocation, Routing,
                 Resource Orchestration &amp; Networking
               </p>
 
-              <p class="max-w-4xl leading-relaxed text-slate-300">
+              <p class="max-w-4xl leading-relaxed text-content-secondary">
                 CHARRON is a unified logistics management
                 and resource orchestration platform designed
                 to help organizations plan, coordinate,
                 validate, and execute the movement of cargo.
               </p>
 
-              <p class="max-w-4xl leading-relaxed text-slate-400">
+              <p class="max-w-4xl leading-relaxed text-content-secondary">
                 From independent operators to complex
                 distribution networks, CHARRON is designed
                 to connect equipment, cargo, loading plans,
@@ -299,18 +415,18 @@
                       type="button"
                       onclick={() => navigate('about')}
                       class="inline-flex items-center gap-2
-                                       rounded-lg border border-emerald-500/30
-                                       bg-emerald-500/10 px-4 py-2
-                                       text-sm font-medium text-emerald-400
+                                       rounded-lg border border-action-primary/30
+                                       bg-action-primary/10 px-4 py-2
+                                       text-sm font-medium text-action-accent
                                        transition-colors
-                                       hover:bg-emerald-500/20"
+                                       hover:bg-action-primary/20"
               >
                 Learn more about CHARRON
                 <span aria-hidden="true">→</span>
               </button>
             </section>
 
-            <div class="mb-8 border-t border-slate-800"></div>
+            <div class="mb-8 border-t border-border-default"></div>
 
             <RoadmapSection />
 

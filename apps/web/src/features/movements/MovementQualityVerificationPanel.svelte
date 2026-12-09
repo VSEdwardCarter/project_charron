@@ -568,7 +568,7 @@
                 return 'text-red-400'
 
             default:
-                return 'text-slate-400'
+                return 'text-content-secondary'
         }
     }
 
@@ -582,8 +582,8 @@
 
     <!-- QA/QC Header -->
 
-    <div class="rounded-xl border border-slate-800
-                bg-slate-900 p-5">
+    <div class="rounded-xl border border-border-default
+                bg-surface-panel p-5">
 
         <div class="flex flex-wrap items-center
                     justify-between gap-3">
@@ -594,7 +594,7 @@
                     Operational QA/QC
                 </h3>
 
-                <p class="mt-1 text-sm text-slate-400">
+                <p class="mt-1 text-sm text-content-secondary">
                     Physical verification against the issued manifest.
                 </p>
 
@@ -604,9 +604,9 @@
                     type="button"
                     onclick={() => void refresh()}
                     disabled={loading || submitting}
-                    class="rounded-lg border border-slate-700
-                       px-4 py-2 text-sm text-slate-300
-                       hover:bg-slate-800 disabled:opacity-50"
+                    class="rounded-lg border border-border-strong
+                       px-4 py-2 text-sm text-content-secondary
+                       hover:bg-surface-elevated disabled:opacity-50"
             >
                 Refresh
             </button>
@@ -637,7 +637,7 @@
 
         {#if loading}
 
-            <p class="mt-5 text-sm text-slate-400">
+            <p class="mt-5 text-sm text-content-secondary">
                 Loading quality verification workspace...
             </p>
 
@@ -655,9 +655,9 @@
 
             <div class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Issued Manifest
                     </p>
 
@@ -667,9 +667,9 @@
 
                 </div>
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Manifest Freshness
                     </p>
 
@@ -684,9 +684,9 @@
 
                 </div>
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Operational Revision
                     </p>
 
@@ -698,9 +698,9 @@
 
                 </div>
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Recorded Verifications
                     </p>
 
@@ -710,9 +710,9 @@
 
                 </div>
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Verification Status
                     </p>
 
@@ -773,8 +773,8 @@
 
     {#if eligible && !loading}
 
-        <div class="rounded-xl border border-slate-800
-                    bg-slate-900 p-5">
+        <div class="rounded-xl border border-border-default
+                    bg-surface-panel p-5">
 
             <div class="flex flex-wrap items-center
                         justify-between gap-2">
@@ -783,7 +783,7 @@
                     Operator Verification Checklist
                 </h3>
 
-                <span class="text-sm text-slate-400">
+                <span class="text-sm text-content-secondary">
                     {completedCount} / {checklist.length}
                 </span>
 
@@ -791,16 +791,16 @@
 
             <!-- Inspection revision binding -->
 
-            <div class="mt-4 rounded-lg border border-slate-700
-                        bg-slate-950/50 p-3">
+            <div class="mt-4 rounded-lg border border-border-strong
+                        bg-surface-base/50 p-3">
 
-                <p class="text-sm font-medium text-slate-200">
+                <p class="text-sm font-medium text-content-primary">
 
                     Inspection Revision: {inspectionRevision}
 
                 </p>
 
-                <p class="mt-1 text-xs text-slate-400">
+                <p class="mt-1 text-xs text-content-secondary">
 
                     This inspection is bound to the operational
                     revision loaded when the workspace was opened
@@ -821,7 +821,7 @@
             </div>
 
             <div class="mt-4 h-2 overflow-hidden
-                        rounded-full bg-slate-800">
+                        rounded-full bg-surface-elevated">
 
                 <div
                         class="h-full rounded-full bg-emerald-600
@@ -838,14 +838,14 @@
 
                     <label class="flex cursor-pointer items-start
                                   gap-4 rounded-lg border
-                                  border-slate-800 p-4
-                                  hover:bg-slate-800/50">
+                                  border-border-default p-4
+                                  hover:bg-surface-elevated/50">
 
                         <input
                                 type="checkbox"
                                 bind:checked={checks[item.key]}
                                 disabled={submitting}
-                                class="mt-1 h-5 w-5 accent-emerald-600"
+                                class="mt-1 h-5 w-5 accent-action-primary"
                         />
 
                         <div>
@@ -854,7 +854,7 @@
                                 {item.label}
                             </p>
 
-                            <p class="mt-1 text-sm text-slate-400">
+                            <p class="mt-1 text-sm text-content-secondary">
                                 {item.description}
                             </p>
 
@@ -868,7 +868,7 @@
 
             <label
                     for="quality-remarks"
-                    class="mt-5 block text-sm font-medium text-slate-300"
+                    class="mt-5 block text-sm font-medium text-content-secondary"
             >
                 Reviewer Remarks
             </label>
@@ -880,17 +880,17 @@
                     rows="3"
                     placeholder="Record inspection observations..."
                     class="mt-2 w-full rounded-lg border
-                       border-slate-700 bg-slate-950
-                       p-3 text-sm text-slate-200"
+                       border-border-strong bg-surface-base
+                       p-3 text-sm text-content-primary"
             ></textarea>
 
             <button
                     type="button"
                     onclick={submitVerification}
                     disabled={!canSubmit}
-                    class="mt-4 rounded-lg bg-emerald-600
+                    class="mt-4 rounded-lg bg-action-primary
                        px-5 py-2.5 text-sm font-medium
-                       text-white hover:bg-emerald-500
+                       text-action-text hover:bg-action-accent
                        disabled:cursor-not-allowed
                        disabled:opacity-40"
             >
@@ -901,12 +901,12 @@
 
             </button>
 
-            <p class="mt-3 text-xs text-slate-400">
+            <p class="mt-3 text-xs text-content-secondary">
                 Quality verification is attributed to your
                 authenticated CHARRON account.
             </p>
 
-            <p class="mt-2 text-xs text-slate-400">
+            <p class="mt-2 text-xs text-content-secondary">
 
                 Verification does not constitute dispatch authorization.
 
@@ -920,14 +920,14 @@
 
     {#if issuedManifest && !loading}
 
-        <div class="rounded-xl border border-slate-800
-                    bg-slate-900 p-5">
+        <div class="rounded-xl border border-border-default
+                    bg-surface-panel p-5">
 
             <h3 class="font-semibold text-white">
                 Verification History
             </h3>
 
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
 
                 Completed records for manifest Version
                 {issuedManifest.version}.
@@ -939,7 +939,7 @@
 
             {#if history.length === 0}
 
-                <p class="mt-4 text-sm text-slate-500">
+                <p class="mt-4 text-sm text-content-muted">
                     No completed verifications recorded.
                 </p>
 
@@ -950,7 +950,7 @@
                     {#each history as record (record.id)}
 
                         <article class="rounded-lg border
-                                        border-slate-800 p-4">
+                                        border-border-default p-4">
 
                             <div class="flex flex-wrap items-center
                                         justify-between gap-2">
@@ -962,7 +962,7 @@
 
                                 </span>
 
-                                <span class="text-xs text-slate-400">
+                                <span class="text-xs text-content-secondary">
 
                                     {formatDate(record.verifiedAt)}
 
@@ -971,13 +971,13 @@
                             </div>
 
                             <p class="mt-2 break-all text-xs
-                                      text-slate-400">
+                                      text-content-secondary">
 
                                 Reviewer: {record.reviewerId}
 
                             </p>
 
-                            <p class="mt-2 text-sm text-slate-300">
+                            <p class="mt-2 text-sm text-content-secondary">
 
                                 All six required checks acknowledged.
 
@@ -985,7 +985,7 @@
 
                             {#if record.remarks}
 
-                                <p class="mt-2 text-sm text-slate-300">
+                                <p class="mt-2 text-sm text-content-secondary">
 
                                     {record.remarks}
 

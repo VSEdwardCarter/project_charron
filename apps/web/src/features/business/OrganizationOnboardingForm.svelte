@@ -165,8 +165,8 @@
     let error: string | null = $state(null)
 
     const inputClass =
-        'mt-2 w-full rounded-lg border border-slate-700 ' +
-        'bg-slate-950 px-3 py-2 text-sm text-white'
+        'mt-2 w-full rounded-lg border border-border-strong ' +
+        'bg-surface-base px-3 py-2 text-sm text-white'
 
     function addRegistration(): void {
 
@@ -333,7 +333,7 @@
             Confirm business information
         </h2>
 
-        <p class="mt-2 text-sm text-slate-400">
+        <p class="mt-2 text-sm text-content-secondary">
             Review your business information before
             establishing your organization.
         </p>
@@ -385,7 +385,7 @@
         ] as group}
 
             <section class="space-y-4 border-t
-                            border-slate-800 pt-5">
+                            border-border-default pt-5">
 
                 <h3 class="font-medium text-white">
                     {group.title}
@@ -395,7 +395,7 @@
 
                     {#each group.definitions as field (field.key)}
 
-                        <label class="block text-sm text-slate-300">
+                        <label class="block text-sm text-content-secondary">
 
                             {field.label}
                             {field.required ? '*' : ''}
@@ -419,7 +419,7 @@
         {/each}
 
         <section class="space-y-4 border-t
-                        border-slate-800 pt-5">
+                        border-border-default pt-5">
 
             <div class="flex items-center justify-between">
 
@@ -430,15 +430,15 @@
                 <button
                         type="button"
                         onclick={addRegistration}
-                        class="rounded-lg border border-slate-700
-                           px-3 py-2 text-sm text-emerald-400"
+                        class="rounded-lg border border-border-strong
+                           px-3 py-2 text-sm text-action-accent hover:bg-surface-hover"
                 >
                     Add registration
                 </button>
 
             </div>
 
-            <p class="text-xs text-slate-400">
+            <p class="text-xs text-content-secondary">
                 Registrations are optional and are recorded
                 as self-reported business information.
             </p>
@@ -446,10 +446,10 @@
             {#each registrations as registration (registration.key)}
 
                 <div class="grid items-end gap-3 rounded-lg
-                            border border-slate-800 p-4
+                            border border-border-default p-4
                             sm:grid-cols-[1fr_1fr_auto]">
 
-                    <label class="block text-sm text-slate-300">
+                    <label class="block text-sm text-content-secondary">
 
                         Registration type
 
@@ -464,7 +464,7 @@
 
                     </label>
 
-                    <label class="block text-sm text-slate-300">
+                    <label class="block text-sm text-content-secondary">
 
                         Registration value
 
@@ -482,8 +482,8 @@
                             type="button"
                             onclick={() =>
                             removeRegistration(registration.key)}
-                            class="rounded-lg border border-slate-700
-                               px-3 py-2 text-sm text-slate-400
+                            class="rounded-lg border border-border-strong
+                               px-3 py-2 text-sm text-content-secondary
                                hover:text-red-300"
                     >
                         Remove
@@ -496,16 +496,16 @@
         </section>
 
         <label class="flex items-start gap-3 rounded-lg
-                      border border-slate-700 bg-slate-950 p-4">
+                      border border-border-strong bg-surface-base p-4">
 
             <input
                     type="checkbox"
                     bind:checked={confirmed}
                     required
-                    class="mt-1 accent-emerald-600"
+                    class="mt-1 accent-action-primary"
             />
 
-            <span class="text-sm text-slate-300">
+            <span class="text-sm text-content-secondary">
                 I confirm that I am authorized to establish
                 this organization within CHARRON and that
                 the information provided is accurate to
@@ -517,14 +517,14 @@
     </fieldset>
 
     <div class="flex justify-end gap-3 border-t
-                border-slate-800 pt-5">
+                border-border-default pt-5">
 
         <button
                 type="button"
                 onclick={onCancel}
                 disabled={submitting}
-                class="rounded-lg bg-slate-800 px-4 py-2
-                   text-sm text-white hover:bg-slate-700"
+                class="rounded-lg bg-surface-elevated px-4 py-2
+                   text-sm text-white hover:bg-surface-hover"
         >
             Back
         </button>
@@ -532,9 +532,9 @@
         <button
                 type="submit"
                 disabled={submitting || !confirmed}
-                class="rounded-lg bg-emerald-600 px-4 py-2
-                   text-sm font-medium text-white
-                   hover:bg-emerald-500 disabled:opacity-50"
+                class="rounded-lg bg-action-primary px-4 py-2
+                   text-sm font-medium text-action-text
+                   hover:bg-action-accent disabled:opacity-50"
         >
             {submitting
                 ? 'Creating organization…'

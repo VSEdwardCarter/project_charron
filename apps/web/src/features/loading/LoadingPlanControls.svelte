@@ -162,7 +162,7 @@
     {:else if existingPlan}
         <div class="space-y-3">
             <div class="space-y-2">
-                <p class="text-sm font-medium text-green-600">
+                <p class="text-sm font-medium text-status-success">
                     Loading plan record exists
                 </p>
 
@@ -209,7 +209,7 @@
     {/if}
 
     {#if success}
-        <p class="text-sm text-green-600" role="status">
+        <p class="text-sm text-status-success" role="status">
             {success}
         </p>
     {/if}

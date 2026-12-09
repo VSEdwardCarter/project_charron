@@ -1,4 +1,6 @@
 <script lang="ts">
+    import CharronBrand from
+            '../../lib/components/branding/CharronBrand.svelte'
     import BusinessDirectorySearch
         from './BusinessDirectorySearch.svelte'
 
@@ -19,11 +21,12 @@
         onCreated: (organizationId: string) => Promise<void>
         onCancel: () => void
         onLogout: () => void
+        canCancel?: boolean
     }
 
     let {
         displayName,
-        canCancel,
+        canCancel = true,
         onCreated,
         onCancel,
         onLogout
@@ -111,36 +114,25 @@
     }
 </script>
 
-<main class="min-h-screen bg-slate-950 p-6 text-slate-100">
+<main class="min-h-screen bg-surface-base p-6 text-content-primary">
 
     <div class="mx-auto max-w-3xl">
 
         <header class="mb-6 flex flex-wrap items-center
                        justify-between gap-4">
 
-            <div class="flex items-center gap-3">
+            <div>
+                <CharronBrand size="md" showTagline={true} />
 
-                <div class="flex h-10 w-10 items-center
-                            justify-center rounded-lg
-                            bg-emerald-600 font-bold text-white">
-                    C
-                </div>
-
-                <div>
-                    <h1 class="text-lg font-semibold tracking-wide">
-                        CHARRON
-                    </h1>
-
-                    <p class="text-xs text-slate-400">
-                        Organization onboarding
-                    </p>
-                </div>
-
+                <p class="mt-2 text-xs text-content-secondary">
+                    Organization onboarding
+                </p>
             </div>
 
+
             <div class="flex items-center gap-3">
 
-                <span class="text-sm text-slate-400">
+                <span class="text-sm text-content-secondary">
                     {displayName}
                 </span>
 
@@ -148,8 +140,8 @@
                         type="button"
                         onclick={onLogout}
                         disabled={submitting || openingWorkspace}
-                        class="rounded-lg border border-slate-700
-                           px-3 py-2 text-sm hover:bg-slate-800"
+                        class="rounded-lg border border-border-strong
+                           px-3 py-2 text-sm hover:bg-surface-elevated"
                 >
                     Sign out
                 </button>
@@ -158,14 +150,14 @@
 
         </header>
 
-        <section class="rounded-xl border border-slate-800
-                        bg-slate-900 p-6 sm:p-8">
+        <section class="rounded-xl border border-border-default
+                        bg-surface-panel p-6 sm:p-8">
 
             <div class="mb-6 flex items-center gap-3
-                        text-xs text-slate-400">
+                        text-xs text-content-secondary">
 
                 <span class={step === 'search'
-                    ? 'font-medium text-emerald-400'
+                    ? 'font-medium text-action-accent'
                     : ''}>
                     1. Identify business
                 </span>
@@ -173,7 +165,7 @@
                 <span aria-hidden="true">→</span>
 
                 <span class={step === 'confirm'
-                    ? 'font-medium text-emerald-400'
+                    ? 'font-medium text-action-accent'
                     : ''}>
                     2. Confirm information
                 </span>
@@ -181,7 +173,7 @@
                 <span aria-hidden="true">→</span>
 
                 <span class={step === 'complete'
-                    ? 'font-medium text-emerald-400'
+                    ? 'font-medium text-action-accent'
                     : ''}>
                     3. Workspace
                 </span>
@@ -196,12 +188,12 @@
                 />
 
                 {#if canCancel}
-                    <div class="mt-6 border-t border-slate-800 pt-4">
+                    <div class="mt-6 border-t border-border-default pt-4">
 
                         <button
                                 type="button"
                                 onclick={onCancel}
-                                class="text-sm text-slate-400 hover:text-white"
+                                class="text-sm text-content-secondary hover:text-white"
                         >
                             Cancel onboarding
                         </button>
@@ -226,7 +218,7 @@
                         Organization created
                     </h2>
 
-                    <p class="text-sm text-slate-300">
+                    <p class="text-sm text-content-secondary">
                         Your organization has been established
                         and your owner membership is active.
                     </p>
@@ -243,9 +235,9 @@
                             type="button"
                             onclick={openWorkspace}
                             disabled={openingWorkspace}
-                            class="rounded-lg bg-emerald-600
-                               px-4 py-2 text-sm text-white
-                               hover:bg-emerald-500
+                            class="rounded-lg bg-action-primary
+                               px-4 py-2 text-sm text-action-text
+                               hover:bg-action-accent
                                disabled:opacity-50"
                     >
                         {openingWorkspace

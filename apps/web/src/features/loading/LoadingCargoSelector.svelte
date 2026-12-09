@@ -92,7 +92,7 @@
             Loading Cargo
         </h4>
 
-        <p class="mt-1 text-xs text-slate-400">
+        <p class="mt-1 text-xs text-content-secondary">
             Select registered cargo and specify the quantity to load.
         </p>
     </div>
@@ -100,8 +100,8 @@
     <div class="grid gap-3 md:grid-cols-[1fr_110px_auto]">
         <select
                 bind:value={selectedCargoId}
-                class="rounded-lg border border-slate-700
-             bg-slate-950 px-3 py-2 text-sm text-white"
+                class="rounded-lg border border-border-strong
+             bg-surface-base px-3 py-2 text-sm text-white"
         >
             <option value="">Select cargo...</option>
 
@@ -117,30 +117,30 @@
                 min="1"
                 step="1"
                 bind:value={quantity}
-                class="rounded-lg border border-slate-700
-             bg-slate-950 px-3 py-2 text-sm text-white"
+                class="rounded-lg border border-border-strong
+             bg-surface-base px-3 py-2 text-sm text-white"
         />
 
         <button
                 type="button"
                 onclick={addCargo}
                 disabled={!selectedCargoId}
-                class="rounded-lg bg-emerald-600 px-4 py-2
-             text-sm font-medium text-white
-             hover:bg-emerald-500 disabled:opacity-50"
+                class="rounded-lg bg-action-primary px-4 py-2
+             text-sm font-medium text-action-text
+             hover:bg-action-accent disabled:opacity-50"
         >
             Add
         </button>
     </div>
 
     {#if selections.length === 0}
-        <div class="rounded-lg border border-dashed border-slate-700 p-6 text-center text-sm text-slate-400">
+        <div class="rounded-lg border border-dashed border-border-strong p-6 text-center text-sm text-content-secondary">
             No cargo selected for this load.
         </div>
     {:else}
-        <div class="overflow-x-auto rounded-lg border border-slate-800">
+        <div class="overflow-x-auto rounded-lg border border-border-default">
             <table class="w-full text-left text-sm">
-                <thead class="bg-slate-800/50 text-xs uppercase text-slate-400">
+                <thead class="bg-surface-elevated/50 text-xs uppercase text-content-secondary">
                 <tr>
                     <th class="px-4 py-3 font-medium">Cargo</th>
                     <th class="px-4 py-3 font-medium">Quantity</th>
@@ -167,8 +167,8 @@
                       Number(event.currentTarget.value)
                     )
                   }
-                                    class="w-24 rounded-lg border border-slate-700
-                         bg-slate-950 px-3 py-2 text-white"
+                                    class="w-24 rounded-lg border border-border-strong
+                         bg-surface-base px-3 py-2 text-white"
                             />
                         </td>
 

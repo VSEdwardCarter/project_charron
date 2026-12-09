@@ -138,7 +138,7 @@
             <h3 class="text-lg font-semibold text-white">
                 Equipment Modifications
             </h3>
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
                 Record physical equipment changes and preserve their history.
             </p>
         </div>
@@ -146,7 +146,7 @@
         <button
                 type="button"
                 onclick={() => showForm = !showForm}
-                class="rounded-full bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500"
+                class="rounded-full bg-action-primary px-4 py-2 text-sm font-medium text-action-text hover:bg-action-accent"
         >
             {showForm ? 'Cancel' : '+ Record Modification'}
         </button>
@@ -155,17 +155,17 @@
     {#if showForm}
         <form
                 onsubmit={handleSubmit}
-                class="mb-6 space-y-4 rounded-xl border border-slate-700 bg-slate-950 p-5"
+                class="mb-6 space-y-4 rounded-xl border border-border-strong bg-surface-base p-5"
         >
             <div>
-                <label for="modification-type" class="mb-2 block text-sm text-slate-300">
+                <label for="modification-type" class="mb-2 block text-sm text-content-secondary">
                     Modification Type
                 </label>
 
                 <select
                         id="modification-type"
                         bind:value={type}
-                        class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-white"
+                        class="w-full rounded-lg border border-border-strong bg-surface-panel px-4 py-3 text-white"
                 >
                     {#each types as option}
                         <option value={option}>
@@ -176,7 +176,7 @@
             </div>
 
             <div>
-                <label for="modification-description" class="mb-2 block text-sm text-slate-300">
+                <label for="modification-description" class="mb-2 block text-sm text-content-secondary">
                     Description
                 </label>
 
@@ -186,12 +186,12 @@
                         required
                         rows="3"
                         placeholder="Describe the equipment modification"
-                        class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-white"
+                        class="w-full rounded-lg border border-border-strong bg-surface-panel px-4 py-3 text-white"
                 ></textarea>
             </div>
 
             <div>
-                <label for="modification-effective-at" class="mb-2 block text-sm text-slate-300">
+                <label for="modification-effective-at" class="mb-2 block text-sm text-content-secondary">
                     Effective Date and Time
                 </label>
 
@@ -200,10 +200,10 @@
                         type="datetime-local"
                         bind:value={effectiveAt}
                         required
-                        class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-white"
+                        class="w-full rounded-lg border border-border-strong bg-surface-panel px-4 py-3 text-white"
                 />
 
-                <p class="mt-2 text-xs text-slate-400">
+                <p class="mt-2 text-xs text-content-secondary">
                     When the physical modification occurred.
                     CHARRON records the entry timestamp separately.
                 </p>
@@ -219,7 +219,7 @@
                 <button
                         type="submit"
                         disabled={saving}
-                        class="rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                        class="rounded-full bg-action-primary px-5 py-2.5 text-sm font-medium text-action-text hover:bg-action-accent disabled:opacity-50"
                 >
                     {saving ? 'Saving...' : 'Save Modification'}
                 </button>
@@ -228,7 +228,7 @@
     {/if}
 
     {#if loading}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             Loading modification history...
         </p>
     {:else if error}
@@ -237,26 +237,26 @@
         <button
                 type="button"
                 onclick={loadModifications}
-                class="mt-3 text-sm text-emerald-400 hover:underline"
+                class="mt-3 text-sm text-action-accent hover:underline"
         >
             Retry
         </button>
 
     {:else if modifications.length === 0}
-        <p class="rounded-lg border border-slate-800 bg-slate-950 p-5 text-sm text-slate-400">
+        <p class="rounded-lg border border-border-default bg-surface-base p-5 text-sm text-content-secondary">
             No equipment modifications recorded.
         </p>
 
     {:else}
         <div class="space-y-3">
             {#each modifications as modification (modification.id)}
-                <article class="rounded-lg border border-slate-800 bg-slate-950 p-5">
+                <article class="rounded-lg border border-border-default bg-surface-base p-5">
                     <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-                        <span class="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-200">
+                        <span class="rounded-full bg-surface-elevated px-3 py-1 text-xs font-medium text-content-primary">
                             {modification.type}
                         </span>
 
-                        <span class="text-xs text-slate-400">
+                        <span class="text-xs text-content-secondary">
                             Effective: {formatDate(modification.effectiveAt)}
                         </span>
                     </div>
@@ -265,7 +265,7 @@
                         {modification.description}
                     </p>
 
-                    <p class="mt-4 text-xs text-slate-500">
+                    <p class="mt-4 text-xs text-content-muted">
                         Recorded: {formatDate(modification.recordedAt)}
                     </p>
 
@@ -275,10 +275,10 @@
                             Removed: {formatDate(modification.removedAt)}
                         </p>
                     {:else if removingId === modification.id}
-                        <div class="mt-4 space-y-3 border-t border-slate-800 pt-4">
+                        <div class="mt-4 space-y-3 border-t border-border-default pt-4">
                             <label
                                     for="removal-effective-at"
-                                    class="block text-sm text-slate-300"
+                                    class="block text-sm text-content-secondary"
                             >
                                 When was this modification removed?
                             </label>
@@ -287,10 +287,10 @@
                                     id="removal-effective-at"
                                     type="datetime-local"
                                     bind:value={removalDate}
-                                    class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-white"
+                                    class="w-full rounded-lg border border-border-strong bg-surface-panel px-4 py-3 text-white"
                             />
 
-                            <p class="text-xs text-slate-400">
+                            <p class="text-xs text-content-secondary">
                                 The original modification will remain in history.
                                 CHARRON will record the removal timestamp separately.
                             </p>
@@ -315,7 +315,7 @@
                                         type="button"
                                         onclick={cancelRemoval}
                                         disabled={removalSaving}
-                                        class="rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                                        class="rounded-full border border-border-strong px-4 py-2 text-sm text-content-secondary hover:bg-surface-elevated disabled:opacity-50"
                                 >
                                     Cancel
                                 </button>
@@ -329,7 +329,7 @@
                                     removalDate = ''
                                     removalError = null
                                 }}
-                                class="mt-4 rounded-full border border-amber-700 px-4 py-2 text-sm text-amber-400 hover:bg-slate-800"
+                                class="mt-4 rounded-full border border-amber-700 px-4 py-2 text-sm text-amber-400 hover:bg-surface-elevated"
                         >
                             Mark as Removed
                         </button>

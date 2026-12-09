@@ -182,8 +182,8 @@
 
     <!-- Manifest Header -->
 
-    <div class="rounded-xl border border-slate-800
-                bg-slate-900 p-5">
+    <div class="rounded-xl border border-border-default
+                bg-surface-panel p-5">
 
         <div class="flex flex-wrap items-start
                     justify-between gap-4">
@@ -193,7 +193,7 @@
                     Movement Manifests
                 </h3>
 
-                <p class="mt-1 text-sm text-slate-400">
+                <p class="mt-1 text-sm text-content-secondary">
                     Generate and retrieve historical manifests
                     for {movementReference}.
                 </p>
@@ -205,9 +205,9 @@
                         type="button"
                         onclick={loadHistory}
                         disabled={loading || generating}
-                        class="rounded-lg border border-slate-700
-                           px-4 py-2 text-sm text-slate-300
-                           hover:bg-slate-800
+                        class="rounded-lg border border-border-strong
+                           px-4 py-2 text-sm text-content-secondary
+                           hover:bg-surface-elevated
                            disabled:opacity-50"
                 >
                     Refresh
@@ -217,9 +217,9 @@
                         type="button"
                         onclick={handleGenerate}
                         disabled={generating || loading || recoveryRequired}
-                        class="rounded-lg bg-emerald-600
+                        class="rounded-lg bg-action-primary
                            px-4 py-2 text-sm font-medium
-                           text-white hover:bg-emerald-500
+                           text-action-text hover:bg-action-accent
                            disabled:opacity-50"
                 >
                     {generating
@@ -256,14 +256,14 @@
 
     {#if loading}
 
-        <p class="p-5 text-sm text-slate-400">
+        <p class="p-5 text-sm text-content-secondary">
             Loading manifest history...
         </p>
 
     {:else if manifests.length === 0}
 
         <div class="rounded-xl border border-dashed
-                    border-slate-700 p-10 text-center">
+                    border-border-strong p-10 text-center">
 
             <h4 class="font-medium text-white">
                 {error
@@ -271,7 +271,7 @@
                     : 'No manifests generated'}
             </h4>
 
-            <p class="mt-2 text-sm text-slate-400">
+            <p class="mt-2 text-sm text-content-secondary">
                 {error
                     ? 'Refresh to retry retrieving the manifest history.'
                     : 'Generate a manifest to capture the current movement details.'}
@@ -285,8 +285,8 @@
 
             <!-- Version History -->
 
-            <aside class="rounded-xl border border-slate-800
-                          bg-slate-900 p-4">
+            <aside class="rounded-xl border border-border-default
+                          bg-surface-panel p-4">
 
                 <h4 class="mb-4 text-sm font-semibold text-white">
                     Version History
@@ -303,8 +303,8 @@
                                 class="w-full rounded-lg border p-3
                                    text-left transition-colors
                                    {selectedManifest?.id === manifest.id
-                                       ? 'border-emerald-600 bg-emerald-950/40'
-                                       : 'border-slate-800 hover:bg-slate-800'}"
+                                       ? 'border-action-primary bg-action-muted'
+                                       : 'border-border-default hover:bg-surface-elevated'}"
                         >
 
                             <div class="flex items-center
@@ -316,16 +316,16 @@
                                 </span>
 
                                 {#if manifest.id === manifests[0]?.id}
-                                    <span class="rounded bg-slate-800
+                                    <span class="rounded bg-surface-elevated
                                                  px-2 py-1 text-xs
-                                                 text-slate-300">
+                                                 text-content-secondary">
                                         Latest
                                     </span>
                                 {/if}
 
                             </div>
 
-                            <p class="mt-2 text-xs text-slate-400">
+                            <p class="mt-2 text-xs text-content-secondary">
                                 {formatDate(manifest.generatedAt)}
                             </p>
 
@@ -358,11 +358,11 @@
 
                     <!-- Manifest Summary -->
 
-                    <div class="rounded-xl border border-slate-800
-                                bg-slate-900 p-5">
+                    <div class="rounded-xl border border-border-default
+                                bg-surface-panel p-5">
 
                         <p class="text-xs font-medium uppercase
-                                  tracking-wider text-slate-400">
+                                  tracking-wider text-content-secondary">
                             Movement Manifest
                         </p>
 
@@ -371,7 +371,7 @@
                             {selectedManifest.movementReference}
                         </h3>
 
-                        <p class="mt-1 text-sm text-slate-400">
+                        <p class="mt-1 text-sm text-content-secondary">
                             Version {selectedManifest.version}
                             · Generated
                             {formatDate(selectedManifest.generatedAt)}
@@ -380,7 +380,7 @@
                         <dl class="mt-5 grid gap-5 sm:grid-cols-2">
 
                             <div>
-                                <dt class="text-xs text-slate-400">
+                                <dt class="text-xs text-content-secondary">
                                     Origin
                                 </dt>
                                 <dd class="mt-1 text-sm text-white">
@@ -389,7 +389,7 @@
                             </div>
 
                             <div>
-                                <dt class="text-xs text-slate-400">
+                                <dt class="text-xs text-content-secondary">
                                     Destination
                                 </dt>
                                 <dd class="mt-1 text-sm text-white">
@@ -398,7 +398,7 @@
                             </div>
 
                             <div>
-                                <dt class="text-xs text-slate-400">
+                                <dt class="text-xs text-content-secondary">
                                     Planned Departure
                                 </dt>
                                 <dd class="mt-1 text-sm text-white">
@@ -409,7 +409,7 @@
                             </div>
 
                             <div>
-                                <dt class="text-xs text-slate-400">
+                                <dt class="text-xs text-content-secondary">
                                     Planned Arrival
                                 </dt>
                                 <dd class="mt-1 text-sm text-white">
@@ -428,10 +428,10 @@
                     <div class="grid gap-3 sm:grid-cols-2
                                 xl:grid-cols-4">
 
-                        <div class="rounded-xl border border-slate-800
-                                    bg-slate-900 p-4">
+                        <div class="rounded-xl border border-border-default
+                                    bg-surface-panel p-4">
 
-                            <p class="text-xs text-slate-400">
+                            <p class="text-xs text-content-secondary">
                                 Equipment Assignments
                             </p>
 
@@ -442,10 +442,10 @@
 
                         </div>
 
-                        <div class="rounded-xl border border-slate-800
-                                    bg-slate-900 p-4">
+                        <div class="rounded-xl border border-border-default
+                                    bg-surface-panel p-4">
 
-                            <p class="text-xs text-slate-400">
+                            <p class="text-xs text-content-secondary">
                                 Loading Plans
                             </p>
 
@@ -456,10 +456,10 @@
 
                         </div>
 
-                        <div class="rounded-xl border border-slate-800
-                                    bg-slate-900 p-4">
+                        <div class="rounded-xl border border-border-default
+                                    bg-surface-panel p-4">
 
-                            <p class="text-xs text-slate-400">
+                            <p class="text-xs text-content-secondary">
                                 Cargo Units
                             </p>
 
@@ -470,10 +470,10 @@
 
                         </div>
 
-                        <div class="rounded-xl border border-slate-800
-                                    bg-slate-900 p-4">
+                        <div class="rounded-xl border border-border-default
+                                    bg-surface-panel p-4">
 
-                            <p class="text-xs text-slate-400">
+                            <p class="text-xs text-content-secondary">
                                 Total Cargo Weight
                             </p>
 
@@ -488,8 +488,8 @@
 
                     <!-- Equipment -->
 
-                    <section class="rounded-xl border border-slate-800
-                                    bg-slate-900 p-5">
+                    <section class="rounded-xl border border-border-default
+                                    bg-surface-panel p-5">
 
                         <h4 class="font-semibold text-white">
                             Assigned Equipment
@@ -497,7 +497,7 @@
 
                         {#if selectedManifest.equipment.length === 0}
 
-                            <p class="mt-4 text-sm text-slate-400">
+                            <p class="mt-4 text-sm text-content-secondary">
                                 No equipment recorded.
                             </p>
 
@@ -508,7 +508,7 @@
                                 <table class="w-full text-left text-sm">
 
                                     <thead class="text-xs uppercase
-                                                  text-slate-400">
+                                                  text-content-secondary">
 
                                     <tr>
                                         <th class="pb-3 pr-4">
@@ -536,12 +536,12 @@
                                             </td>
 
                                             <td class="py-3 pr-4
-                                                           text-slate-300">
+                                                           text-content-secondary">
                                                 {item.role.replaceAll('_', ' ')}
                                             </td>
 
                                             <td class="py-3
-                                                           text-slate-400">
+                                                           text-content-secondary">
                                                 {item.vin ?? '—'}
                                             </td>
                                         </tr>
@@ -560,8 +560,8 @@
 
                     <!-- Cargo -->
 
-                    <section class="rounded-xl border border-slate-800
-                                    bg-slate-900 p-5">
+                    <section class="rounded-xl border border-border-default
+                                    bg-surface-panel p-5">
 
                         <h4 class="font-semibold text-white">
                             Cargo Manifest
@@ -569,7 +569,7 @@
 
                         {#if selectedManifest.cargo.length === 0}
 
-                            <p class="mt-4 text-sm text-slate-400">
+                            <p class="mt-4 text-sm text-content-secondary">
                                 No cargo recorded.
                             </p>
 
@@ -580,7 +580,7 @@
                                 <table class="w-full text-left text-sm">
 
                                     <thead class="text-xs uppercase
-                                                  text-slate-400">
+                                                  text-content-secondary">
 
                                     <tr>
                                         <th class="pb-3 pr-4">
@@ -611,12 +611,12 @@
                                             </td>
 
                                             <td class="py-3 pr-4
-                                                           text-slate-300">
+                                                           text-content-secondary">
                                                 {item.quantity}
                                             </td>
 
                                             <td class="py-3 pr-4
-                                                           text-slate-300
+                                                           text-content-secondary
                                                            whitespace-nowrap">
 
                                                 {#if item.lengthMm !== null &&
@@ -634,7 +634,7 @@
                                             </td>
 
                                             <td class="py-3
-                                                           text-slate-300">
+                                                           text-content-secondary">
                                                 {formatWeight(
                                                     item.unitWeightGrams
                                                 )}
@@ -655,8 +655,8 @@
 
                     <!-- Loading Plans -->
 
-                    <section class="rounded-xl border border-slate-800
-                                    bg-slate-900 p-5">
+                    <section class="rounded-xl border border-border-default
+                                    bg-surface-panel p-5">
 
                         <h4 class="font-semibold text-white">
                             Loading Plans
@@ -664,7 +664,7 @@
 
                         {#if selectedManifest.loadingPlans.length === 0}
 
-                            <p class="mt-4 text-sm text-slate-400">
+                            <p class="mt-4 text-sm text-content-secondary">
                                 No loading plans recorded.
                             </p>
 
@@ -675,7 +675,7 @@
                                 {#each selectedManifest.loadingPlans as plan}
 
                                     <div class="rounded-lg border
-                                                border-slate-800 p-4">
+                                                border-border-default p-4">
 
                                         <div class="flex flex-wrap
                                                     items-center
@@ -693,9 +693,9 @@
                                             </p>
 
                                             <span class="rounded-md border
-                                                         border-slate-700
+                                                         border-border-strong
                                                          px-2 py-1 text-xs
-                                                         text-slate-300">
+                                                         text-content-secondary">
 
                                                 {plan.arrangementStatus.replaceAll(
                                                     '_', ' '
@@ -706,13 +706,13 @@
                                         </div>
 
                                         <p class="mt-2 break-all
-                                                  text-xs text-slate-400">
+                                                  text-xs text-content-secondary">
                                             Loading plan:
                                             {plan.loadingPlanId}
                                         </p>
 
                                         <p class="mt-1 break-all
-                                                  text-xs text-slate-400">
+                                                  text-xs text-content-secondary">
                                             Cargo space:
                                             {plan.cargoSpaceId}
                                         </p>
@@ -727,7 +727,7 @@
 
                     </section>
 
-                    <p class="text-xs text-slate-500">
+                    <p class="text-xs text-content-muted">
                         This manifest is a preserved historical
                         snapshot. Generation does not constitute
                         review, issuance, or dispatch authorization.

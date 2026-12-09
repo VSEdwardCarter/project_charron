@@ -85,17 +85,17 @@
     })
 </script>
 
-<section class="mt-8 border-t border-slate-800 pt-6">
+<section class="mt-8 border-t border-border-default pt-6">
     <h4 class="mb-2 text-lg font-semibold text-white">
         Equipment Capabilities
     </h4>
 
-    <p class="mb-5 text-sm text-slate-400">
+    <p class="mb-5 text-sm text-content-secondary">
         Capabilities belonging to this equipment, independent of its configurations.
     </p>
 
     {#if loading}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             Loading capabilities...
         </p>
     {:else if error && capabilities.length === 0}
@@ -104,21 +104,21 @@
             <button
                     type="button"
                     onclick={loadCapabilities}
-                    class="mt-2 text-sm text-emerald-400 hover:underline"
+                    class="mt-2 text-sm text-action-accent hover:underline"
             >
                 Retry
             </button>
         </div>
     {:else}
         {#if capabilities.length === 0}
-            <p class="mb-5 text-sm text-slate-400">
+            <p class="mb-5 text-sm text-content-secondary">
                 No base equipment capabilities recorded.
             </p>
         {:else}
             <div class="mb-5 flex flex-wrap gap-2">
                 {#each capabilities as capability (capability)}
-                    <div class="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2">
-                        <span class="text-sm text-slate-200">
+                    <div class="flex items-center gap-2 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2">
+                        <span class="text-sm text-content-primary">
                             {equipmentCapabilityLabels[capability]}
                         </span>
 
@@ -128,7 +128,7 @@
                                 onclick={() => handleRemove(capability)}
                                 aria-label={`Remove ${equipmentCapabilityLabels[capability]}`}
                                 title="Remove capability"
-                                class="text-slate-400 hover:text-red-400 disabled:opacity-50"
+                                class="text-content-secondary hover:text-red-400 disabled:opacity-50"
                         >
                             ×
                         </button>
@@ -140,7 +140,7 @@
         {#if availableCapabilities.length > 0}
             <div class="flex flex-wrap items-end gap-3">
                 <div class="min-w-52 flex-1">
-                    <label for="capability-select" class="mb-2 block text-sm text-slate-300">
+                    <label for="capability-select" class="mb-2 block text-sm text-content-secondary">
                         Add Capability
                     </label>
 
@@ -148,7 +148,7 @@
                             id="capability-select"
                             bind:value={selectedCapability}
                             disabled={saving}
-                            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+                            class="w-full rounded-lg border border-border-strong bg-surface-base px-3 py-2.5 text-sm text-white"
                     >
                         <option value="">Select a capability</option>
 
@@ -164,7 +164,7 @@
                         type="button"
                         onclick={handleAdd}
                         disabled={!selectedCapability || saving}
-                        class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="rounded-lg bg-action-primary px-4 py-2.5 text-sm font-medium text-action-text hover:bg-action-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     {saving ? 'Saving...' : 'Add Capability'}
                 </button>

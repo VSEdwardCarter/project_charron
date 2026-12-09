@@ -120,8 +120,8 @@
 
 <form
         onsubmit={handleSubmit}
-        class="space-y-6 rounded-xl border border-slate-700
-         bg-slate-900 p-6"
+        class="space-y-6 rounded-xl border border-border-strong
+         bg-surface-panel p-6"
 >
     <div class="flex items-center justify-between">
         <h4 class="text-lg font-semibold text-white">
@@ -132,7 +132,7 @@
                 type="button"
                 onclick={onCancel}
                 disabled={submitting}
-                class="text-sm text-slate-400 hover:text-white"
+                class="text-sm text-content-secondary hover:text-white"
         >
             Cancel
         </button>
@@ -150,7 +150,7 @@
 
     <div class="grid gap-4 md:grid-cols-2">
         <label class="block">
-      <span class="text-sm text-slate-300">
+      <span class="text-sm text-content-secondary">
         Cargo Name *
       </span>
 
@@ -160,13 +160,13 @@
                     maxlength="255"
                     required
                     placeholder="Portable Generator"
-                    class="mt-2 w-full rounded-lg border border-slate-700
-               bg-slate-950 px-3 py-2 text-sm text-white"
+                    class="mt-2 w-full rounded-lg border border-border-strong
+               bg-surface-base px-3 py-2 text-sm text-white"
             />
         </label>
 
         <label class="block">
-      <span class="text-sm text-slate-300">
+      <span class="text-sm text-content-secondary">
         Reference / SKU
       </span>
 
@@ -175,14 +175,14 @@
                     bind:value={reference}
                     maxlength="255"
                     placeholder="GEN-001"
-                    class="mt-2 w-full rounded-lg border border-slate-700
-               bg-slate-950 px-3 py-2 text-sm text-white"
+                    class="mt-2 w-full rounded-lg border border-border-strong
+               bg-surface-base px-3 py-2 text-sm text-white"
             />
         </label>
     </div>
 
     <label class="block">
-    <span class="text-sm text-slate-300">
+    <span class="text-sm text-content-secondary">
       Description
     </span>
 
@@ -190,24 +190,24 @@
                 bind:value={description}
                 rows="3"
                 placeholder="Additional cargo information"
-                class="mt-2 w-full rounded-lg border border-slate-700
-             bg-slate-950 px-3 py-2 text-sm text-white"
+                class="mt-2 w-full rounded-lg border border-border-strong
+             bg-surface-base px-3 py-2 text-sm text-white"
         ></textarea>
     </label>
 
-    <div class="border-t border-slate-800 pt-5">
+    <div class="border-t border-border-default pt-5">
         <h5 class="font-medium text-white">
             Physical Measurements
         </h5>
 
-        <p class="mt-1 text-xs text-slate-400">
+        <p class="mt-1 text-xs text-content-secondary">
             Measurements are optional. If dimensions are supplied,
             all three must be provided.
         </p>
 
         <div class="mt-4 grid gap-4 md:grid-cols-4">
             <label class="block">
-        <span class="text-sm text-slate-300">
+        <span class="text-sm text-content-secondary">
           Weight (kg)
         </span>
 
@@ -216,13 +216,13 @@
                         inputmode="decimal"
                         bind:value={weightKg}
                         placeholder="150"
-                        class="mt-2 w-full rounded-lg border border-slate-700
-                 bg-slate-950 px-3 py-2 text-sm text-white"
+                        class="mt-2 w-full rounded-lg border border-border-strong
+                 bg-surface-base px-3 py-2 text-sm text-white"
                 />
             </label>
 
             <label class="block">
-        <span class="text-sm text-slate-300">
+        <span class="text-sm text-content-secondary">
           Length (mm)
         </span>
 
@@ -231,13 +231,13 @@
                         inputmode="numeric"
                         bind:value={lengthMm}
                         placeholder="1200"
-                        class="mt-2 w-full rounded-lg border border-slate-700
-                 bg-slate-950 px-3 py-2 text-sm text-white"
+                        class="mt-2 w-full rounded-lg border border-border-strong
+                 bg-surface-base px-3 py-2 text-sm text-white"
                 />
             </label>
 
             <label class="block">
-        <span class="text-sm text-slate-300">
+        <span class="text-sm text-content-secondary">
           Width (mm)
         </span>
 
@@ -246,13 +246,13 @@
                         inputmode="numeric"
                         bind:value={widthMm}
                         placeholder="800"
-                        class="mt-2 w-full rounded-lg border border-slate-700
-                 bg-slate-950 px-3 py-2 text-sm text-white"
+                        class="mt-2 w-full rounded-lg border border-border-strong
+                 bg-surface-base px-3 py-2 text-sm text-white"
                 />
             </label>
 
             <label class="block">
-        <span class="text-sm text-slate-300">
+        <span class="text-sm text-content-secondary">
           Height (mm)
         </span>
 
@@ -261,20 +261,20 @@
                         inputmode="numeric"
                         bind:value={heightMm}
                         placeholder="1000"
-                        class="mt-2 w-full rounded-lg border border-slate-700
-                 bg-slate-950 px-3 py-2 text-sm text-white"
+                        class="mt-2 w-full rounded-lg border border-border-strong
+                 bg-surface-base px-3 py-2 text-sm text-white"
                 />
             </label>
         </div>
     </div>
 
-    <div class="flex justify-end gap-3 border-t border-slate-800 pt-5">
+    <div class="flex justify-end gap-3 border-t border-border-default pt-5">
         <button
                 type="button"
                 onclick={onCancel}
                 disabled={submitting}
-                class="rounded-lg bg-slate-800 px-4 py-2
-             text-sm text-white hover:bg-slate-700"
+                class="rounded-lg bg-surface-elevated px-4 py-2
+             text-sm text-white hover:bg-surface-hover"
         >
             Cancel
         </button>
@@ -282,9 +282,9 @@
         <button
                 type="submit"
                 disabled={submitting}
-                class="rounded-lg bg-emerald-600 px-4 py-2
-             text-sm font-medium text-white
-             hover:bg-emerald-500 disabled:opacity-50"
+                class="rounded-lg bg-action-primary px-4 py-2
+             text-sm font-medium text-action-text
+             hover:bg-action-accent disabled:opacity-50"
         >
             {submitting ? 'Registering...' : 'Register Cargo'}
         </button>

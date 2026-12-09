@@ -715,7 +715,7 @@
                 Dispatch &amp; Execution
             </h3>
 
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
                 Review operational readiness and execute
                 movement lifecycle transitions.
             </p>
@@ -726,9 +726,9 @@
                 type="button"
                 onclick={() => refresh()}
                 disabled={loading || submitting}
-                class="rounded-lg border border-slate-700
-                   px-3 py-2 text-sm text-slate-300
-                   hover:bg-slate-800
+                class="rounded-lg border border-border-strong
+                   px-3 py-2 text-sm text-content-secondary
+                   hover:bg-surface-elevated
                    disabled:cursor-not-allowed
                    disabled:opacity-50"
         >
@@ -739,15 +739,15 @@
 
     <!-- Current movement state -->
 
-    <div class="rounded-xl border border-slate-800
-                bg-slate-900 p-5">
+    <div class="rounded-xl border border-border-default
+                bg-surface-panel p-5">
 
         <div class="flex flex-wrap items-center
                     justify-between gap-3">
 
             <div>
 
-                <p class="text-xs text-slate-400">
+                <p class="text-xs text-content-secondary">
                     Current Movement
                 </p>
 
@@ -755,7 +755,7 @@
                     {movement.reference}
                 </p>
 
-                <p class="mt-1 text-sm text-slate-400">
+                <p class="mt-1 text-sm text-content-secondary">
                     {movement.origin}
                     →
                     {movement.destination}
@@ -763,9 +763,9 @@
 
             </div>
 
-            <span class="rounded-lg border border-slate-700
-                         bg-slate-950 px-3 py-2
-                         text-sm font-medium text-slate-200">
+            <span class="rounded-lg border border-border-strong
+                         bg-surface-base px-3 py-2
+                         text-sm font-medium text-content-primary">
 
                 {formatStatus(movement.status)}
 
@@ -775,7 +775,7 @@
 
         {#if lastRefreshedAt}
 
-            <p class="mt-4 text-xs text-slate-500">
+            <p class="mt-4 text-xs text-content-muted">
                 Last refreshed:
                 {formatDate(lastRefreshedAt)}
             </p>
@@ -827,7 +827,7 @@
 
             {#if retryable}
 
-                <p class="text-sm text-slate-300">
+                <p class="text-sm text-content-secondary">
 
                     Another operational transaction may be
                     in progress. Refresh and review the
@@ -837,7 +837,7 @@
 
             {:else}
 
-                <p class="text-sm text-slate-400">
+                <p class="text-sm text-content-secondary">
 
                     Review the current operational state
                     before attempting another action.
@@ -854,8 +854,8 @@
 
         <div
                 role="status"
-                class="rounded-xl border border-slate-800
-                   bg-slate-900 p-5 text-sm text-slate-400"
+                class="rounded-xl border border-border-default
+                   bg-surface-panel p-5 text-sm text-content-secondary"
         >
 
             Loading current execution context...
@@ -880,8 +880,8 @@
         {#if movement.status === 'PLANNED' && context}
 
             <div class="space-y-4 rounded-xl
-                        border border-slate-800
-                        bg-slate-900 p-5">
+                        border border-border-default
+                        bg-surface-panel p-5">
 
                 <div class="flex flex-wrap items-center
                             justify-between gap-3">
@@ -922,7 +922,7 @@
 
                     <div>
 
-                        <dt class="text-xs text-slate-400">
+                        <dt class="text-xs text-content-secondary">
 
                             Current Manifest
 
@@ -930,7 +930,7 @@
 
                         <dd class="mt-1 break-all
                                    font-mono text-sm
-                                   text-slate-200">
+                                   text-content-primary">
 
                             {context.manifestId ?? 'Not issued'}
 
@@ -940,7 +940,7 @@
 
                     <div>
 
-                        <dt class="text-xs text-slate-400">
+                        <dt class="text-xs text-content-secondary">
 
                             Operational Revision
 
@@ -956,7 +956,7 @@
 
                     <div>
 
-                        <dt class="text-xs text-slate-400">
+                        <dt class="text-xs text-content-secondary">
 
                             Blocking Findings
 
@@ -972,7 +972,7 @@
 
                     <div>
 
-                        <dt class="text-xs text-slate-400">
+                        <dt class="text-xs text-content-secondary">
 
                             Current Authorization Records
 
@@ -1031,7 +1031,7 @@
                     <div class="space-y-2">
 
                         <h5 class="text-sm font-medium
-                                   text-slate-300">
+                                   text-content-secondary">
 
                             Operational Advisories
 
@@ -1040,17 +1040,17 @@
                         {#each advisoryFindings as finding}
 
                             <div class="rounded-lg
-                                        border border-slate-800
-                                        bg-slate-950 p-3">
+                                        border border-border-default
+                                        bg-surface-base p-3">
 
-                                <p class="text-sm text-slate-300">
+                                <p class="text-sm text-content-secondary">
 
                                     {finding.description}
 
                                 </p>
 
                                 <p class="mt-1 text-xs
-                                          text-slate-500">
+                                          text-content-muted">
 
                                     {finding.severity}
                                     ·
@@ -1090,8 +1090,8 @@
         <!-- Available lifecycle actions -->
 
         <div class="space-y-4 rounded-xl
-                    border border-slate-800
-                    bg-slate-900 p-5">
+                    border border-border-default
+                    bg-surface-panel p-5">
 
             <h4 class="font-semibold text-white">
 
@@ -1101,7 +1101,7 @@
 
             {#if availableActions.length === 0}
 
-                <p class="text-sm text-slate-400">
+                <p class="text-sm text-content-secondary">
 
                     This movement is in a terminal status.
                     No further lifecycle transitions are
@@ -1132,9 +1132,9 @@
                                    disabled:opacity-40
                                    {action === 'cancel'
                                        ? 'border-red-800 text-red-300 hover:bg-red-950'
-                                       : 'border-emerald-700 text-emerald-300 hover:bg-emerald-950'}
+                                       : 'border-action-primary text-action-accent hover:bg-action-muted'}
                                    {selectedAction === action
-                                       ? 'ring-2 ring-slate-500'
+                                       ? 'ring-2 ring-action-accent'
                                        : ''}"
                         >
 
@@ -1153,8 +1153,8 @@
             {#if selectedAction}
 
                 <div class="space-y-4 rounded-lg
-                            border border-slate-700
-                            bg-slate-950 p-4">
+                            border border-border-strong
+                            bg-surface-base p-4">
 
                     <div>
 
@@ -1164,7 +1164,7 @@
 
                         </h5>
 
-                        <p class="mt-2 text-sm text-slate-400">
+                        <p class="mt-2 text-sm text-content-secondary">
 
                             {actionDescriptions[selectedAction]}
 
@@ -1181,7 +1181,7 @@
                             <label
                                     for="execution-authorization"
                                     class="block text-sm
-                                       font-medium text-slate-300"
+                                       font-medium text-content-secondary"
                             >
 
                                 Dispatch Authorization
@@ -1194,8 +1194,8 @@
                                     onchange={() => confirmed = false}
                                     disabled={submitting}
                                     class="w-full rounded-lg
-                                       border border-slate-700
-                                       bg-slate-900 px-3 py-2
+                                       border border-border-strong
+                                       bg-surface-panel px-3 py-2
                                        text-sm text-white"
                             >
 
@@ -1226,14 +1226,14 @@
 
                             <dl class="grid gap-4
                                        rounded-lg border
-                                       border-slate-800
-                                       bg-slate-900 p-4
+                                       border-border-default
+                                       bg-surface-panel p-4
                                        md:grid-cols-2">
 
                                 <div>
 
                                     <dt class="text-xs
-                                               text-slate-400">
+                                               text-content-secondary">
 
                                         Authorization ID
 
@@ -1252,7 +1252,7 @@
                                 <div>
 
                                     <dt class="text-xs
-                                               text-slate-400">
+                                               text-content-secondary">
 
                                         Authorized By
 
@@ -1271,7 +1271,7 @@
                                 <div>
 
                                     <dt class="text-xs
-                                               text-slate-400">
+                                               text-content-secondary">
 
                                         Authorized At
 
@@ -1291,7 +1291,7 @@
                                 <div>
 
                                     <dt class="text-xs
-                                               text-slate-400">
+                                               text-content-secondary">
 
                                         Authorized Revision
 
@@ -1311,14 +1311,14 @@
                                     <div class="md:col-span-2">
 
                                         <dt class="text-xs
-                                                   text-slate-400">
+                                                   text-content-secondary">
 
                                             Authorization Remarks
 
                                         </dt>
 
                                         <dd class="mt-1 whitespace-pre-wrap
-                                                   text-sm text-slate-300">
+                                                   text-sm text-content-secondary">
 
                                             {selectedAuthorization.remarks}
 
@@ -1338,7 +1338,7 @@
 
                     <label class="flex items-start
                                   gap-3 text-sm
-                                  text-slate-300">
+                                  text-content-secondary">
 
                         <input
                                 type="checkbox"
@@ -1355,7 +1355,7 @@
                             }
                                 class="mt-0.5 h-4 w-4
                                    rounded border-slate-600
-                                   accent-emerald-600"
+                                   accent-action-primary"
                         />
 
                         <span>
@@ -1396,7 +1396,7 @@
                                    disabled:opacity-40
                                    {selectedAction === 'cancel'
                                        ? 'bg-red-700 hover:bg-red-600'
-                                       : 'bg-emerald-600 hover:bg-emerald-500'}"
+                                       : 'bg-action-primary text-action-text hover:bg-action-accent'}"
                         >
 
                             {submitting
@@ -1410,10 +1410,10 @@
                                 onclick={cancelSelection}
                                 disabled={submitting}
                                 class="rounded-lg border
-                                   border-slate-700
+                                   border-border-strong
                                    px-4 py-2 text-sm
-                                   text-slate-300
-                                   hover:bg-slate-800
+                                   text-content-secondary
+                                   hover:bg-surface-elevated
                                    disabled:opacity-40"
                         >
 

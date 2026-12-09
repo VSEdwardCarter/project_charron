@@ -387,26 +387,26 @@
                 Movement Loading Arrangement
             </h4>
 
-            <p class="mt-2 text-sm text-slate-300">
+            <p class="mt-2 text-sm text-content-secondary">
                 CHARRON generates loading arrangements using
                 cargo assignments saved against this movement.
             </p>
 
-            <p class="mt-2 text-xs text-slate-400">
+            <p class="mt-2 text-xs text-content-secondary">
                 Generated arrangements are saved to PostgreSQL
                 and restored when this workspace is reopened.
             </p>
         </div>
 
         {#if arrangementLoading}
-            <p class="text-sm text-slate-400">
+            <p class="text-sm text-content-secondary">
                 Checking for a saved loading arrangement...
             </p>
         {/if}
 
     {:else}
         {#if catalogLoading}
-            <p class="text-sm text-slate-400">
+            <p class="text-sm text-content-secondary">
                 Loading cargo catalog...
             </p>
         {:else}
@@ -421,8 +421,8 @@
     {#if notice}
         <div
                 role="status"
-                class="rounded-lg border border-slate-700
-                   bg-slate-800/50 p-3 text-sm text-slate-200"
+                class="rounded-lg border border-border-strong
+                   bg-surface-elevated/50 p-3 text-sm text-content-primary"
         >
             {notice}
         </div>
@@ -451,7 +451,7 @@
                 disabled={arrangementLoading || previewLoading}
                 class="rounded-lg border border-amber-700
                px-4 py-2 text-sm text-amber-400
-               hover:bg-slate-800
+               hover:bg-surface-elevated
                disabled:opacity-50"
         >
             Refresh Saved Arrangement
@@ -460,14 +460,14 @@
 
     <div
             class="flex flex-wrap items-center justify-between gap-3
-               border-t border-slate-800 pt-5"
+               border-t border-border-default pt-5"
     >
         <div>
             <h4 class="font-semibold text-white">
                 3D Loading Arrangement
             </h4>
 
-            <p class="mt-1 text-xs text-slate-400">
+            <p class="mt-1 text-xs text-content-secondary">
                 Backend-generated cargo placements
             </p>
 
@@ -476,7 +476,7 @@
                     Source: Saved movement cargo
                 </p>
             {:else}
-                <p class="mt-1 text-xs text-slate-500">
+                <p class="mt-1 text-xs text-content-muted">
                     Independent loading preview
                 </p>
             {/if}
@@ -492,9 +492,9 @@
                     (movementConnected && recoveryRequired) ||
                     (!movementConnected && selections.length === 0)
                 }
-                class="rounded-lg bg-emerald-600 px-4 py-2
-                   text-sm font-medium text-white
-                   hover:bg-emerald-500
+                class="rounded-lg bg-action-primary px-4 py-2
+                   text-sm font-medium text-action-text
+                   hover:bg-action-accent
                    disabled:cursor-not-allowed
                    disabled:opacity-50"
         >
@@ -521,12 +521,12 @@
                 {preview.status}
             </span>
 
-            <span class="text-slate-400">
+            <span class="text-content-secondary">
                 {preview.reason}
             </span>
 
             {#if preview.status === 'VALID'}
-                <span class="text-slate-300">
+                <span class="text-content-secondary">
                     {preview.placements.length}
                     cargo units positioned
                 </span>
@@ -554,7 +554,7 @@
         />
     {/key}
 
-    <p class="text-xs text-slate-500">
+    <p class="text-xs text-content-muted">
         {#if movementConnected}
             Saved arrangements represent planned cargo placement,
             not confirmed physical loading.

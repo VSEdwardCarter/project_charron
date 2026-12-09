@@ -54,13 +54,13 @@
     })
 </script>
 
-<section class="mt-8 border-t border-slate-800 pt-6">
+<section class="mt-8 border-t border-border-default pt-6">
     <h4 class="mb-5 text-lg font-semibold text-white">
         Vehicle Information
     </h4>
 
     {#if loading}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             Loading vehicle information...
         </p>
 
@@ -73,21 +73,21 @@
             <button
                     type="button"
                     onclick={loadVinDetails}
-                    class="text-sm text-emerald-400 hover:underline"
+                    class="text-sm text-action-accent hover:underline"
             >
                 Retry
             </button>
         </div>
 
     {:else if snapshot === null}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             No VIN decoding information recorded for this equipment.
         </p>
 
     {:else}
         {@const vehicle = snapshot.decodedVehicle}
 
-        <p class="mb-5 text-xs text-slate-400">
+        <p class="mb-5 text-xs text-content-secondary">
             Manufacturer-reference information captured during
             equipment registration. Current vehicle characteristics
             may differ.
@@ -95,7 +95,7 @@
 
         <div class="grid gap-6 md:grid-cols-2">
             <section>
-                <h5 class="mb-3 font-medium text-slate-200">
+                <h5 class="mb-3 font-medium text-content-primary">
                     Vehicle Identity
                 </h5>
 
@@ -112,7 +112,7 @@
                         ['GVWR Class', vehicle.gvwrClass],
                     ] as [string, string | number | null][] as item}
                         <div>
-                            <dt class="text-slate-400">{item[0]}</dt>
+                            <dt class="text-content-secondary">{item[0]}</dt>
                             <dd class="text-white">{item[1] ?? 'Unknown'}</dd>
                         </div>
                     {/each}
@@ -120,7 +120,7 @@
             </section>
 
             <section>
-                <h5 class="mb-3 font-medium text-slate-200">
+                <h5 class="mb-3 font-medium text-content-primary">
                     Engine and Drivetrain
                 </h5>
 
@@ -137,7 +137,7 @@
                         ['Drive Type', vehicle.driveType],
                     ] as [string, string | number | null][] as item}
                         <div>
-                            <dt class="text-slate-400">{item[0]}</dt>
+                            <dt class="text-content-secondary">{item[0]}</dt>
                             <dd class="text-white">{item[1] ?? 'Unknown'}</dd>
                         </div>
                     {/each}
@@ -145,12 +145,12 @@
             </section>
         </div>
 
-        <div class="mt-7 border-t border-slate-800 pt-5">
+        <div class="mt-7 border-t border-border-default pt-5">
             <button
                     type="button"
                     onclick={() => showAllAttributes = !showAllAttributes}
                     aria-expanded={showAllAttributes}
-                    class="text-sm font-medium text-emerald-400 hover:underline"
+                    class="text-sm font-medium text-action-accent hover:underline"
             >
                 {showAllAttributes ? 'Hide' : 'View'}
                 Complete VIN Decode
@@ -161,16 +161,16 @@
                 <div class="mt-5 space-y-6">
                     {#each groupedAttributes as [group, attributes] (group)}
                         <section>
-                            <h6 class="mb-3 font-medium text-slate-200">
+                            <h6 class="mb-3 font-medium text-content-primary">
                                 {group} ({attributes.length})
                             </h6>
 
                             <div class="space-y-2">
                                 {#each attributes as attribute, index (index)}
-                                    <div class="rounded-lg border border-slate-800 p-3">
+                                    <div class="rounded-lg border border-border-default p-3">
                                         <div class="flex flex-wrap items-start justify-between gap-3">
                                             <div class="min-w-0">
-                                                <p class="text-sm text-slate-400">
+                                                <p class="text-sm text-content-secondary">
                                                     {attribute.variable ?? attribute.code ?? 'Unnamed attribute'}
                                                 </p>
                                                 <p class="mt-1 break-words text-sm text-white">
@@ -182,11 +182,11 @@
                                         </div>
 
                                         <details class="mt-2">
-                                            <summary class="cursor-pointer text-xs text-slate-500">
+                                            <summary class="cursor-pointer text-xs text-content-muted">
                                                 Source metadata
                                             </summary>
 
-                                            <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-words text-xs text-slate-400">{JSON.stringify(attribute, null, 2)}</pre>
+                                            <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-words text-xs text-content-secondary">{JSON.stringify(attribute, null, 2)}</pre>
                                         </details>
                                     </div>
                                 {/each}

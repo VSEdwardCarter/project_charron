@@ -183,23 +183,23 @@
             Movement Equipment
         </h3>
 
-        <p class="mt-1 text-sm text-slate-400">
+        <p class="mt-1 text-sm text-content-secondary">
             Assign registered fleet equipment to this movement.
         </p>
     </div>
 
     {#if loading}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             Loading equipment...
         </p>
     {:else}
-        <div class="space-y-4 rounded-xl border border-slate-800 p-5">
+        <div class="space-y-4 rounded-xl border border-border-default p-5">
 
             <div class="grid gap-4 md:grid-cols-2">
                 <div class="space-y-2">
                     <label
                             for="assignment-equipment"
-                            class="block text-sm text-slate-300"
+                            class="block text-sm text-content-secondary"
                     >
                         Equipment
                     </label>
@@ -208,8 +208,8 @@
                             id="assignment-equipment"
                             bind:value={selectedEquipmentId}
                             disabled={submitting || recoveryRequired}
-                            class="w-full rounded-lg border border-slate-700
-                               bg-slate-950 px-3 py-2 text-white"
+                            class="w-full rounded-lg border border-border-strong
+                               bg-surface-base px-3 py-2 text-white"
                     >
                         <option value="">Select equipment...</option>
 
@@ -224,7 +224,7 @@
                 <div class="space-y-2">
                     <label
                             for="assignment-role"
-                            class="block text-sm text-slate-300"
+                            class="block text-sm text-content-secondary"
                     >
                         Assignment Role
                     </label>
@@ -233,8 +233,8 @@
                             id="assignment-role"
                             bind:value={selectedRole}
                             disabled={submitting || recoveryRequired}
-                            class="w-full rounded-lg border border-slate-700
-                               bg-slate-950 px-3 py-2 text-white"
+                            class="w-full rounded-lg border border-border-strong
+                               bg-surface-base px-3 py-2 text-white"
                     >
                         <option value="POWER_UNIT">Power Unit</option>
                         <option value="CARGO_CARRIER">Cargo Carrier</option>
@@ -256,7 +256,7 @@
                         disabled={loading || submitting}
                         class="rounded-lg border border-amber-700
                px-4 py-2 text-sm text-amber-400
-               hover:bg-slate-800
+               hover:bg-surface-elevated
                disabled:opacity-50"
                 >
                     Refresh Equipment Assignments
@@ -279,9 +279,9 @@
                             loading ||
                             recoveryRequired
                         }
-                        class="rounded-lg bg-emerald-600 px-5 py-2.5
-                           text-sm font-medium text-white
-                           hover:bg-emerald-500
+                        class="rounded-lg bg-action-primary px-5 py-2.5
+                           text-sm font-medium text-action-text
+                           hover:bg-action-accent
                            disabled:cursor-not-allowed
                            disabled:opacity-50"
                 >
@@ -296,13 +296,13 @@
             </h4>
 
             {#if assignments.length === 0}
-                <p class="text-sm text-slate-400">
+                <p class="text-sm text-content-secondary">
                     No equipment assigned to this movement.
                 </p>
             {:else}
-                <div class="overflow-x-auto rounded-lg border border-slate-800">
+                <div class="overflow-x-auto rounded-lg border border-border-default">
                     <table class="w-full text-left text-sm">
-                        <thead class="bg-slate-900 text-slate-400">
+                        <thead class="bg-surface-panel text-content-secondary">
                         <tr>
                             <th class="p-3">Equipment</th>
                             <th class="p-3">Role</th>
@@ -311,7 +311,7 @@
                         </thead>
                         <tbody>
                         {#each assignments as assignment (assignment.id)}
-                            <tr class="border-t border-slate-800 text-slate-200">
+                            <tr class="border-t border-border-default text-content-primary">
                                 <td class="p-3">
                                     {equipmentName(assignment.equipmentId)}
                                 </td>

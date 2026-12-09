@@ -37,7 +37,7 @@
                 Loading Workspace
             </h3>
 
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
                 Plan cargo placement and inspect equipment
                 loading arrangements.
             </p>
@@ -47,7 +47,7 @@
                     Movement-connected loading
                 </p>
             {:else}
-                <p class="mt-2 text-sm text-slate-500">
+                <p class="mt-2 text-sm text-content-muted">
                     Independent loading preview
                 </p>
             {/if}
@@ -56,9 +56,9 @@
         <button
                 type="button"
                 onclick={onBack}
-                class="rounded-lg border border-slate-700
-                   px-4 py-2 text-sm text-slate-300
-                   hover:bg-slate-800"
+                class="rounded-lg border border-border-strong
+                   px-4 py-2 text-sm text-content-secondary
+                   hover:bg-surface-elevated"
         >
             Back
         </button>
@@ -67,8 +67,8 @@
     <div class="grid gap-4 lg:grid-cols-3">
 
         <div
-                class="rounded-xl border border-slate-800
-                   bg-slate-900 p-5 lg:col-span-1"
+                class="rounded-xl border border-border-default
+                   bg-surface-panel p-5 lg:col-span-1"
         >
             <h4 class="font-semibold text-white">
                 Equipment Context
@@ -78,7 +78,7 @@
 
                 {#if movementId}
                     <div>
-                        <dt class="text-slate-400">
+                        <dt class="text-content-secondary">
                             Movement
                         </dt>
 
@@ -89,7 +89,7 @@
                 {/if}
 
                 <div>
-                    <dt class="text-slate-400">
+                    <dt class="text-content-secondary">
                         Equipment
                     </dt>
 
@@ -99,7 +99,7 @@
                 </div>
 
                 <div>
-                    <dt class="text-slate-400">
+                    <dt class="text-content-secondary">
                         Cargo Space
                     </dt>
 
@@ -109,7 +109,7 @@
                 </div>
 
                 <div>
-                    <dt class="text-slate-400">
+                    <dt class="text-content-secondary">
                         Usable Dimensions
                     </dt>
 
@@ -122,8 +122,8 @@
         </div>
 
         <div
-                class="min-w-0 rounded-xl border border-slate-800
-                   bg-slate-900 p-5 lg:col-span-2"
+                class="min-w-0 rounded-xl border border-border-default
+                   bg-surface-panel p-5 lg:col-span-2"
         >
             {#if movementId && equipmentId}
                 {#key `${movementId}:${equipmentId}:${cargoSpaceId}`}

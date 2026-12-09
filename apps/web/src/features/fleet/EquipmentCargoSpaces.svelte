@@ -220,7 +220,7 @@
                 Equipment Cargo Spaces
             </h3>
 
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
                 Usable loading dimensions, separate from
                 exterior equipment specifications.
             </p>
@@ -230,8 +230,8 @@
             <button
                     type="button"
                     onclick={() => showForm = true}
-                    class="rounded-lg bg-emerald-600 px-4 py-2 text-sm
-                       font-medium text-white hover:bg-emerald-500"
+                    class="rounded-lg bg-action-primary px-4 py-2 text-sm
+                       font-medium text-action-text hover:bg-action-accent"
             >
                 + Add Cargo Space
             </button>
@@ -239,7 +239,7 @@
     </div>
 
     {#if loading}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             Loading cargo spaces...
         </p>
 
@@ -258,12 +258,12 @@
 
     {:else if spaces.length === 0}
         <div class="rounded-lg border border-dashed
-                    border-slate-700 p-8 text-center">
-            <p class="text-slate-300">
+                    border-border-strong p-8 text-center">
+            <p class="text-content-secondary">
                 No cargo spaces recorded for this equipment.
             </p>
 
-            <p class="mt-2 text-sm text-slate-500">
+            <p class="mt-2 text-sm text-content-muted">
                 Add usable cargo dimensions to support
                 future load planning.
             </p>
@@ -273,7 +273,7 @@
     {:else}
         <div class="grid min-w-0 grid-cols-1 gap-4">
             {#each spaces as space (space.id)}
-                <div class="min-w-0 w-full overflow-hidden rounded-xl border border-slate-700 bg-slate-950 p-5">
+                <div class="min-w-0 w-full overflow-hidden rounded-xl border border-border-strong bg-surface-base p-5">
 
                     <h4 class="font-semibold text-white">
                         {space.name}
@@ -285,21 +285,21 @@
 
                     <div class="mt-5 grid grid-cols-2 gap-4 text-sm">
                         <div>
-                            <p class="text-slate-500">Usable length</p>
+                            <p class="text-content-muted">Usable length</p>
                             <p class="text-white">
                                 {formatFeet(space.usableLengthMm)} ft
                             </p>
                         </div>
 
                         <div>
-                            <p class="text-slate-500">Usable width</p>
+                            <p class="text-content-muted">Usable width</p>
                             <p class="text-white">
                                 {formatFeet(space.usableWidthMm)} ft
                             </p>
                         </div>
 
                         <div>
-                            <p class="text-slate-500">Usable height</p>
+                            <p class="text-content-muted">Usable height</p>
                             <p class="text-white">
                                 {space.usableHeightMm === null
                                     ? 'Not defined'
@@ -308,7 +308,7 @@
                         </div>
 
                         <div>
-                            <p class="text-slate-500">Nominal volume</p>
+                            <p class="text-content-muted">Nominal volume</p>
                             <p class="text-white">
                                 {formatVolume(space)}
                             </p>
@@ -317,7 +317,7 @@
 
                     <!-- 3D visualization -->
                     {#if space.usableHeightMm !== null}
-                        <div class="mt-6 border-t border-slate-700 pt-4">
+                        <div class="mt-6 border-t border-border-strong pt-4">
                             <h4 class="mb-3 font-semibold text-white">
                                 3D Cargo Space
                             </h4>
@@ -343,8 +343,8 @@
     {#if showForm}
         <form
                 onsubmit={handleSubmit}
-                class="rounded-xl border border-slate-700
-                   bg-slate-950 p-6"
+                class="rounded-xl border border-border-strong
+                   bg-surface-base p-6"
         >
             <h4 class="mb-5 font-semibold text-white">
                 Register Cargo Space
@@ -354,7 +354,7 @@
                 <div>
                     <label
                             for="cargo-space-name"
-                            class="mb-2 block text-sm text-slate-300"
+                            class="mb-2 block text-sm text-content-secondary"
                     >
                         Name
                     </label>
@@ -364,8 +364,8 @@
                             type="text"
                             maxlength="150"
                             bind:value={name}
-                            class="w-full rounded-lg border border-slate-700
-                               bg-slate-900 px-3 py-2 text-white"
+                            class="w-full rounded-lg border border-border-strong
+                               bg-surface-panel px-3 py-2 text-white"
                             placeholder="Main Cargo Compartment"
                     />
                 </div>
@@ -373,7 +373,7 @@
                 <div>
                     <label
                             for="cargo-space-type"
-                            class="mb-2 block text-sm text-slate-300"
+                            class="mb-2 block text-sm text-content-secondary"
                     >
                         Cargo Space Type
                     </label>
@@ -381,8 +381,8 @@
                     <select
                             id="cargo-space-type"
                             bind:value={type}
-                            class="w-full rounded-lg border border-slate-700
-                               bg-slate-900 px-3 py-2 text-white"
+                            class="w-full rounded-lg border border-border-strong
+                               bg-surface-panel px-3 py-2 text-white"
                     >
                         <option value="ENCLOSED">Enclosed</option>
                         <option value="OPEN_DECK">Open Deck</option>
@@ -393,7 +393,7 @@
                     <div>
                         <label
                                 for="cargo-length"
-                                class="mb-2 block text-sm text-slate-300"
+                                class="mb-2 block text-sm text-content-secondary"
                         >
                             Usable Length (ft)
                         </label>
@@ -404,15 +404,15 @@
                                 min="0"
                                 step="any"
                                 bind:value={length}
-                                class="w-full rounded-lg border border-slate-700
-                                   bg-slate-900 px-3 py-2 text-white"
+                                class="w-full rounded-lg border border-border-strong
+                                   bg-surface-panel px-3 py-2 text-white"
                         />
                     </div>
 
                     <div>
                         <label
                                 for="cargo-width"
-                                class="mb-2 block text-sm text-slate-300"
+                                class="mb-2 block text-sm text-content-secondary"
                         >
                             Usable Width (ft)
                         </label>
@@ -423,15 +423,15 @@
                                 min="0"
                                 step="any"
                                 bind:value={width}
-                                class="w-full rounded-lg border border-slate-700
-                                   bg-slate-900 px-3 py-2 text-white"
+                                class="w-full rounded-lg border border-border-strong
+                                   bg-surface-panel px-3 py-2 text-white"
                         />
                     </div>
 
                     <div>
                         <label
                                 for="cargo-height"
-                                class="mb-2 block text-sm text-slate-300"
+                                class="mb-2 block text-sm text-content-secondary"
                         >
                             Usable Height (ft)
                         </label>
@@ -442,13 +442,13 @@
                                 min="0"
                                 step="any"
                                 bind:value={height}
-                                class="w-full rounded-lg border border-slate-700
-                                   bg-slate-900 px-3 py-2 text-white"
+                                class="w-full rounded-lg border border-border-strong
+                                   bg-surface-panel px-3 py-2 text-white"
                         />
                     </div>
                 </div>
 
-                <p class="text-xs text-slate-400">
+                <p class="text-xs text-content-secondary">
                     Enclosed spaces require all three dimensions.
                     Open decks may leave height unspecified.
                     Measurements are stored in millimeters.
@@ -469,9 +469,9 @@
                         resetForm()
                         showForm = false
                     }}
-                        class="rounded-lg border border-slate-700
-                           px-4 py-2 text-sm text-slate-300
-                           hover:bg-slate-800"
+                        class="rounded-lg border border-border-strong
+                           px-4 py-2 text-sm text-content-secondary
+                           hover:bg-surface-elevated"
                 >
                     Cancel
                 </button>
@@ -479,9 +479,9 @@
                 <button
                         type="submit"
                         disabled={saving}
-                        class="rounded-lg bg-emerald-600 px-4 py-2
-                           text-sm font-medium text-white
-                           hover:bg-emerald-500 disabled:opacity-50"
+                        class="rounded-lg bg-action-primary px-4 py-2
+                           text-sm font-medium text-action-text
+                           hover:bg-action-accent disabled:opacity-50"
                 >
                     {saving ? 'Saving...' : 'Save Cargo Space'}
                 </button>

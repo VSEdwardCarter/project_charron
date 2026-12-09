@@ -291,17 +291,17 @@
                 <select
                         bind:value={selectedCargoId}
                         disabled={working || recoveryRequired}
-                        class="rounded-md border border-slate-600 bg-slate-900 p-2 text-white"
+                        class="rounded-md border border-slate-600 bg-surface-panel p-2 text-white"
                         style="color-scheme: dark;"
                 >
-                    <option value="" class="bg-slate-900 text-white">
+                    <option value="" class="bg-surface-panel text-white">
                         Select cargo
                     </option>
 
                     {#each availableCargo as item (item.id)}
                         <option
                                 value={item.id}
-                                class="bg-slate-900 text-white"
+                                class="bg-surface-panel text-white"
                         >
                             {item.name}{item.reference ? ` (${item.reference})` : ''}
                         </option>
@@ -395,7 +395,7 @@
     {/if}
 
     {#if message}
-        <p class="text-sm text-green-600" role="status">
+        <p class="text-sm text-status-success" role="status">
             {message}
         </p>
     {/if}

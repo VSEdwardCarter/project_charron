@@ -33,8 +33,8 @@
     let error: string | null = $state(null)
 
     const inputClass =
-        'mt-2 w-full rounded-lg border border-slate-700 ' +
-        'bg-slate-950 px-3 py-2 text-sm text-white'
+        'mt-2 w-full rounded-lg border border-border-strong ' +
+        'bg-surface-base px-3 py-2 text-sm text-white'
 
     onMount(() => {
         void initialize()
@@ -150,7 +150,7 @@
             Find your business
         </h2>
 
-        <p class="mt-2 text-sm text-slate-400">
+        <p class="mt-2 text-sm text-content-secondary">
             Search existing business records or enter
             your business information manually.
         </p>
@@ -158,14 +158,14 @@
 
     {#if initializing}
 
-        <p role="status" class="text-sm text-slate-400">
+        <p role="status" class="text-sm text-content-secondary">
             Checking business directory availability…
         </p>
 
     {:else if !available}
 
-        <div class="rounded-lg border border-slate-700
-                    bg-slate-950 p-4 text-sm text-slate-300">
+        <div class="rounded-lg border border-border-strong
+                    bg-surface-base p-4 text-sm text-content-secondary">
 
             Business reference lookup is unavailable.
             You can still establish your organization
@@ -185,8 +185,8 @@
                     class={[
                     'flex-1 rounded-lg px-4 py-2 text-sm',
                     mode === 'name'
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-800 text-slate-300'
+                        ? 'bg-action-primary text-action-text'
+                        : 'bg-surface-elevated text-content-secondary'
                 ].join(' ')}
             >
                 Business name
@@ -200,8 +200,8 @@
                     class={[
                     'flex-1 rounded-lg px-4 py-2 text-sm',
                     mode === 'registration'
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-800 text-slate-300'
+                        ? 'bg-action-primary text-action-text'
+                        : 'bg-surface-elevated text-content-secondary'
                 ].join(' ')}
             >
                 USDOT number
@@ -213,7 +213,7 @@
 
             {#if mode === 'registration'}
 
-                <label class="block text-sm text-slate-300">
+                <label class="block text-sm text-content-secondary">
                     USDOT number
 
                     <input
@@ -229,7 +229,7 @@
 
             {:else}
 
-                <label class="block text-sm text-slate-300">
+                <label class="block text-sm text-content-secondary">
                     Business name
 
                     <input
@@ -245,7 +245,7 @@
 
                 <div class="grid gap-4 sm:grid-cols-2">
 
-                    <label class="block text-sm text-slate-300">
+                    <label class="block text-sm text-content-secondary">
                         Country code (optional)
 
                         <input
@@ -258,7 +258,7 @@
                         />
                     </label>
 
-                    <label class="block text-sm text-slate-300">
+                    <label class="block text-sm text-content-secondary">
                         State or province (optional)
 
                         <input
@@ -278,9 +278,9 @@
             <button
                     type="submit"
                     disabled={searching}
-                    class="w-full rounded-lg bg-emerald-600
-                       px-4 py-2 text-sm font-medium text-white
-                       hover:bg-emerald-500 disabled:opacity-50"
+                    class="w-full rounded-lg bg-action-primary
+                       px-4 py-2 text-sm font-medium text-action-text
+                       hover:bg-action-accent disabled:opacity-50"
             >
                 {searching ? 'Searching…' : 'Search businesses'}
             </button>
@@ -301,7 +301,7 @@
 
         {#if searched && results.length === 0}
 
-            <p role="status" class="text-sm text-slate-400">
+            <p role="status" class="text-sm text-content-secondary">
                 No matching business records found.
                 Try another search or continue manually.
             </p>
@@ -310,7 +310,7 @@
 
         {#if results.length > 0}
 
-            <p role="status" class="text-sm text-slate-400">
+            <p role="status" class="text-sm text-content-secondary">
                 {results.length} matching records
             </p>
 
@@ -328,9 +328,9 @@
                             type="button"
                             onclick={() => onSelect(reference)}
                             class="block w-full rounded-lg border
-                               border-slate-700 bg-slate-950
+                               border-border-strong bg-surface-base
                                p-4 text-left
-                               hover:border-emerald-500"
+                               hover:border-action-primary"
                     >
 
                         <p class="font-medium text-white">
@@ -341,19 +341,19 @@
 
                         {#if reference.dbaName}
 
-                            <p class="mt-1 text-sm text-slate-300">
+                            <p class="mt-1 text-sm text-content-secondary">
                                 DBA: {reference.dbaName}
                             </p>
 
                         {/if}
 
-                        <p class="mt-1 text-xs text-slate-400">
+                        <p class="mt-1 text-xs text-content-secondary">
                             {reference.registrationType}
                             {reference.registrationValue}
                             · {reference.source}
                         </p>
 
-                        <p class="mt-1 text-xs text-slate-400">
+                        <p class="mt-1 text-xs text-content-secondary">
                             {[reference.city,
                                 reference.stateProvince,
                                 reference.countryCode]
@@ -371,14 +371,14 @@
 
     {/if}
 
-    <div class="border-t border-slate-800 pt-4">
+    <div class="border-t border-border-default pt-4">
 
         <button
                 type="button"
                 disabled={searching}
                 onclick={onManualEntry}
-                class="text-sm font-medium text-emerald-400
-                   hover:text-emerald-300 disabled:opacity-50"
+                class="text-sm font-medium text-action-accent
+                   hover:text-brand-platinum disabled:opacity-50"
         >
             Enter business information manually
         </button>

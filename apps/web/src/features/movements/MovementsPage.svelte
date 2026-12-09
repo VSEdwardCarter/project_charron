@@ -70,7 +70,7 @@
                 Movement Management
             </h2>
 
-            <p class="mt-2 text-sm text-slate-400">
+            <p class="mt-2 text-sm text-content-secondary">
                 Create transportation movements and manage
                 their operational workflows.
             </p>
@@ -82,7 +82,7 @@
                 onCreated={handleMovementCreated}
         />
 
-        <hr class="border-slate-800" />
+        <hr class="border-border-default" />
 
         <!-- Browse Movements -->
 

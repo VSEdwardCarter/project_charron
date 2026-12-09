@@ -185,7 +185,7 @@
 
 <form
         onsubmit={handleSubmit}
-        class="rounded-xl border border-slate-700 bg-slate-900 p-6"
+        class="rounded-xl border border-border-strong bg-surface-panel p-6"
 >
     <div class="mb-6 flex items-center justify-between">
         <h3 class="text-lg font-semibold">
@@ -197,7 +197,7 @@
                 onclick={onCancel}
                 disabled={saving}
                 aria-label="Close specifications form"
-                class="rounded-lg px-3 py-2 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50"
+                class="rounded-lg px-3 py-2 text-content-secondary hover:bg-surface-elevated hover:text-white disabled:opacity-50"
         >
             ✕
         </button>
@@ -209,7 +209,7 @@
                 Exterior Dimensions
             </h4>
 
-            <p class="mb-4 text-sm text-slate-400">
+            <p class="mb-4 text-sm text-content-secondary">
                 Enter all three measurements in feet, or leave them blank.
             </p>
 
@@ -222,7 +222,7 @@
                     <div>
                         <label
                                 for={field.id}
-                                class="mb-2 block text-sm text-slate-300"
+                                class="mb-2 block text-sm text-content-secondary"
                         >
                             {field.label}
                         </label>
@@ -230,15 +230,15 @@
                         {#if field.id === 'length'}
                             <input id="length" type="number" min="0" step="any"
                                    bind:value={length}
-                                   class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
+                                   class="w-full rounded-lg border border-border-strong bg-surface-base px-3 py-2 text-white" />
                         {:else if field.id === 'width'}
                             <input id="width" type="number" min="0" step="any"
                                    bind:value={width}
-                                   class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
+                                   class="w-full rounded-lg border border-border-strong bg-surface-base px-3 py-2 text-white" />
                         {:else}
                             <input id="height" type="number" min="0" step="any"
                                    bind:value={height}
-                                   class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
+                                   class="w-full rounded-lg border border-border-strong bg-surface-base px-3 py-2 text-white" />
                         {/if}
                     </div>
                 {/each}
@@ -246,11 +246,11 @@
         </section>
 
         <section>
-            <label class="mb-5 flex items-center gap-3 text-sm text-slate-200">
+            <label class="mb-5 flex items-center gap-3 text-sm text-content-primary">
                 <input
                         type="checkbox"
                         bind:checked={hasWeightSpecifications}
-                        class="h-4 w-4 accent-emerald-600"
+                        class="h-4 w-4 accent-action-primary"
                 />
                 Record weight specifications
             </label>
@@ -258,7 +258,7 @@
             {#if hasWeightSpecifications}
                 <div class="grid gap-4 sm:grid-cols-3">
                     <div>
-                        <label for="empty-weight" class="mb-2 block text-sm text-slate-300">
+                        <label for="empty-weight" class="mb-2 block text-sm text-content-secondary">
                             Empty Weight (lb)
                         </label>
                         <input
@@ -267,12 +267,12 @@
                                 min="0"
                                 step="any"
                                 bind:value={emptyWeight}
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                                class="w-full rounded-lg border border-border-strong bg-surface-base px-3 py-2 text-white"
                         />
                     </div>
 
                     <div>
-                        <label for="gross-weight" class="mb-2 block text-sm text-slate-300">
+                        <label for="gross-weight" class="mb-2 block text-sm text-content-secondary">
                             Gross Weight Rating (lb)
                         </label>
                         <input
@@ -281,12 +281,12 @@
                                 min="0"
                                 step="any"
                                 bind:value={grossWeightRating}
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                                class="w-full rounded-lg border border-border-strong bg-surface-base px-3 py-2 text-white"
                         />
                     </div>
 
                     <div>
-                        <label for="payload" class="mb-2 block text-sm text-slate-300">
+                        <label for="payload" class="mb-2 block text-sm text-content-secondary">
                             Rated Payload (lb)
                         </label>
                         <input
@@ -295,12 +295,12 @@
                                 min="0"
                                 step="any"
                                 bind:value={ratedPayloadCapacity}
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                                class="w-full rounded-lg border border-border-strong bg-surface-base px-3 py-2 text-white"
                         />
                     </div>
                 </div>
 
-                <p class="mt-3 text-xs text-slate-400">
+                <p class="mt-3 text-xs text-content-secondary">
                     Unknown weight measurements may be left blank.
                 </p>
             {/if}
@@ -318,7 +318,7 @@
                 type="button"
                 onclick={onCancel}
                 disabled={saving}
-                class="rounded-lg border border-slate-700 px-5 py-2.5 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                class="rounded-lg border border-border-strong px-5 py-2.5 text-sm text-content-secondary hover:bg-surface-elevated disabled:opacity-50"
         >
             Cancel
         </button>
@@ -326,7 +326,7 @@
         <button
                 type="submit"
                 disabled={saving}
-                class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                class="rounded-lg bg-action-primary px-5 py-2.5 text-sm font-medium text-action-text hover:bg-action-accent disabled:opacity-50"
         >
             {saving ? 'Saving...' : 'Save Specifications'}
         </button>

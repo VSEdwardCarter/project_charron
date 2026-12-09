@@ -92,7 +92,7 @@
 
 <form
         onsubmit={handleSubmit}
-        class="rounded-xl border border-slate-800 bg-slate-900 p-6"
+        class="rounded-xl border border-border-default bg-surface-panel p-6"
 >
     <div class="mb-6 flex items-center justify-between">
         <h3 class="text-lg font-semibold">Register Equipment</h3>
@@ -100,7 +100,7 @@
         <button
                 type="button"
                 onclick={onCancel}
-                class="text-sm text-slate-400 hover:text-white"
+                class="text-sm text-content-secondary hover:text-white"
         >
             Cancel
         </button>
@@ -108,7 +108,7 @@
 
     <div class="space-y-5">
         <div>
-            <label for="equipment-name" class="mb-2 block text-sm text-slate-300">
+            <label for="equipment-name" class="mb-2 block text-sm text-content-secondary">
                 Equipment Name
             </label>
 
@@ -119,19 +119,19 @@
                     required
                     maxlength="255"
                     placeholder="e.g. Freightliner Cascadia"
-                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-white focus:border-emerald-500 focus:outline-none"
+                    class="w-full rounded-lg border border-border-strong bg-surface-base px-4 py-3 text-white focus:border-action-primary focus:outline-none"
             />
         </div>
 
         <div>
-            <label for="equipment-category" class="mb-2 block text-sm text-slate-300">
+            <label for="equipment-category" class="mb-2 block text-sm text-content-secondary">
                 Category
             </label>
 
             <select
                     id="equipment-category"
                     bind:value={category}
-                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-white focus:border-emerald-500 focus:outline-none"
+                    class="w-full rounded-lg border border-border-strong bg-surface-base px-4 py-3 text-white focus:border-action-primary focus:outline-none"
             >
                 {#each categories as [value, label]}
                     <option value={value}>{label}</option>
@@ -140,8 +140,8 @@
         </div>
 
         <div>
-            <label for="equipment-vin" class="mb-2 block text-sm text-slate-300">
-                VIN <span class="text-slate-500">(Optional)</span>
+            <label for="equipment-vin" class="mb-2 block text-sm text-content-secondary">
+                VIN <span class="text-content-muted">(Optional)</span>
             </label>
 
             <div class="flex gap-3">
@@ -155,14 +155,14 @@
                     }}
                         maxlength="17"
                         placeholder="Vehicle Identification Number"
-                        class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-white focus:border-emerald-500 focus:outline-none"
+                        class="min-w-0 flex-1 rounded-lg border border-border-strong bg-surface-base px-4 py-3 text-white focus:border-action-primary focus:outline-none"
                 />
 
                 <button
                         type="button"
                         onclick={handleDecode}
                         disabled={decoding || vin.trim().length !== 17}
-                        class="rounded-lg bg-slate-700 px-4 py-3 text-sm font-medium text-white hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="rounded-lg bg-surface-hover px-4 py-3 text-sm font-medium text-white hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     {decoding ? 'Decoding...' : 'Decode VIN'}
                 </button>
@@ -176,7 +176,7 @@
         </div>
 
         {#if decodedVehicle}
-            <section class="rounded-lg border border-emerald-800 bg-slate-950 p-5">
+            <section class="rounded-lg border border-emerald-800 bg-surface-base p-5">
                 <h4 class="mb-3 font-semibold text-emerald-400">
                     Decoded Vehicle Information
                 </h4>
@@ -202,15 +202,15 @@
                         ['GVWR Class', decodedVehicle.gvwrClass],
                     ] as [string, string | number | null][] as item}
                         <div>
-                            <dt class="text-slate-500">{item[0]}</dt>
-                            <dd class="mt-1 text-slate-200">
+                            <dt class="text-content-muted">{item[0]}</dt>
+                            <dd class="mt-1 text-content-primary">
                                 {item[1] ?? 'Unknown'}
                             </dd>
                         </div>
                     {/each}
                 </dl>
 
-                <p class="mt-4 text-xs text-slate-400">
+                <p class="mt-4 text-xs text-content-secondary">
                     VIN data describes manufacturer-reported vehicle
                     characteristics. Verify current equipment specifications.
                     Only the equipment name, category, and VIN will be saved
@@ -224,14 +224,14 @@
         <button
                 type="button"
                 onclick={onCancel}
-                class="rounded-lg border border-slate-700 px-5 py-2.5 text-sm text-slate-300 hover:bg-slate-800"
+                class="rounded-lg border border-border-strong px-5 py-2.5 text-sm text-content-secondary hover:bg-surface-elevated"
         >
             Cancel
         </button>
 
         <button
                 type="submit"
-                class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-500"
+                class="rounded-lg bg-action-primary px-5 py-2.5 text-sm font-medium text-action-text hover:bg-action-accent"
         >
             Register Equipment
         </button>

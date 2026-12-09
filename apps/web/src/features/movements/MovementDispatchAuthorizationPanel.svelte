@@ -608,7 +608,7 @@
             context === null ||
             loadedMovementId !== movementId
         ) {
-            return 'text-slate-400'
+            return 'text-content-secondary'
         }
 
         if (currentAuthorization !== null) {
@@ -656,7 +656,7 @@
 
         return recordStatus(record) === 'Current at Last Refresh'
             ? 'text-emerald-400'
-            : 'text-slate-400'
+            : 'text-content-secondary'
     }
 
     function formatDate(value: string): string {
@@ -669,8 +669,8 @@
 
     <!-- Authorization Header -->
 
-    <div class="rounded-xl border border-slate-800
-                bg-slate-900 p-5">
+    <div class="rounded-xl border border-border-default
+                bg-surface-panel p-5">
 
         <div class="flex flex-wrap items-center
                     justify-between gap-3">
@@ -681,7 +681,7 @@
                     Dispatch Authorization
                 </h3>
 
-                <p class="mt-1 text-sm text-slate-400">
+                <p class="mt-1 text-sm text-content-secondary">
                     Explicit human approval of a movement's
                     issued manifest and operational revision.
                 </p>
@@ -692,9 +692,9 @@
                     type="button"
                     onclick={() => void refresh(movementId, true)}
                     disabled={loading || submitting}
-                    class="rounded-lg border border-slate-700
-                       px-4 py-2 text-sm text-slate-300
-                       hover:bg-slate-800 disabled:opacity-50"
+                    class="rounded-lg border border-border-strong
+                       px-4 py-2 text-sm text-content-secondary
+                       hover:bg-surface-elevated disabled:opacity-50"
             >
                 {loading ? 'Refreshing...' : 'Refresh Review'}
             </button>
@@ -737,7 +737,7 @@
 
         {#if loading}
 
-            <p class="mt-5 text-sm text-slate-400">
+            <p class="mt-5 text-sm text-content-secondary">
                 Loading dispatch authorization workspace...
             </p>
 
@@ -746,9 +746,9 @@
             <div class="mt-5 grid gap-4
                         md:grid-cols-2 xl:grid-cols-4">
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Authorization Status
                     </p>
 
@@ -758,9 +758,9 @@
 
                 </div>
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Operational Revision
                     </p>
 
@@ -770,9 +770,9 @@
 
                 </div>
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Blocking Findings
                     </p>
 
@@ -787,9 +787,9 @@
 
                 </div>
 
-                <div class="rounded-lg border border-slate-800 p-4">
+                <div class="rounded-lg border border-border-default p-4">
 
-                    <p class="text-xs text-slate-400">
+                    <p class="text-xs text-content-secondary">
                         Recorded Authorizations
                     </p>
 
@@ -801,13 +801,13 @@
 
             </div>
 
-            <div class="mt-4 rounded-lg border border-slate-800 p-4">
+            <div class="mt-4 rounded-lg border border-border-default p-4">
 
-                <p class="text-xs text-slate-400">
+                <p class="text-xs text-content-secondary">
                     Issued Manifest ID
                 </p>
 
-                <p class="mt-2 break-all text-sm text-slate-200">
+                <p class="mt-2 break-all text-sm text-content-primary">
 
                     {context.manifestId ?? 'No uniquely issued manifest'}
 
@@ -815,7 +815,7 @@
 
                 {#if lastRefreshedAt}
 
-                    <p class="mt-2 text-xs text-slate-500">
+                    <p class="mt-2 text-xs text-content-muted">
 
                         Last reviewed data refresh:
                         {formatDate(lastRefreshedAt)}
@@ -835,21 +835,21 @@
                         Current Dispatch Authorization
                     </p>
 
-                    <p class="mt-2 text-sm text-slate-300">
+                    <p class="mt-2 text-sm text-content-secondary">
 
                         Authorization recorded for operational
                         revision {currentAuthorization.operationalRevision}.
 
                     </p>
 
-                    <p class="mt-2 text-xs text-slate-400">
+                    <p class="mt-2 text-xs text-content-secondary">
 
                         Authorized:
                         {formatDate(currentAuthorization.authorizedAt)}
 
                     </p>
 
-                    <p class="mt-2 break-all text-xs text-slate-400">
+                    <p class="mt-2 break-all text-xs text-content-secondary">
 
                         Authorization ID:
                         {currentAuthorization.id}
@@ -902,14 +902,14 @@
 
     {#if context && !loading && loadedMovementId === movementId}
 
-        <div class="rounded-xl border border-slate-800
-                    bg-slate-900 p-5">
+        <div class="rounded-xl border border-border-default
+                    bg-surface-panel p-5">
 
             <h3 class="font-semibold text-white">
                 Authorization Readiness
             </h3>
 
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
 
                 Backend assessment of operational requirements
                 for the selected movement.
@@ -952,7 +952,7 @@
                                 ? 'border-red-900 bg-red-950/20'
                                 : finding.severity === 'WARNING'
                                     ? 'border-amber-900 bg-amber-950/20'
-                                    : 'border-slate-700 bg-slate-950'}">
+                                    : 'border-border-strong bg-surface-base'}">
 
                             <div class="flex flex-wrap
                                         items-center gap-2">
@@ -969,7 +969,7 @@
                                 </span>
 
                                 <span class="break-all text-xs
-                                             text-slate-500">
+                                             text-content-muted">
 
                                     {finding.code}
 
@@ -977,7 +977,7 @@
 
                             </div>
 
-                            <p class="mt-2 text-sm text-slate-200">
+                            <p class="mt-2 text-sm text-content-primary">
 
                                 {finding.description}
 
@@ -999,14 +999,14 @@
 
     {#if eligible && !currentAuthorization && !loading && context}
 
-        <div class="rounded-xl border border-slate-800
-                    bg-slate-900 p-5">
+        <div class="rounded-xl border border-border-default
+                    bg-surface-panel p-5">
 
             <h3 class="font-semibold text-white">
                 Authorizing Individual Review
             </h3>
 
-            <p class="mt-2 text-sm text-slate-400">
+            <p class="mt-2 text-sm text-content-secondary">
 
                 Review the movement's issued manifest,
                 physical QA/QC, and outstanding advisory
@@ -1014,17 +1014,17 @@
 
             </p>
 
-            <div class="mt-4 rounded-lg border border-slate-700
-                        bg-slate-950/50 p-4">
+            <div class="mt-4 rounded-lg border border-border-strong
+                        bg-surface-base/50 p-4">
 
-                <p class="text-sm font-medium text-slate-200">
+                <p class="text-sm font-medium text-content-primary">
 
                     Authorization Revision:
                     {context.operationalRevision}
 
                 </p>
 
-                <p class="mt-2 text-xs text-slate-400">
+                <p class="mt-2 text-xs text-content-secondary">
 
                     Approval is bound to the displayed manifest
                     and operational revision. The server will
@@ -1043,14 +1043,14 @@
             </div>
 
             <label class="mt-5 flex cursor-pointer items-start
-                          gap-4 rounded-lg border border-slate-700
-                          p-4 hover:bg-slate-800/50">
+                          gap-4 rounded-lg border border-border-strong
+                          p-4 hover:bg-surface-elevated/50">
 
                 <input
                         type="checkbox"
                         bind:checked={approved}
                         disabled={submitting}
-                        class="mt-1 h-5 w-5 accent-emerald-600"
+                        class="mt-1 h-5 w-5 accent-action-primary"
                 />
 
                 <span>
@@ -1061,7 +1061,7 @@
 
                     </span>
 
-                    <span class="mt-1 block text-sm text-slate-400">
+                    <span class="mt-1 block text-sm text-content-secondary">
 
                         I have reviewed the issued manifest,
                         operational readiness findings, and
@@ -1076,7 +1076,7 @@
 
             <label
                     for="dispatch-authorization-remarks"
-                    class="mt-5 block text-sm font-medium text-slate-300"
+                    class="mt-5 block text-sm font-medium text-content-secondary"
             >
 
                 Authorization Remarks
@@ -1090,17 +1090,17 @@
                     rows="3"
                     placeholder="Record authorization observations or remarks..."
                     class="mt-2 w-full rounded-lg border
-                       border-slate-700 bg-slate-950
-                       p-3 text-sm text-slate-200"
+                       border-border-strong bg-surface-base
+                       p-3 text-sm text-content-primary"
             ></textarea>
 
             <button
                     type="button"
                     onclick={submitAuthorization}
                     disabled={!canSubmit}
-                    class="mt-4 rounded-lg bg-emerald-600
+                    class="mt-4 rounded-lg bg-action-primary
                        px-5 py-2.5 text-sm font-medium
-                       text-white hover:bg-emerald-500
+                       text-action-text hover:bg-action-accent
                        disabled:cursor-not-allowed
                        disabled:opacity-40"
             >
@@ -1111,12 +1111,12 @@
 
             </button>
 
-            <p class="mt-3 text-xs text-slate-400">
+            <p class="mt-3 text-xs text-content-secondary">
                 Dispatch authorization is attributed to your
                 authenticated CHARRON account.
             </p>
 
-            <p class="mt-2 text-xs text-slate-400">
+            <p class="mt-2 text-xs text-content-secondary">
 
                 This action records authorization only.
                 It does not change the movement status to DISPATCHED.
@@ -1131,14 +1131,14 @@
 
     {#if context && !loading && loadedMovementId === movementId}
 
-        <div class="rounded-xl border border-slate-800
-                    bg-slate-900 p-5">
+        <div class="rounded-xl border border-border-default
+                    bg-surface-panel p-5">
 
             <h3 class="font-semibold text-white">
                 Dispatch Authorization History
             </h3>
 
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
 
                 Historical authorization records are retained
                 even when operational changes invalidate
@@ -1148,7 +1148,7 @@
 
             {#if history.length === 0}
 
-                <p class="mt-4 text-sm text-slate-500">
+                <p class="mt-4 text-sm text-content-muted">
 
                     No dispatch authorizations recorded.
 
@@ -1161,7 +1161,7 @@
                     {#each history as record (record.id)}
 
                         <article class="rounded-lg border
-                                        border-slate-800 p-4">
+                                        border-border-default p-4">
 
                             <div class="flex flex-wrap items-center
                                         justify-between gap-2">
@@ -1173,7 +1173,7 @@
 
                                 </span>
 
-                                <span class="text-xs text-slate-400">
+                                <span class="text-xs text-content-secondary">
 
                                     {formatDate(record.authorizedAt)}
 
@@ -1181,7 +1181,7 @@
 
                             </div>
 
-                            <p class="mt-2 text-sm text-slate-300">
+                            <p class="mt-2 text-sm text-content-secondary">
 
                                 Operational Revision:
                                 {record.operationalRevision}
@@ -1189,21 +1189,21 @@
                             </p>
 
                             <p class="mt-2 break-all text-xs
-                                      text-slate-400">
+                                      text-content-secondary">
 
                                 Manifest: {record.manifestId}
 
                             </p>
 
                             <p class="mt-2 break-all text-xs
-                                      text-slate-400">
+                                      text-content-secondary">
 
                                 Authorized By: {record.authorizedBy}
 
                             </p>
 
                             <p class="mt-2 break-all text-xs
-                                      text-slate-500">
+                                      text-content-muted">
 
                                 Record ID: {record.id}
 
@@ -1212,7 +1212,7 @@
                             {#if record.remarks}
 
                                 <p class="mt-3 whitespace-pre-wrap
-                                          text-sm text-slate-300">
+                                          text-sm text-content-secondary">
 
                                     {record.remarks}
 

@@ -80,8 +80,8 @@
     })
 </script>
 
-<div class="space-y-4 rounded-xl border border-slate-700
-            bg-slate-950 p-5">
+<div class="space-y-4 rounded-xl border border-border-strong
+            bg-surface-base p-5">
 
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -89,11 +89,11 @@
                 Pre-Dispatch Assessment
             </h3>
 
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="mt-1 text-sm text-content-secondary">
                 {movementReference ?? 'Selected movement'}
             </p>
 
-            <p class="mt-2 text-sm text-slate-400">
+            <p class="mt-2 text-sm text-content-secondary">
                 Automated evaluation of movement planning,
                 equipment assignments, cargo, and loading arrangements.
             </p>
@@ -105,7 +105,7 @@
                 disabled={loading}
                 class="rounded-lg border border-slate-600
                        px-4 py-2 text-sm text-white
-                       hover:bg-slate-800
+                       hover:bg-surface-elevated
                        disabled:opacity-50"
         >
             {loading ? 'Assessing...' : 'Run Assessment'}
@@ -121,7 +121,7 @@
     {/if}
 
     {#if loading}
-        <p class="text-sm text-slate-400">
+        <p class="text-sm text-content-secondary">
             Evaluating movement readiness...
         </p>
     {:else if assessment}
@@ -146,7 +146,7 @@
                     No automated blocking findings
                 </p>
 
-                <p class="mt-1 text-sm text-slate-300">
+                <p class="mt-1 text-sm text-content-secondary">
                     Documentation, operator QA/QC, and dispatch
                     authorization are still required.
                 </p>
@@ -166,7 +166,7 @@
                                     ? 'border-red-900 bg-red-950/20'
                                     : finding.severity === 'WARNING'
                                         ? 'border-amber-900 bg-amber-950/20'
-                                        : 'border-slate-700 bg-slate-900'}">
+                                        : 'border-border-strong bg-surface-panel'}">
 
                         <div class="flex flex-wrap items-center gap-2">
                             <span class="text-xs font-semibold
@@ -178,12 +178,12 @@
                                 {finding.severity}
                             </span>
 
-                            <span class="text-xs text-slate-500">
+                            <span class="text-xs text-content-muted">
                                 {finding.code}
                             </span>
                         </div>
 
-                        <p class="mt-2 text-sm text-slate-200">
+                        <p class="mt-2 text-sm text-content-primary">
                             {finding.description}
                         </p>
                     </div>
@@ -191,8 +191,8 @@
             </div>
         {/if}
 
-        <div class="border-t border-slate-800 pt-3">
-            <p class="text-xs text-slate-400">
+        <div class="border-t border-border-default pt-3">
+            <p class="text-xs text-content-secondary">
                 Automated assessment only. Physical inspection,
                 document reconciliation, QA/QC, and dispatch
                 authorization are separate requirements.
