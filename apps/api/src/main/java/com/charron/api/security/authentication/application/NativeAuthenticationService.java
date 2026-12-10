@@ -15,7 +15,7 @@ import static com.charron.api.security.authentication.application
 @Service
 public class NativeAuthenticationService {
 
-    private static final int MAX_EMAIL_LENGTH = 254;
+    private static final int MAX_IDENTIFIER_LENGTH = 254;
 
     private static final int MAX_PASSWORD_LENGTH = 1024;
 
@@ -57,15 +57,19 @@ public class NativeAuthenticationService {
     }
 
     public User authenticate(
-            String email,
+            String identifier,
             String password
     ) {
 
-        validateInput(email, password);
+        validateInput(identifier, password);
 
-        User user = userRepository
-                .findByEmail(email.strip())
-                .orElse(null);
+        String normalizedIdentifier = identifier.strip();
+
+        User user = (
+                normalizedIdentifier.contains("@")
+                        ? userRepository.findByEmail(normalizedIdentifier)
+                        : userRepository.findByUsername(normalizedIdentifier)
+        ).orElse(null);
 
         if (user == null) {
 
@@ -132,13 +136,13 @@ public class NativeAuthenticationService {
     }
 
     private void validateInput(
-            String email,
+            String identifier,
             String password
     ) {
 
-        if (email == null
-                || email.isBlank()
-                || email.length() > MAX_EMAIL_LENGTH
+        if (identifier == null
+                || identifier.isBlank()
+                || identifier.length() > MAX_IDENTIFIER_LENGTH
                 || password == null
                 || password.isEmpty()
                 || password.length() > MAX_PASSWORD_LENGTH) {

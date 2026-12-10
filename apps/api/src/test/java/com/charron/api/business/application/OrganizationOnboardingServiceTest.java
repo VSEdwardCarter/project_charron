@@ -9,7 +9,11 @@ import com.charron.api.security.organization.domain.OrganizationStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 
+import org.springframework.security.access.AccessDeniedException;
+
+import static org.mockito.Mockito.*;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -28,6 +32,8 @@ class OrganizationOnboardingServiceTest {
 
     private OrganizationOnboardingService service;
 
+    private OrganizationAuthorizationService authorizationService;
+
     private UUID capturedUserId;
 
     private Organization capturedOrganization;
@@ -40,6 +46,9 @@ class OrganizationOnboardingServiceTest {
 
     @BeforeEach
     void setUp() {
+
+        authorizationService =
+                mock(OrganizationAuthorizationService.class);
 
         OrganizationOnboardingRepository repository =
                 (userId, organization, profile, registrations) -> {
@@ -54,7 +63,10 @@ class OrganizationOnboardingServiceTest {
                     return PERSISTED_ID;
                 };
 
-        service = new OrganizationOnboardingService(repository);
+        service = new OrganizationOnboardingService(
+                repository,
+                authorizationService
+        );
     }
 
     @Test
@@ -247,6 +259,81 @@ class OrganizationOnboardingServiceTest {
                         List.of(first, second)
                 )
         );
+
+        assertEquals(0, repositoryCalls);
+    }
+
+    @Test
+    void deniesOrganizationCreationWithoutAuthorization() {
+
+        CharronPrincipal principal = principal();
+
+        doThrow(
+                new AccessDeniedException(
+                        "Organization creation authorization required"
+                )
+        ).when(authorizationService)
+                .requireOrganizationCreationPermission(principal);
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.create(
+                        principal,
+                        organization(OrganizationStatus.ACTIVE),
+                        profile(ORGANIZATION_ID),
+                        List.of()
+                )
+        );
+
+        assertEquals(0, repositoryCalls);
+
+        verify(authorizationService)
+                .requireOrganizationCreationPermission(principal);
+    }
+
+    @Test
+    void checksAuthorizationBeforeOrganizationCreation() {
+
+        CharronPrincipal principal = principal();
+
+        doAnswer(invocation -> {
+
+            assertEquals(0, repositoryCalls);
+
+            return null;
+
+        }).when(authorizationService)
+                .requireOrganizationCreationPermission(principal);
+
+        UUID result = service.create(
+                principal,
+                organization(OrganizationStatus.ACTIVE),
+                profile(ORGANIZATION_ID),
+                List.of()
+        );
+
+        assertEquals(PERSISTED_ID, result);
+
+        assertEquals(1, repositoryCalls);
+
+        verify(authorizationService)
+                .requireOrganizationCreationPermission(principal);
+    }
+
+    @Test
+    void doesNotEvaluateAuthorizationWithoutAuthentication() {
+
+        assertThrows(
+                AuthenticationCredentialsNotFoundException.class,
+                () -> service.create(
+                        null,
+                        organization(OrganizationStatus.ACTIVE),
+                        profile(ORGANIZATION_ID),
+                        List.of()
+                )
+        );
+
+        verifyNoInteractions(authorizationService);
 
         assertEquals(0, repositoryCalls);
     }

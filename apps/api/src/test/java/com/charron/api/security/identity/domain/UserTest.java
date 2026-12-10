@@ -242,6 +242,157 @@ class UserTest {
         );
     }
 
+    @Test
+    void normalizesIndividualIdentityAttributes() {
+
+        User user = createIndividualUser(
+                "  Developer.One  ",
+                "  First  ",
+                "  Last  "
+        );
+
+        assertEquals("developer.one", user.username());
+        assertEquals("First", user.firstName());
+        assertEquals("Last", user.lastName());
+        assertFalse(user.isEmailVerified());
+    }
+
+    @Test
+    void rejectsUsernameContainingEmailSeparator() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createIndividualUser(
+                        "developer@example.com",
+                        "First",
+                        "Last"
+                )
+        );
+    }
+
+    @Test
+    void rejectsUsernameWithSpaces() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createIndividualUser(
+                        "developer one",
+                        "First",
+                        "Last"
+                )
+        );
+    }
+
+    @Test
+    void rejectsUsernameBelowMinimumLength() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createIndividualUser(
+                        "ab",
+                        "First",
+                        "Last"
+                )
+        );
+    }
+
+    @Test
+    void rejectsUsernameAboveMaximumLength() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createIndividualUser(
+                        "a".repeat(65),
+                        "First",
+                        "Last"
+                )
+        );
+    }
+
+    @Test
+    void acceptsMaximumUsernameLength() {
+
+        User user = createIndividualUser(
+                "a".repeat(64),
+                "First",
+                "Last"
+        );
+
+        assertEquals(64, user.username().length());
+    }
+
+    @Test
+    void rejectsBlankFirstName() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createIndividualUser(
+                        "developer",
+                        "   ",
+                        "Last"
+                )
+        );
+    }
+
+    @Test
+    void rejectsBlankLastName() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createIndividualUser(
+                        "developer",
+                        "First",
+                        "   "
+                )
+        );
+    }
+
+    @Test
+    void rejectsExcessiveFirstNameLength() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createIndividualUser(
+                        "developer",
+                        "a".repeat(101),
+                        "Last"
+                )
+        );
+    }
+
+    @Test
+    void rejectsExcessiveLastNameLength() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createIndividualUser(
+                        "developer",
+                        "First",
+                        "a".repeat(101)
+                )
+        );
+    }
+
+    private User createIndividualUser(
+            String username,
+            String firstName,
+            String lastName
+    ) {
+
+        return new User(
+                USER_ID,
+                "user@example.com",
+                "Test User",
+                UserStatus.ACTIVE,
+                CREATED_AT,
+                UPDATED_AT,
+                username,
+                firstName,
+                lastName,
+                null
+        );
+    }
+
     private User createUser(
             String email,
             String displayName,

@@ -26,6 +26,9 @@ import static org.mockito.Mockito.*;
 
 class OrganizationAuthorizationServiceTest {
 
+    private OrganizationCreationAuthorizationRepository
+            creationAuthorizationRepository;
+
     private static final UUID USER_ID =
             UUID.randomUUID();
 
@@ -51,10 +54,14 @@ class OrganizationAuthorizationServiceTest {
         membershipRepository =
                 mock(OrganizationMembershipRepository.class);
 
+        creationAuthorizationRepository =
+                mock(OrganizationCreationAuthorizationRepository.class);
+
         service = new OrganizationAuthorizationService(
                 userRepository,
                 organizationRepository,
-                membershipRepository
+                membershipRepository,
+                creationAuthorizationRepository
         );
     }
 
@@ -569,6 +576,99 @@ class OrganizationAuthorizationServiceTest {
         assertEquals(
                 expected,
                 context.hasPermission(permission)
+        );
+    }
+
+    @Test
+    void permitsAuthorizedOrganizationCreation() {
+
+        when(creationAuthorizationRepository
+                .canCreateOrganization(USER_ID))
+                .thenReturn(true);
+
+        assertTrue(
+                service.canCreateOrganization(USER_ID)
+        );
+
+        assertDoesNotThrow(
+                () -> service.requireOrganizationCreationPermission(
+                        () -> USER_ID
+                )
+        );
+    }
+
+    @Test
+    void deniesOrganizationCreationWithoutAuthorization() {
+
+        when(creationAuthorizationRepository
+                .canCreateOrganization(USER_ID))
+                .thenReturn(false);
+
+        assertFalse(
+                service.canCreateOrganization(USER_ID)
+        );
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.requireOrganizationCreationPermission(
+                        () -> USER_ID
+                )
+        );
+    }
+
+    @Test
+    void deniesOrganizationCreationWithoutUserIdentifier() {
+
+        assertFalse(
+                service.canCreateOrganization(null)
+        );
+
+        verifyNoInteractions(
+                creationAuthorizationRepository
+        );
+    }
+
+    @Test
+    void deniesOrganizationCreationWithoutPrincipal() {
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.requireOrganizationCreationPermission(null)
+        );
+
+        verifyNoInteractions(
+                creationAuthorizationRepository
+        );
+    }
+
+    @Test
+    void existingOwnershipDoesNotGrantOrganizationCreation() {
+
+        configureActiveMembership(
+                OrganizationRole.OWNER
+        );
+
+        assertTrue(canRead());
+
+        assertFalse(
+                service.canCreateOrganization(USER_ID)
+        );
+    }
+
+    @Test
+    void organizationCreationDoesNotRequireExistingMembership() {
+
+        when(creationAuthorizationRepository
+                .canCreateOrganization(USER_ID))
+                .thenReturn(true);
+
+        assertTrue(
+                service.canCreateOrganization(USER_ID)
+        );
+
+        verifyNoInteractions(
+                organizationRepository,
+                membershipRepository
         );
     }
 }

@@ -7,9 +7,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,6 +18,19 @@ import java.util.UUID;
 public class JdbcUserRepository implements UserRepository {
 
     private final JdbcTemplate jdbcTemplate;
+
+    private static final String USER_COLUMNS = """
+            id,
+            email,
+            display_name,
+            status,
+            created_at,
+            updated_at,
+            username,
+            first_name,
+            last_name,
+            email_verified_at
+            """;
 
     public JdbcUserRepository(JdbcTemplate jdbcTemplate) {
 
@@ -28,22 +41,37 @@ public class JdbcUserRepository implements UserRepository {
     }
 
     private static final RowMapper<User> USER_ROW_MAPPER =
-            (rs, rowNum) -> new User(
-                    rs.getObject("id", UUID.class),
-                    rs.getString("email"),
-                    rs.getString("display_name"),
-                    UserStatus.valueOf(
-                            rs.getString("status")
-                    ),
-                    rs.getObject(
-                            "created_at",
-                            OffsetDateTime.class
-                    ).toInstant(),
-                    rs.getObject(
-                            "updated_at",
-                            OffsetDateTime.class
-                    ).toInstant()
-            );
+            (rs, rowNum) -> {
+
+                OffsetDateTime emailVerifiedAt =
+                        rs.getObject(
+                                "email_verified_at",
+                                OffsetDateTime.class
+                        );
+
+                return new User(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("email"),
+                        rs.getString("display_name"),
+                        UserStatus.valueOf(
+                                rs.getString("status")
+                        ),
+                        rs.getObject(
+                                "created_at",
+                                OffsetDateTime.class
+                        ).toInstant(),
+                        rs.getObject(
+                                "updated_at",
+                                OffsetDateTime.class
+                        ).toInstant(),
+                        rs.getString("username"),
+                        rs.getString("first_name"),
+                        rs.getString("last_name"),
+                        emailVerifiedAt == null
+                                ? null
+                                : emailVerifiedAt.toInstant()
+                );
+            };
 
     @Override
     public void insert(User user) {
@@ -54,22 +82,30 @@ public class JdbcUserRepository implements UserRepository {
         );
 
         jdbcTemplate.update("""
-                INSERT INTO users (
+                INSERT INTO public.users (
                     id,
                     email,
                     display_name,
                     status,
                     created_at,
-                    updated_at
+                    updated_at,
+                    username,
+                    first_name,
+                    last_name,
+                    email_verified_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 user.id(),
                 user.email(),
                 user.displayName(),
                 user.status().name(),
-                user.createdAt().atOffset(ZoneOffset.UTC),
-                user.updatedAt().atOffset(ZoneOffset.UTC)
+                toOffsetDateTime(user.createdAt()),
+                toOffsetDateTime(user.updatedAt()),
+                user.username(),
+                user.firstName(),
+                user.lastName(),
+                toOffsetDateTime(user.emailVerifiedAt())
         );
     }
 
@@ -81,22 +117,12 @@ public class JdbcUserRepository implements UserRepository {
                 "User ID is required"
         );
 
-        List<User> results = jdbcTemplate.query("""
-                SELECT
-                    id,
-                    email,
-                    display_name,
-                    status,
-                    created_at,
-                    updated_at
-                FROM users
-                WHERE id = ?
-                """,
+        return jdbcTemplate.query(
+                "SELECT " + USER_COLUMNS +
+                        " FROM public.users WHERE id = ?",
                 USER_ROW_MAPPER,
                 userId
-        );
-
-        return results.stream().findFirst();
+        ).stream().findFirst();
     }
 
     @Override
@@ -108,27 +134,51 @@ public class JdbcUserRepository implements UserRepository {
         );
 
         if (email.isBlank()) {
+
             throw new IllegalArgumentException(
                     "Email must not be blank"
             );
         }
 
-        List<User> results = jdbcTemplate.query("""
-                SELECT
-                    id,
-                    email,
-                    display_name,
-                    status,
-                    created_at,
-                    updated_at
-                FROM users
-                WHERE lower(email) = lower(?)
-                """,
+        return jdbcTemplate.query(
+                "SELECT " + USER_COLUMNS +
+                        " FROM public.users WHERE lower(email) = lower(?)",
                 USER_ROW_MAPPER,
                 email.strip()
-        );
-
-        return results.stream().findFirst();
+        ).stream().findFirst();
     }
 
+    @Override
+    public Optional<User> findByUsername(String username) {
+
+        Objects.requireNonNull(
+                username,
+                "Username is required"
+        );
+
+        if (username.isBlank()) {
+
+            throw new IllegalArgumentException(
+                    "Username must not be blank"
+            );
+        }
+
+        return jdbcTemplate.query(
+                "SELECT " + USER_COLUMNS +
+                        " FROM public.users " +
+                        "WHERE lower(username) = lower(?) " +
+                        "AND username IS NOT NULL",
+                USER_ROW_MAPPER,
+                username.strip()
+        ).stream().findFirst();
+    }
+
+    private static OffsetDateTime toOffsetDateTime(
+            Instant instant
+    ) {
+
+        return instant == null
+                ? null
+                : instant.atOffset(ZoneOffset.UTC);
+    }
 }

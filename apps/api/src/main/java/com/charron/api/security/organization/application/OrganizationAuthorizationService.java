@@ -18,6 +18,9 @@ import java.util.UUID;
 @Service
 public class OrganizationAuthorizationService {
 
+    private final OrganizationCreationAuthorizationRepository
+            creationAuthorizationRepository;
+
     private final UserRepository userRepository;
 
     private final OrganizationRepository organizationRepository;
@@ -26,7 +29,9 @@ public class OrganizationAuthorizationService {
     public OrganizationAuthorizationService(
             UserRepository userRepository,
             OrganizationRepository organizationRepository,
-            OrganizationMembershipRepository membershipRepository
+            OrganizationMembershipRepository membershipRepository,
+            OrganizationCreationAuthorizationRepository
+                    creationAuthorizationRepository
     ) {
 
         this.userRepository =
@@ -37,6 +42,33 @@ public class OrganizationAuthorizationService {
 
         this.membershipRepository =
                 Objects.requireNonNull(membershipRepository);
+
+        this.creationAuthorizationRepository =
+                Objects.requireNonNull(
+                        creationAuthorizationRepository
+                );
+    }
+    public boolean canCreateOrganization(UUID userId) {
+
+        if (userId == null) {
+            return false;
+        }
+
+        return creationAuthorizationRepository
+                .canCreateOrganization(userId);
+    }
+
+    public void requireOrganizationCreationPermission(
+            CharronPrincipal principal
+    ) {
+
+        if (principal == null
+                || !canCreateOrganization(principal.getUserId())) {
+
+            throw new AccessDeniedException(
+                    "Organization creation authorization required"
+            );
+        }
     }
 
     public boolean isAllowed(

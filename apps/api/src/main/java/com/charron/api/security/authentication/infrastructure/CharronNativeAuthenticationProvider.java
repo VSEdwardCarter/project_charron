@@ -52,7 +52,7 @@ public class CharronNativeAuthenticationProvider
         }
 
         if (token.isAuthenticated()
-                || !(token.getPrincipal() instanceof String email)
+                || !(token.getPrincipal() instanceof String identifier)
                 || !(token.getCredentials() instanceof String password)) {
 
             LOGGER.warn(
@@ -69,7 +69,7 @@ public class CharronNativeAuthenticationProvider
 
             User user =
                     nativeAuthenticationService.authenticate(
-                            email,
+                            identifier,
                             password
                     );
 

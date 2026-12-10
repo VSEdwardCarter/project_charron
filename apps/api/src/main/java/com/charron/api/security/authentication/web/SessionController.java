@@ -11,6 +11,7 @@ import com.charron.api.security.organization.domain.OrganizationMembership;
 import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.organization.domain.OrganizationRole;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.CacheControl;
@@ -41,12 +42,17 @@ public class SessionController {
 
     private final Environment environment;
 
+    private final boolean registrationEnabled;
+
     public SessionController(
             UserRepository userRepository,
             OrganizationRepository organizationRepository,
             OrganizationMembershipRepository membershipRepository,
             OrganizationAuthorizationService authorizationService,
-            Environment environment
+            Environment environment,
+
+            @Value("${charron.auth.registration-enabled:false}")
+            boolean registrationEnabled
     ) {
 
         this.userRepository = userRepository;
@@ -54,6 +60,7 @@ public class SessionController {
         this.membershipRepository = membershipRepository;
         this.authorizationService = authorizationService;
         this.environment = environment;
+        this.registrationEnabled = registrationEnabled;
     }
 
     @GetMapping("/session")
@@ -97,6 +104,7 @@ public class SessionController {
                 user.id(),
                 user.email(),
                 user.displayName(),
+                authorizationService.canCreateOrganization(user.id()),
                 organizations
         );
 
@@ -164,7 +172,8 @@ public class SessionController {
                 .cacheControl(CacheControl.noStore())
                 .body(new AuthenticationProviders(
                         true,
-                        googleEnabled
+                        googleEnabled,
+                        registrationEnabled
                 ));
     }
 
@@ -172,6 +181,7 @@ public class SessionController {
             UUID userId,
             String email,
             String displayName,
+            boolean canCreateOrganization,
             List<OrganizationAccess> organizations
     ) {}
 
@@ -190,6 +200,7 @@ public class SessionController {
 
     public record AuthenticationProviders(
             boolean nativeAuthentication,
-            boolean google
+            boolean google,
+            boolean registrationEnabled
     ) {}
 }

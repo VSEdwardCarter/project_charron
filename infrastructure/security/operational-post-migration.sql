@@ -97,7 +97,8 @@ GRANT SELECT ON TABLE
 
 REVOKE ALL PRIVILEGES ON TABLE
     public.external_source_records,
-    public.flyway_schema_history
+    public.flyway_schema_history,
+    public.organization_creation_authorizations
     FROM :"runtime_user";
 
 
@@ -124,6 +125,42 @@ GRANT EXECUTE
     )
     TO :"runtime_user";
 
+-- ==================================================
+-- Individual account registration
+-- Controlled identity provisioning operation
+-- ==================================================
+
+REVOKE ALL
+    ON FUNCTION public.register_individual_account(
+    TEXT,
+    TEXT,
+    TEXT,
+    TEXT,
+    TEXT
+    )
+    FROM PUBLIC;
+
+GRANT EXECUTE
+    ON FUNCTION public.register_individual_account(
+    TEXT,
+    TEXT,
+    TEXT,
+    TEXT,
+    TEXT
+    )
+    TO :"runtime_user";
+
+-- ==================================================
+-- Organization creation authorization evaluation
+-- ==================================================
+
+REVOKE ALL
+    ON FUNCTION public.can_create_organization(UUID)
+    FROM PUBLIC;
+
+GRANT EXECUTE
+    ON FUNCTION public.can_create_organization(UUID)
+    TO :"runtime_user";
 COMMIT;
 
 \echo Operational post-migration provisioning complete.

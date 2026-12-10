@@ -54,22 +54,24 @@
                    focus:border-action-primary focus:outline-none"
                 value={organization.id}
                 onchange={(event) =>
-                onSelectOrganization(event.currentTarget.value)}
+                    onSelectOrganization(event.currentTarget.value)}
         >
             {#each session.organizations as org (org.id)}
                 <option value={org.id}>{org.name}</option>
             {/each}
         </select>
 
-        <button
-                type="button"
-                onclick={onCreateOrganization}
-                class="rounded-lg border border-action-primary
-                   px-3 py-2 text-sm text-action-accent
-                   hover:bg-action-muted"
-        >
-            + Organization
-        </button>
+        {#if session.canCreateOrganization === true}
+            <button
+                    type="button"
+                    onclick={onCreateOrganization}
+                    class="rounded-lg border border-action-primary
+                       px-3 py-2 text-sm text-action-accent
+                       hover:bg-action-muted"
+            >
+                + Organization
+            </button>
+        {/if}
 
         <button
                 type="button"

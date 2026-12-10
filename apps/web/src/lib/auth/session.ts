@@ -11,12 +11,27 @@ export interface Session {
     userId: string
     email: string
     displayName: string
+    canCreateOrganization: boolean
     organizations: OrganizationAccess[]
 }
 
 export interface AuthenticationProviders {
     nativeAuthentication: boolean
     google: boolean
+    registrationEnabled: boolean
+}
+
+export interface IndividualRegistrationRequest {
+    firstName: string
+    lastName: string
+    email: string
+    username: string
+    password: string
+    passwordConfirmation: string
+}
+
+export interface IndividualRegistrationResponse {
+    userId: string
 }
 
 interface CsrfToken {
@@ -69,17 +84,119 @@ export async function getCsrf(): Promise<CsrfToken> {
     return await response.json() as CsrfToken
 }
 
-export async function login(email: string, password: string): Promise<void> {
+export async function login(
+    identifier: string,
+    password: string
+): Promise<void> {
+
     const csrf = await getCsrf()
+
     const response = await authRequest('/login', {
         method: 'POST',
-        headers: { [csrf.headerName]: csrf.token },
-        body: new URLSearchParams({ username: email.trim(), password }),
+
+        headers: {
+            [csrf.headerName]: csrf.token
+        },
+
+        body: new URLSearchParams({
+            username: identifier.trim(),
+            password
+        })
     })
+
+
     if (!response.ok || isRedirect(response)) {
-        throw new Error('Sign-in unsuccessful. Check your credentials and try again later.')
+
+        throw new Error(
+            'Sign-in unsuccessful. Check your credentials and try again later.'
+        )
     }
-    if (!await getSession()) throw new Error('Sign-in could not be confirmed.')
+
+    if (!await getSession()) {
+
+        throw new Error(
+            'Sign-in could not be confirmed.'
+        )
+    }
+}
+
+export async function registerIndividual(
+    registration: IndividualRegistrationRequest
+): Promise<IndividualRegistrationResponse> {
+
+    const csrf = await getCsrf()
+
+    const response = await authRequest('/api/auth/register', {
+
+        method: 'POST',
+
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            [csrf.headerName]: csrf.token
+        },
+
+        body: JSON.stringify(registration)
+    })
+
+    if (isRedirect(response)) {
+
+        throw new Error(
+            'Account registration is currently unavailable.'
+        )
+    }
+
+    switch (response.status) {
+
+        case 201: {
+
+            const result =
+                await response.json() as IndividualRegistrationResponse
+
+            if (!result.userId) {
+
+                throw new Error(
+                    'Account creation could not be confirmed. ' +
+                    'Try signing in before submitting another request.'
+                )
+            }
+
+            return result
+        }
+
+        case 400:
+            throw new Error(
+                'Check your registration information and try again.'
+            )
+
+        case 401:
+        case 404:
+            throw new Error(
+                'Account registration is currently unavailable.'
+            )
+
+        case 403:
+            throw new Error(
+                'Registration is unavailable or request protection failed. ' +
+                'Refresh the page and try again.'
+            )
+
+        case 409:
+            throw new Error(
+                'Unable to register with the supplied account information.'
+            )
+
+        case 429:
+            throw new Error(
+                'Too many registration requests. Please try again later.'
+            )
+
+        default:
+            throw new Error(
+                'Account creation could not be confirmed. ' +
+                'Try signing in before submitting another request.'
+            )
+    }
 }
 
 export async function logout(): Promise<void> {

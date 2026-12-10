@@ -110,6 +110,7 @@ class SessionControllerIntegrationTest {
                                 ))
                 )
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canCreateOrganization").value(false))
                 .andExpect(jsonPath("$.userId").value(
                         userId.toString()
                 ))
@@ -206,6 +207,7 @@ class SessionControllerIntegrationTest {
                                 ))
                 )
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canCreateOrganization").value(false))
                 .andExpect(jsonPath("$.organizations.length()")
                         .value(1))
                 .andExpect(jsonPath("$.organizations[0].id")
@@ -534,6 +536,128 @@ class SessionControllerIntegrationTest {
                         .value(1));
     }
 
+    @Test
+    void returnsOrganizationCreationAuthorization()
+            throws Exception {
+
+        issueCreationAuthorization();
+
+        mockMvc.perform(
+                        get(SESSION_URL)
+                                .with(authentication(
+                                        authenticationToken
+                                ))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canCreateOrganization")
+                        .value(true))
+                .andExpect(jsonPath("$.organizations.length()")
+                        .value(0));
+    }
+
+    @Test
+    void reflectsOrganizationCreationAuthorizationRevocation()
+            throws Exception {
+
+        UUID authorizationId =
+                issueCreationAuthorization();
+
+        mockMvc.perform(
+                        get(SESSION_URL)
+                                .with(authentication(
+                                        authenticationToken
+                                ))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canCreateOrganization")
+                        .value(true));
+
+        jdbcTemplate.update("""
+            UPDATE public.organization_creation_authorizations
+            SET revoked_at = clock_timestamp()
+            WHERE id = ?
+            """,
+                authorizationId
+        );
+
+        mockMvc.perform(
+                        get(SESSION_URL)
+                                .with(authentication(
+                                        authenticationToken
+                                ))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canCreateOrganization")
+                        .value(false));
+    }
+
+    @Test
+    void excludesExpiredOrganizationCreationAuthorization()
+            throws Exception {
+
+        UUID authorizationId =
+                issueCreationAuthorization();
+
+        jdbcTemplate.update("""
+            UPDATE public.organization_creation_authorizations
+            SET issued_at =
+                    clock_timestamp() - INTERVAL '8 days',
+                expires_at =
+                    clock_timestamp() - INTERVAL '1 day'
+            WHERE id = ?
+            """,
+                authorizationId
+        );
+
+        mockMvc.perform(
+                        get(SESSION_URL)
+                                .with(authentication(
+                                        authenticationToken
+                                ))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canCreateOrganization")
+                        .value(false));
+    }
+
+    @Test
+    void reflectsAuthorizationConsumptionAfterOrganizationCreation()
+            throws Exception {
+
+        issueCreationAuthorization();
+
+        UUID organizationId = jdbcTemplate.queryForObject("""
+            SELECT public.create_organization(
+                ?,
+                'Session Authorization Test',
+                jsonb_build_object(
+                    'legalName', 'Session Authorization Test LLC',
+                    'businessStructure', 'LLC',
+                    'countryCode', 'US'
+                ),
+                '[]'::JSONB
+            )
+            """,
+                UUID.class,
+                userId
+        );
+
+        mockMvc.perform(
+                        get(SESSION_URL)
+                                .with(authentication(
+                                        authenticationToken
+                                ))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canCreateOrganization")
+                        .value(false))
+                .andExpect(jsonPath("$.organizations.length()")
+                        .value(1))
+                .andExpect(jsonPath("$.organizations[0].id")
+                        .value(organizationId.toString()))
+                .andExpect(jsonPath("$.organizations[0].role")
+                        .value("OWNER"));
+    }
     // ========================================================
     // Public authentication discovery endpoints
     // ========================================================
@@ -671,5 +795,32 @@ class SessionControllerIntegrationTest {
                 status,
                 userId
         );
+    }
+
+    private UUID issueCreationAuthorization() {
+
+        UUID authorizationId = UUID.randomUUID();
+
+        jdbcTemplate.update("""
+            INSERT INTO
+                public.organization_creation_authorizations (
+                    id,
+                    user_id,
+                    issued_by,
+                    issued_at,
+                    expires_at
+                )
+            VALUES (
+                ?, ?, ?,
+                clock_timestamp(),
+                clock_timestamp() + INTERVAL '7 days'
+            )
+            """,
+                authorizationId,
+                userId,
+                userId
+        );
+
+        return authorizationId;
     }
 }

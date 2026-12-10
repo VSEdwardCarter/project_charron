@@ -1,8 +1,10 @@
 package com.charron.api.security.identity.domain;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 public record User(
 
@@ -16,9 +18,20 @@ public record User(
 
         Instant createdAt,
 
-        Instant updatedAt
+        Instant updatedAt,
+
+        String username,
+
+        String firstName,
+
+        String lastName,
+
+        Instant emailVerifiedAt
 
 ) {
+
+    private static final Pattern USERNAME_PATTERN =
+            Pattern.compile("^[a-z0-9][a-z0-9._-]{2,63}$");
 
     public User {
 
@@ -61,10 +74,82 @@ public record User(
             );
         }
 
+        if (username != null) {
+
+            username = username.strip()
+                    .toLowerCase(Locale.ROOT);
+
+            if (!USERNAME_PATTERN.matcher(username).matches()) {
+
+                throw new IllegalArgumentException(
+                        "Invalid username"
+                );
+            }
+        }
+
+        firstName = normalizeName(firstName, "First name");
+
+        lastName = normalizeName(lastName, "Last name");
+    }
+
+    // Preserve compatibility with existing identities and callers.
+
+    public User(
+            UUID id,
+            String email,
+            String displayName,
+            UserStatus status,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+
+        this(
+                id,
+                email,
+                displayName,
+                status,
+                createdAt,
+                updatedAt,
+                null,
+                null,
+                null,
+                null
+        );
     }
 
     public boolean isActive() {
         return status == UserStatus.ACTIVE;
     }
 
+    public boolean isEmailVerified() {
+        return emailVerifiedAt != null;
+    }
+
+    private static String normalizeName(
+            String value,
+            String fieldName
+    ) {
+
+        if (value == null) {
+            return null;
+        }
+
+        String normalized = value.strip();
+
+        if (normalized.isBlank()) {
+
+            throw new IllegalArgumentException(
+                    fieldName + " must not be blank"
+            );
+        }
+
+        if (normalized.length() > 100) {
+
+            throw new IllegalArgumentException(
+                    fieldName + " must not exceed 100 characters"
+            );
+        }
+
+        return normalized;
+    }
 }

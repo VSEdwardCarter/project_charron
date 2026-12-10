@@ -7,13 +7,19 @@ import com.charron.api.security.organization.domain.OrganizationProfile;
 import com.charron.api.security.organization.domain.OrganizationRegistration;
 import com.charron.api.security.organization.domain.OrganizationStatus;
 
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -101,8 +107,86 @@ public class OrganizationOnboardingController {
                     HttpStatus.BAD_REQUEST,
                     exception.getMessage()
             );
+
+        } catch (DataAccessException exception) {
+
+            if (isAuthorizationRejection(exception)) {
+
+                throw new AccessDeniedException(
+                        "Organization creation authorization required",
+                        exception
+                );
+            }
+
+            throw exception;
         }
     }
+
+    // ========================================================
+    // Organization authorization failure
+    // ========================================================
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Map<String, String>>
+    handleAuthorizationDenied(
+            AccessDeniedException exception
+    ) {
+
+        return ResponseEntity
+                .status(HttpStatus.FORBIDDEN)
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "code",
+                        "ORGANIZATION_CREATION_NOT_AUTHORIZED",
+
+                        "message",
+                        "Organization creation requires a valid "
+                                + "authorization. Refresh your "
+                                + "account access before trying again."
+                ));
+    }
+
+    private boolean isAuthorizationRejection(
+            DataAccessException exception
+    ) {
+
+        Throwable cause = exception;
+
+        while (cause != null) {
+
+            if (cause instanceof SQLException sqlException
+                    && "42501".equals(
+                    sqlException.getSQLState()
+            )) {
+
+                String message = sqlException.getMessage();
+
+                if (message != null
+                        && (
+                        message.contains(
+                                "Organization creation authorization required"
+                        )
+                                || message.contains(
+                                "Organization creation authorization unavailable"
+                        )
+                                || message.contains(
+                                "Active user account required"
+                        )
+                )) {
+
+                    return true;
+                }
+            }
+
+            cause = cause.getCause();
+        }
+
+        return false;
+    }
+
+    // ========================================================
+    // Organization registration construction
+    // ========================================================
 
     private List<OrganizationRegistration> createRegistrations(
             UUID organizationId,
@@ -139,5 +223,4 @@ public class OrganizationOnboardingController {
                 })
                 .toList();
     }
-
 }

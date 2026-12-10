@@ -1,5 +1,7 @@
 package com.charron.api.security.authentication.infrastructure;
 
+import com.charron.api.security.identity.application.UserRepository;
+import com.charron.api.security.identity.domain.User;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.bucket4j.Bucket;
@@ -7,6 +9,8 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Semaphore;
 
 @Component
@@ -23,6 +27,8 @@ public final class NativeAuthenticationRateLimiter {
 
     private static final int MAX_CONCURRENT_VERIFICATIONS = 8;
 
+    private final UserRepository userRepository;
+
     private final Cache<String, Bucket> accountBuckets =
             Caffeine.newBuilder()
                     .maximumSize(MAX_TRACKED_IDENTIFIERS)
@@ -38,6 +44,16 @@ public final class NativeAuthenticationRateLimiter {
     private final Semaphore verificationSlots =
             new Semaphore(MAX_CONCURRENT_VERIFICATIONS);
 
+    public NativeAuthenticationRateLimiter(
+            UserRepository userRepository
+    ) {
+
+        this.userRepository = Objects.requireNonNull(
+                userRepository,
+                "User repository is required"
+        );
+    }
+
     public boolean tryAcquire(
             String accountIdentifier,
             String sourceIdentifier
@@ -51,9 +67,7 @@ public final class NativeAuthenticationRateLimiter {
 
         try {
 
-            String accountKey = normalizeAccount(
-                    accountIdentifier
-            );
+            // Apply source limits before database access.
 
             String sourceKey = normalizeSource(
                     sourceIdentifier
@@ -67,6 +81,12 @@ public final class NativeAuthenticationRateLimiter {
             if (!sourceBucket.tryConsume(1)) {
                 return false;
             }
+
+            // Resolve known identifiers to a stable user UUID.
+
+            String accountKey = resolveAccountKey(
+                    accountIdentifier
+            );
 
             Bucket accountBucket = accountBuckets.get(
                     accountKey,
@@ -90,6 +110,28 @@ public final class NativeAuthenticationRateLimiter {
         verificationSlots.release();
     }
 
+    private String resolveAccountKey(String identifier) {
+
+        if (identifier == null
+                || identifier.isBlank()
+                || identifier.length() > 254) {
+
+            return "invalid-account";
+        }
+
+        String normalized = identifier.strip()
+                .toLowerCase(Locale.ROOT);
+
+        Optional<User> user =
+                normalized.contains("@")
+                        ? userRepository.findByEmail(normalized)
+                        : userRepository.findByUsername(normalized);
+
+        return user
+                .map(value -> "user:" + value.id())
+                .orElseGet(() -> "unknown:" + normalized);
+    }
+
     private Bucket createBucket(int capacity) {
 
         return Bucket.builder()
@@ -98,19 +140,6 @@ public final class NativeAuthenticationRateLimiter {
                         .refillIntervally(capacity, WINDOW)
                 )
                 .build();
-    }
-
-    private String normalizeAccount(String identifier) {
-
-        if (identifier == null
-                || identifier.isBlank()
-                || identifier.length() > 254) {
-
-            return "<invalid-account>";
-        }
-
-        return identifier.strip()
-                .toLowerCase(Locale.ROOT);
     }
 
     private String normalizeSource(String identifier) {

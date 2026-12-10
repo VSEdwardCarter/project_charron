@@ -237,6 +237,159 @@ class JdbcUserRepositoryTest {
         );
     }
 
+    @Test
+    void persistsExtendedIdentityAttributes() {
+
+        User user = createIndividualUser(
+                "user-" + UUID.randomUUID()
+        );
+
+        repository.insert(user);
+
+        assertEquals(
+                user,
+                repository.findById(user.id()).orElseThrow()
+        );
+    }
+
+    @Test
+    void retrievesUserByUsername() {
+
+        User user = createIndividualUser(
+                "user-" + UUID.randomUUID()
+        );
+
+        repository.insert(user);
+
+        assertEquals(
+                user,
+                repository.findByUsername(user.username())
+                        .orElseThrow()
+        );
+    }
+
+    @Test
+    void retrievesUsernameIgnoringCapitalization() {
+
+        User user = createIndividualUser(
+                "user-" + UUID.randomUUID()
+        );
+
+        repository.insert(user);
+
+        assertEquals(
+                user,
+                repository.findByUsername(
+                        user.username().toUpperCase(Locale.ROOT)
+                ).orElseThrow()
+        );
+    }
+
+    @Test
+    void trimsUsernameLookupInput() {
+
+        User user = createIndividualUser(
+                "user-" + UUID.randomUUID()
+        );
+
+        repository.insert(user);
+
+        assertEquals(
+                user,
+                repository.findByUsername(
+                        "  " + user.username() + "  "
+                ).orElseThrow()
+        );
+    }
+
+    @Test
+    void rejectsDuplicateUsername() {
+
+        String username = "user-" + UUID.randomUUID();
+
+        repository.insert(createIndividualUser(username));
+
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () -> repository.insert(
+                        createIndividualUser(
+                                username.toUpperCase(Locale.ROOT)
+                        )
+                )
+        );
+    }
+
+    @Test
+    void returnsEmptyForUnknownUsername() {
+
+        assertTrue(
+                repository.findByUsername(
+                        "unknown-" + UUID.randomUUID()
+                ).isEmpty()
+        );
+    }
+
+    @Test
+    void preservesLegacyIdentityWithoutUsername() {
+
+        User user = createUser(UserStatus.ACTIVE);
+
+        repository.insert(user);
+
+        User restored = repository.findById(user.id())
+                .orElseThrow();
+
+        assertNull(restored.username());
+        assertNull(restored.firstName());
+        assertNull(restored.lastName());
+        assertNull(restored.emailVerifiedAt());
+        assertFalse(restored.isEmailVerified());
+    }
+
+    @Test
+    void preservesEmailVerificationTimestamp() {
+
+        UUID id = UUID.randomUUID();
+
+        User user = new User(
+                id,
+                id + "@example.com",
+                "Individual Test User",
+                UserStatus.ACTIVE,
+                CREATED_AT,
+                UPDATED_AT,
+                "user-" + id,
+                "Individual",
+                "User",
+                UPDATED_AT
+        );
+
+        repository.insert(user);
+
+        User restored = repository.findById(id).orElseThrow();
+
+        assertEquals(UPDATED_AT, restored.emailVerifiedAt());
+        assertTrue(restored.isEmailVerified());
+    }
+
+    private User createIndividualUser(String username) {
+
+        UUID id = UUID.randomUUID();
+
+        return new User(
+                id,
+                id + "@example.com",
+                "Individual Test User",
+                UserStatus.ACTIVE,
+                CREATED_AT,
+                UPDATED_AT,
+                username,
+                "Individual",
+                "User",
+                null
+        );
+    }
+
     private User createUser(UserStatus status) {
 
         UUID id = UUID.randomUUID();

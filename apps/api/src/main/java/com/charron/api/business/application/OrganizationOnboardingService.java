@@ -1,6 +1,7 @@
 package com.charron.api.business.application;
 
 import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 import com.charron.api.security.organization.domain.Organization;
 import com.charron.api.security.organization.domain.OrganizationProfile;
 import com.charron.api.security.organization.domain.OrganizationRegistration;
@@ -19,11 +20,19 @@ public class OrganizationOnboardingService {
 
     private final OrganizationOnboardingRepository repository;
 
+    private final OrganizationAuthorizationService
+            authorizationService;
+
     public OrganizationOnboardingService(
-            OrganizationOnboardingRepository repository
+            OrganizationOnboardingRepository repository,
+            OrganizationAuthorizationService authorizationService
     ) {
 
-        this.repository = Objects.requireNonNull(repository);
+        this.repository =
+                Objects.requireNonNull(repository);
+
+        this.authorizationService =
+                Objects.requireNonNull(authorizationService);
     }
 
     public UUID create(
@@ -39,6 +48,9 @@ public class OrganizationOnboardingService {
                     "Authenticated user is required"
             );
         }
+
+        authorizationService
+                .requireOrganizationCreationPermission(principal);
 
         Objects.requireNonNull(
                 organization,

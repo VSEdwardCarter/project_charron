@@ -607,6 +607,125 @@ class NativeAuthenticationServiceTest {
         );
     }
 
+    @Test
+    void authenticatesUserByUsername() {
+
+        User user = registerUser(UserStatus.ACTIVE);
+
+        when(userRepository.findByUsername("developer"))
+                .thenReturn(Optional.of(user));
+
+        registerCredential();
+
+        when(passwordEncoder.matches(PASSWORD, PASSWORD_HASH))
+                .thenReturn(true);
+
+        assertEquals(
+                user,
+                service.authenticate("developer", PASSWORD)
+        );
+
+        verify(userRepository).findByUsername("developer");
+
+        verify(userRepository, never()).findByEmail(anyString());
+    }
+
+    @Test
+    void stripsSurroundingUsernameWhitespace() {
+
+        User user = registerUser(UserStatus.ACTIVE);
+
+        when(userRepository.findByUsername("developer"))
+                .thenReturn(Optional.of(user));
+
+        registerCredential();
+
+        when(passwordEncoder.matches(PASSWORD, PASSWORD_HASH))
+                .thenReturn(true);
+
+        assertEquals(
+                user,
+                service.authenticate("  developer  ", PASSWORD)
+        );
+    }
+
+    @Test
+    void rejectsUnknownUsername() {
+
+        when(userRepository.findByUsername("unknown"))
+                .thenReturn(Optional.empty());
+
+        assertDenied(
+                Reason.INVALID_CREDENTIALS,
+                "unknown",
+                PASSWORD
+        );
+
+        verify(passwordEncoder).matches(PASSWORD, DUMMY_HASH);
+
+        verifyNoInteractions(credentialRepository);
+    }
+
+    @Test
+    void rejectsIncorrectPasswordWithUsername() {
+
+        User user = registerUser(UserStatus.ACTIVE);
+
+        when(userRepository.findByUsername("developer"))
+                .thenReturn(Optional.of(user));
+
+        registerCredential();
+
+        when(passwordEncoder.matches(PASSWORD, PASSWORD_HASH))
+                .thenReturn(false);
+
+        assertDenied(
+                Reason.INVALID_CREDENTIALS,
+                "developer",
+                PASSWORD
+        );
+    }
+
+    @Test
+    void rejectsSuspendedUserWithUsername() {
+
+        User user = registerUser(UserStatus.SUSPENDED);
+
+        when(userRepository.findByUsername("developer"))
+                .thenReturn(Optional.of(user));
+
+        registerCredential();
+
+        when(passwordEncoder.matches(PASSWORD, PASSWORD_HASH))
+                .thenReturn(true);
+
+        assertDenied(
+                Reason.ACCOUNT_SUSPENDED,
+                "developer",
+                PASSWORD
+        );
+    }
+
+    @Test
+    void rejectsDeactivatedUserWithUsername() {
+
+        User user = registerUser(UserStatus.DEACTIVATED);
+
+        when(userRepository.findByUsername("developer"))
+                .thenReturn(Optional.of(user));
+
+        registerCredential();
+
+        when(passwordEncoder.matches(PASSWORD, PASSWORD_HASH))
+                .thenReturn(true);
+
+        assertDenied(
+                Reason.ACCOUNT_DEACTIVATED,
+                "developer",
+                PASSWORD
+        );
+    }
+
     private User registerUser(UserStatus status) {
 
         User user = new User(

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import LoginPage from './features/auth/LoginPage.svelte'
+  import RegistrationPage
+    from './features/auth/RegistrationPage.svelte'
   import LandingPage from './features/public/LandingPage.svelte'
   import CharronBrand from './lib/components/branding/CharronBrand.svelte'
   import OrganizationOnboardingPage
@@ -21,7 +23,17 @@
   let signOutError = $state('')
   let expired = $state(false)
   let onboarding = $state(false)
-  let publicPage: 'landing' | 'login' = $state('landing')
+  let publicPage:
+          'landing' | 'login' | 'register' = $state('landing')
+
+  function startRegistration(): void {
+
+    if (providers?.registrationEnabled !== true) {
+      return
+    }
+
+    publicPage = 'register'
+  }
 
   async function initialize(): Promise<void> {
 
@@ -47,11 +59,13 @@
                   organization.id
           )
 
-        } else if (session.organizations.length === 0) {
+        } else if (
+                session.organizations.length === 0 &&
+                session.canCreateOrganization === true
+        ) {
 
           onboarding = true
         }
-
       } else {
 
         providers = await getProviders()
@@ -84,6 +98,11 @@
   }
 
   function startOnboarding(): void {
+
+    if (session?.canCreateOrganization !== true) {
+
+      return
+    }
 
     onboarding = true
   }
@@ -154,6 +173,7 @@
     descriptions,
     type Section,
   } from './lib/navigation/sections'
+  import IndividualWorkspace from "./features/individual/IndividualWorkspace.svelte";
 
   let activeSection: Section = $state('overview')
 
@@ -242,11 +262,24 @@
 
     </section>
   </main>
+
 {:else if !session}
 
   {#if publicPage === 'landing'}
 
     <LandingPage
+            onSignIn={() => publicPage = 'login'}
+            onRegister={startRegistration}
+            registrationEnabled={
+                providers?.registrationEnabled === true
+            }
+    />
+
+  {:else if publicPage === 'register'
+  && providers?.registrationEnabled === true}
+
+    <RegistrationPage
+            onBack={() => publicPage = 'landing'}
             onSignIn={() => publicPage = 'login'}
     />
 
@@ -255,18 +288,28 @@
     <LoginPage
             {providers}
             onBack={() => publicPage = 'landing'}
+            onRegister={startRegistration}
     />
 
   {/if}
 
-{:else if onboarding}
+{:else if onboarding && session.canCreateOrganization === true}
 
   <OrganizationOnboardingPage
           displayName={session.displayName}
-          canCancel={session.organizations.length > 0}
+          canCancel={true}
           onCreated={organizationCreated}
           onCancel={cancelOnboarding}
           onLogout={signOut}
+  />
+
+{:else if session.organizations.length === 0}
+
+  <IndividualWorkspace
+          {session}
+          onLogout={signOut}
+          onCreateOrganization={startOnboarding}
+          onRefreshSession={initialize}
   />
 
 {:else if !organization}
@@ -321,26 +364,24 @@
             </span>
           </button>
 
-        {:else}
-          <p class="text-content-secondary">
-            You do not currently have an active organization.
-            Create an organization to establish your workspace.
-          </p>
+
         {/each}
 
       </div>
 
-      <button
-              type="button"
-              onclick={startOnboarding}
-              class="mt-4 w-full rounded-lg border
+      {#if session.canCreateOrganization === true}
+        <button
+                type="button"
+                onclick={startOnboarding}
+                class="mt-4 w-full rounded-lg border
                border-action-primary bg-action-muted
                px-4 py-3 text-sm font-medium
                text-action-accent transition-colors
                hover:bg-surface-hover"
-      >
-        + Create organization
-      </button>
+        >
+          + Create organization
+        </button>
+      {/if}
 
       <button
               type="button"

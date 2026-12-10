@@ -5,9 +5,15 @@
 
     interface Props {
         onSignIn: () => void
+        onRegister: () => void
+        registrationEnabled: boolean
     }
 
-    let { onSignIn }: Props = $props()
+    let {
+        onSignIn,
+        onRegister,
+        registrationEnabled
+    }: Props = $props()
 
     const capabilities = [
         {
@@ -94,12 +100,30 @@
                     Sign In
                 </button>
 
-                <a href="#get-started"
-                   class="rounded-lg bg-action-primary
-                          px-4 py-2 text-sm font-semibold
-                          text-action-text hover:bg-action-accent">
-                    Get Started
-                </a>
+                {#if registrationEnabled}
+
+                    <button
+                            type="button"
+                            onclick={onRegister}
+                            class="rounded-lg bg-action-primary
+               px-4 py-2 text-sm font-semibold
+               text-action-text hover:bg-action-accent"
+                    >
+                        Get Started
+                    </button>
+
+                {:else}
+
+                    <a
+                            href="#get-started"
+                            class="rounded-lg bg-action-primary
+               px-4 py-2 text-sm font-semibold
+               text-action-text hover:bg-action-accent"
+                    >
+                        Get Started
+                    </a>
+
+                {/if}
 
             </nav>
 
@@ -307,9 +331,11 @@
 
         <!-- Customer entry point -->
 
-        <section id="get-started"
-                 class="scroll-mt-8 border-y border-border-default
-                        bg-surface-panel">
+        <section
+                id="get-started"
+                class="scroll-mt-8 border-y border-border-default
+           bg-surface-panel"
+        >
 
             <div class="mx-auto max-w-4xl px-6 py-16 text-center">
 
@@ -319,44 +345,90 @@
                         class="mx-auto h-20 w-20 rounded-xl"
                 />
 
-                <h2 class="mt-6 text-3xl font-semibold
-                           tracking-tight">
+                <h2
+                        class="mt-6 text-3xl font-semibold
+                   tracking-tight"
+                >
                     Experience CHARRON
                 </h2>
 
-                <p class="mx-auto mt-4 max-w-xl
-                          leading-relaxed text-content-secondary">
+                <p
+                        class="mx-auto mt-4 max-w-xl
+                   leading-relaxed text-content-secondary"
+                >
                     Discover how a unified logistics workspace
                     can support your transportation operations.
                 </p>
 
-                <div class="mt-8 flex flex-wrap
-                            justify-center gap-4">
+                <div
+                        class="mt-8 flex flex-wrap
+                   justify-center gap-4"
+                >
 
-                    <button
-                            type="button"
-                            onclick={onSignIn}
-                            class="rounded-lg bg-action-primary
-                               px-6 py-3 font-semibold
-                               text-action-text
-                               hover:bg-action-accent"
-                    >
-                        Sign In
-                    </button>
+                    {#if registrationEnabled}
+
+                        <button
+                                type="button"
+                                onclick={onRegister}
+                                class="rounded-lg bg-action-primary
+                           px-6 py-3 font-semibold
+                           text-action-text
+                           hover:bg-action-accent"
+                        >
+                            Create an account
+                        </button>
+
+                        <button
+                                type="button"
+                                onclick={onSignIn}
+                                class="rounded-lg border border-border-strong
+                           px-6 py-3 font-medium
+                           hover:bg-surface-hover"
+                        >
+                            Sign In
+                        </button>
+
+                    {:else}
+
+                        <button
+                                type="button"
+                                onclick={onSignIn}
+                                class="rounded-lg bg-action-primary
+                           px-6 py-3 font-semibold
+                           text-action-text
+                           hover:bg-action-accent"
+                        >
+                            Sign In
+                        </button>
+
+                    {/if}
 
                 </div>
 
-                <p class="mt-5 text-sm text-content-muted">
-                    CHARRON is currently available to
-                    authorized beta participants.
-                </p>
+                {#if registrationEnabled}
+
+                    <p class="mt-5 text-sm text-content-muted">
+
+                        Begin with an individual CHARRON account.
+                        Organizational access is managed separately.
+
+                    </p>
+
+                {:else}
+
+                    <p class="mt-5 text-sm text-content-muted">
+
+                        CHARRON is currently available to
+                        authorized beta participants.
+
+                    </p>
+
+                {/if}
 
             </div>
 
         </section>
-
     </main>
-
     <!-- Public footer -->
 
     <footer class="mx-auto flex max-w-7xl flex-wrap
