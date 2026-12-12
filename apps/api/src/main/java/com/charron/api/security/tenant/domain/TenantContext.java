@@ -17,7 +17,9 @@ public record TenantContext(
 
         OrganizationRole role,
 
-        Set<OrganizationPermission> permissions
+        Set<OrganizationPermission> permissions,
+
+        ExecutionMode executionMode
 
 ) {
 
@@ -49,6 +51,29 @@ public record TenantContext(
                         "Organization permissions are required"
                 )
         );
+
+        Objects.requireNonNull(
+                executionMode,
+                "Execution mode is required"
+        );
+    }
+
+    public TenantContext(
+            UUID userId,
+            UUID organizationId,
+            UUID membershipId,
+            OrganizationRole role,
+            Set<OrganizationPermission> permissions
+    ) {
+
+        this(
+                userId,
+                organizationId,
+                membershipId,
+                role,
+                permissions,
+                ExecutionMode.ORGANIZATION
+        );
     }
 
     public boolean hasPermission(
@@ -57,5 +82,10 @@ public record TenantContext(
 
         return permission != null
                 && permissions.contains(permission);
+    }
+
+    public boolean isSandbox() {
+
+        return executionMode == ExecutionMode.SANDBOX;
     }
 }

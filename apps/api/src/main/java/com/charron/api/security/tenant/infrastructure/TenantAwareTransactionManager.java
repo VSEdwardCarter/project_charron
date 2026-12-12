@@ -1,6 +1,7 @@
 package com.charron.api.security.tenant.infrastructure;
 
 import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.ExecutionMode;
 import com.charron.api.security.tenant.domain.TenantContext;
 
 import org.springframework.jdbc.datasource.ConnectionHolder;
@@ -69,7 +70,8 @@ public class TenantAwareTransactionManager
     private record TransactionIdentity(
             String organizationId,
             String userId,
-            String membershipId
+            String membershipId,
+            ExecutionMode executionMode
     ) {
 
         static TransactionIdentity from(
@@ -81,6 +83,7 @@ public class TenantAwareTransactionManager
                 return new TransactionIdentity(
                         null,
                         null,
+                        null,
                         null
                 );
             }
@@ -88,17 +91,26 @@ public class TenantAwareTransactionManager
             return new TransactionIdentity(
                     context.organizationId().toString(),
                     context.userId().toString(),
-                    context.membershipId().toString()
+                    context.membershipId().toString(),
+                    context.executionMode()
             );
         }
     }
 
     private TransactionIdentity currentIdentity() {
 
-        return TransactionIdentity.from(
+        TenantContext context =
                 TenantContextHolder.current()
-                        .orElse(null)
-        );
+                        .orElse(null);
+
+        if (context != null && context.isSandbox()) {
+
+            throw new IllegalTransactionStateException(
+                    "Sandbox transaction routing is not enabled"
+            );
+        }
+
+        return TransactionIdentity.from(context);
     }
 
     // ========================================================
@@ -213,7 +225,10 @@ public class TenantAwareTransactionManager
                     new TransactionIdentity(
                             result.getString(1),
                             result.getString(2),
-                            result.getString(3)
+                            result.getString(3),
+                            result.getString(1) == null
+                                    ? null
+                                    : ExecutionMode.ORGANIZATION
                     );
 
             if (!expected.equals(actual)) {

@@ -2,6 +2,7 @@ package com.charron.api.security.tenant.application;
 
 import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.tenant.domain.ExecutionMode;
 import com.charron.api.security.tenant.domain.TenantContext;
 
 import org.junit.jupiter.api.AfterEach;
@@ -186,6 +187,63 @@ class TenantContextHolderTest {
                     result.get(5, TimeUnit.SECONDS)
             );
         }
+    }
+
+    @Test
+    void defaultsToOrganizationExecutionMode() {
+
+        TenantContext context = createContext();
+
+        assertEquals(
+                ExecutionMode.ORGANIZATION,
+                context.executionMode()
+        );
+
+        assertFalse(context.isSandbox());
+    }
+
+    @Test
+    void establishesExplicitSandboxContext() {
+
+        TenantContext original = createContext();
+
+        TenantContext sandbox = new TenantContext(
+                original.userId(),
+                original.organizationId(),
+                original.membershipId(),
+                original.role(),
+                original.permissions(),
+                ExecutionMode.SANDBOX
+        );
+
+        TenantContextHolder.establish(sandbox);
+
+        assertEquals(
+                ExecutionMode.SANDBOX,
+                TenantContextHolder.requireContext().executionMode()
+        );
+
+        assertTrue(
+                TenantContextHolder.requireContext().isSandbox()
+        );
+    }
+
+    @Test
+    void rejectsNullExecutionMode() {
+
+        TenantContext original = createContext();
+
+        assertThrows(
+                NullPointerException.class,
+                () -> new TenantContext(
+                        original.userId(),
+                        original.organizationId(),
+                        original.membershipId(),
+                        original.role(),
+                        original.permissions(),
+                        null
+                )
+        );
     }
 
     private TenantContext createContext() {

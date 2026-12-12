@@ -2,6 +2,7 @@ package com.charron.api.security.tenant.infrastructure;
 
 import com.charron.api.security.organization.domain.OrganizationRole;
 import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.ExecutionMode;
 import com.charron.api.security.tenant.domain.TenantContext;
 
 import com.zaxxer.hikari.HikariDataSource;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -970,5 +972,107 @@ class RuntimeSecurityTenantTransactionTest {
         });
 
         assertNoDatabaseContext();
+    }
+
+    @Test
+    void rejectsSandboxTransactionBeforeRoutingIsEnabled() {
+
+        TenantContextHolder.establish(sandboxContext());
+
+        CannotCreateTransactionException exception = assertThrows(
+                CannotCreateTransactionException.class,
+                () -> transaction().executeWithoutResult(status ->
+                        fail("Sandbox transaction must not execute")
+                )
+        );
+
+        assertInstanceOf(
+                IllegalTransactionStateException.class,
+                exception.getCause()
+        );
+
+        assertEquals(
+                "Sandbox transaction routing is not enabled",
+                exception.getCause().getMessage()
+        );
+
+        assertNoDatabaseContext();
+
+        TenantContextHolder.clear();
+        TenantContextHolder.establish(context);
+
+        transaction().executeWithoutResult(status ->
+                assertDatabaseContext(context)
+        );
+
+        assertNoDatabaseContext();
+    }
+
+    @Test
+    void rejectsSandboxModeWithinExistingOrganizationTransaction() {
+
+        assertContextMismatchRejected(
+                sandboxContext()
+        );
+    }
+
+    @Test
+    void rejectsSandboxModeWhileOrganizationTransactionIsSuspended() {
+
+        TenantContextHolder.establish(context);
+
+        TransactionTemplate suspended = transaction();
+
+        suspended.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_NOT_SUPPORTED
+        );
+
+        transaction().executeWithoutResult(outerStatus -> {
+
+            assertDatabaseContext(context);
+
+            suspended.executeWithoutResult(suspendedStatus -> {
+
+                assertNoDatabaseContext();
+
+                TenantContextHolder.clear();
+                TenantContextHolder.establish(sandboxContext());
+
+                try {
+
+                    assertThrows(
+                            IllegalTransactionStateException.class,
+                            () -> transaction().executeWithoutResult(
+                                    innerStatus -> fail(
+                                            "Sandbox transaction must not execute"
+                                    )
+                            )
+                    );
+
+                } finally {
+
+                    TenantContextHolder.clear();
+                    TenantContextHolder.establish(context);
+                }
+
+                assertNoDatabaseContext();
+            });
+
+            assertDatabaseContext(context);
+        });
+
+        assertNoDatabaseContext();
+    }
+
+    private TenantContext sandboxContext() {
+
+        return new TenantContext(
+                context.userId(),
+                context.organizationId(),
+                context.membershipId(),
+                context.role(),
+                context.permissions(),
+                ExecutionMode.SANDBOX
+        );
     }
 }
