@@ -45,6 +45,10 @@ class TestDatabaseGuardTest {
                         "charron_test_migration"
                 )
                 .withProperty(
+                        "spring.flyway.locations",
+                        "classpath:db/migration,classpath:db/persistent"
+                )
+                .withProperty(
                         "charron.vpic.enabled",
                         "true"
                 )
@@ -114,6 +118,23 @@ class TestDatabaseGuardTest {
         assertSafetyViolation("spring.flyway.user");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "classpath:db/migration",
+            "classpath:db/sandbox",
+            "classpath:db/migration,classpath:db/sandbox",
+            "classpath:db/migration,classpath:db/persistent,classpath:db/sandbox"
+    })
+    void rejectsUnsafeFlywayLocations(String locations) {
+
+        environment.setProperty(
+                "spring.flyway.locations",
+                locations
+        );
+
+        assertSafetyViolation("spring.flyway.locations");
+    }
+
     @Test
     void rejectsDisabledVpicConnectivity() {
 
@@ -166,6 +187,7 @@ class TestDatabaseGuardTest {
             "spring.datasource.username",
             "spring.flyway.url",
             "spring.flyway.user",
+            "spring.flyway.locations",
             "charron.vpic.enabled",
             "VPIC_JDBC_URL",
             "VPIC_DB_USERNAME"

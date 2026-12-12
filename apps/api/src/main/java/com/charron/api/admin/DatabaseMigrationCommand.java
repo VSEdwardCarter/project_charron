@@ -31,9 +31,68 @@ public final class DatabaseMigrationCommand {
                 "CHARRON_DB_MIGRATION_TARGET"
         );
 
+        String databaseMode = System.getenv()
+                .getOrDefault(
+                        "CHARRON_DB_MIGRATION_MODE",
+                        "persistent"
+                );
+
+        String sandboxUrl =
+                "jdbc:postgresql://127.0.0.1:5438/charron_sandbox";
+
+        String[] locations = switch (databaseMode) {
+
+            case "persistent" -> {
+
+                if (jdbcUrl.equals(sandboxUrl)
+                        || username.startsWith("charron_sandbox_")) {
+
+                    throw new IllegalStateException(
+                            "Sandbox database requires sandbox migration mode."
+                    );
+                }
+
+                yield new String[]{
+                        "classpath:db/migration",
+                        "classpath:db/persistent"
+                };
+            }
+
+            case "sandbox" -> {
+
+                if (!jdbcUrl.equals(sandboxUrl)
+                        || !username.equals("charron_sandbox_migration")) {
+
+                    throw new IllegalStateException(
+                            "Invalid sandbox migration database or account."
+                    );
+                }
+
+                if (target != null && !target.isBlank()) {
+
+                    throw new IllegalStateException(
+                            "Sandbox migration targets cannot be overridden."
+                    );
+                }
+
+                yield new String[]{
+                        "classpath:db/migration",
+                        "classpath:db/sandbox"
+                };
+            }
+
+            default -> throw new IllegalStateException(
+                    "Unsupported database migration mode."
+            );
+        };
+
+        System.out.println(
+                "Database migration mode: " + databaseMode
+        );
+
         var configuration = Flyway.configure()
                 .dataSource(jdbcUrl, username, password)
-                .locations("classpath:db/migration")
+                .locations(locations)
                 .defaultSchema("public")
                 .validateOnMigrate(true)
                 .cleanDisabled(true);

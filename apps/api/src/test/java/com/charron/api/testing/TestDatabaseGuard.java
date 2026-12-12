@@ -147,6 +147,12 @@ public class TestDatabaseGuard
                 EXPECTED_MIGRATION_USER
         );
 
+        require(
+                environment,
+                "spring.flyway.locations",
+                "classpath:db/migration,classpath:db/persistent"
+        );
+
         // Isolated vPIC reference database protection.
 
         require(

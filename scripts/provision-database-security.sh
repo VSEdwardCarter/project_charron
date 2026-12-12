@@ -13,6 +13,8 @@ Usage:
 Stages:
   operational-pre
   operational-post
+  sandbox-pre
+  sandbox-post
   vpic
   fmcsa
 
@@ -50,8 +52,11 @@ ENV_FILE="$4"
     fail "Environment file not found: $ENV_FILE"
 
 case "$STAGE" in
-    operational-pre)
+    operational-pre|sandbox-pre)
         SQL_FILE="$SECURITY_DIR/operational-pre-migration.sql"
+        ;;
+    sandbox-post)
+        SQL_FILE="$SECURITY_DIR/sandbox-post-migration.sql"
         ;;
     operational-post)
         SQL_FILE="$SECURITY_DIR/operational-post-migration.sql"
@@ -88,6 +93,22 @@ fi
 [[ "$("${DOCKER[@]}" inspect \
     --format '{{.State.Running}}' "$CONTAINER")" == "true" ]] ||
     fail "Target container is not running."
+
+# Sandbox provisioning must target the dedicated container.
+if [[ "$STAGE" == sandbox-* ]]; then
+
+    [[ "$CONTAINER" == "charron-sandbox-postgres" ]] ||
+        fail "Sandbox provisioning requires the sandbox container."
+
+    [[ "$DATABASE" == "charron_sandbox" ]] ||
+        fail "Sandbox provisioning requires the sandbox database."
+
+elif [[ "$CONTAINER" == "charron-sandbox-postgres" ||
+        "$DATABASE" == "charron_sandbox" ]]; then
+
+    fail "Sandbox database requires sandbox provisioning stages."
+
+fi
 
 # Discover the existing administrative account.
 ADMIN_USER="$("${DOCKER[@]}" exec "$CONTAINER" \
@@ -193,7 +214,7 @@ echo
 
 case "$STAGE" in
 
-    operational-pre|operational-post)
+    operational-pre|operational-post|sandbox-pre|sandbox-post)
 
         MIGRATION_USER="${CHARRON_DB_MIGRATION_USER:?Missing migration user}"
         RUNTIME_USER="${CHARRON_DB_RUNTIME_USER:?Missing runtime user}"
@@ -207,7 +228,45 @@ case "$STAGE" in
         validate_existing_role "$MIGRATION_USER"
         validate_existing_role "$RUNTIME_USER"
 
-        if [[ "$STAGE" == "operational-pre" ]]; then
+        # Lifecycle account validation.
+        if [[ "$STAGE" == sandbox-* ||
+              "$STAGE" == operational-* ]]; then
+
+            LIFECYCLE_USER="${CHARRON_DB_LIFECYCLE_USER:?Missing lifecycle user}"
+
+            validate_role_name "$LIFECYCLE_USER"
+            validate_existing_role "$LIFECYCLE_USER"
+
+            if [[ "$STAGE" == sandbox-* ]]; then
+
+                [[ "$MIGRATION_USER" == "charron_sandbox_migration" ]] ||
+                    fail "Unexpected sandbox migration account."
+
+                [[ "$RUNTIME_USER" == "charron_sandbox_runtime" ]] ||
+                    fail "Unexpected sandbox runtime account."
+
+                [[ "$LIFECYCLE_USER" == "charron_sandbox_lifecycle" ]] ||
+                    fail "Unexpected sandbox lifecycle account."
+
+                LIFECYCLE_PREFIX="sandbox"
+
+            else
+
+                [[ "$LIFECYCLE_USER" == "charron_lifecycle" ]] ||
+                    fail "Unexpected persistent lifecycle account."
+
+                LIFECYCLE_PREFIX="persistent"
+
+            fi
+
+            [[ "$LIFECYCLE_USER" != "$MIGRATION_USER" &&
+               "$LIFECYCLE_USER" != "$RUNTIME_USER" ]] ||
+                fail "Lifecycle account must be independent."
+
+        fi
+
+        if [[ "$STAGE" == "operational-pre" ||
+              "$STAGE" == "sandbox-pre" ]]; then
 
             MIGRATION_PASSWORD="${CHARRON_DB_MIGRATION_PASSWORD:?Missing migration password}"
             RUNTIME_PASSWORD="${CHARRON_DB_RUNTIME_PASSWORD:?Missing runtime password}"
@@ -217,6 +276,20 @@ case "$STAGE" in
 
             [[ "$MIGRATION_PASSWORD" != "$RUNTIME_PASSWORD" ]] ||
                 fail "Migration and runtime passwords must differ."
+
+            if [[ "$STAGE" == "sandbox-pre" ||
+                  "$STAGE" == "operational-pre" ]]; then
+
+                LIFECYCLE_PASSWORD="${CHARRON_DB_LIFECYCLE_PASSWORD:?Missing lifecycle password}"
+
+                validate_password "$LIFECYCLE_PASSWORD"
+
+                [[ "$LIFECYCLE_PASSWORD" != "$MIGRATION_PASSWORD" &&
+                   "$LIFECYCLE_PASSWORD" != "$RUNTIME_PASSWORD" &&
+                   "$LIFECYCLE_PASSWORD" != "${CHARRON_DB_PASSWORD:?Missing administrative password}" ]] ||
+                    fail "Lifecycle password must be independent."
+
+            fi
 
             # Pass credentials through standard input rather
             # than exposing them as process arguments.
@@ -231,6 +304,19 @@ case "$STAGE" in
                 -c '\prompt runtime_password' \
                 -f -
 
+            if [[ "$STAGE" == "sandbox-pre" ||
+                  "$STAGE" == "operational-pre" ]]; then
+
+                {
+                    printf '%s\n' "$LIFECYCLE_PASSWORD"
+                    cat "$SECURITY_DIR/${LIFECYCLE_PREFIX}-lifecycle-pre-migration.sql"
+                } | admin_psql \
+                    -v lifecycle_user="$LIFECYCLE_USER" \
+                    -c '\prompt lifecycle_password' \
+                    -f -
+
+            fi
+
         else
 
             VERSION="$(admin_psql -Atc "
@@ -242,12 +328,29 @@ case "$STAGE" in
                 LIMIT 1;
             ")"
 
-            [[ "$VERSION" == "49" ]] ||
-                fail "Post-migration provisioning requires V49."
+            if [[ "$STAGE" == "sandbox-post" ]]; then
+                EXPECTED_VERSION="52"
+            else
+                EXPECTED_VERSION="50"
+            fi
+
+            [[ "$VERSION" == "$EXPECTED_VERSION" ]] ||
+                fail "Post-migration provisioning requires V${EXPECTED_VERSION}."
 
             admin_psql \
+                -v migration_user="$MIGRATION_USER" \
                 -v runtime_user="$RUNTIME_USER" \
                 -f - < "$SQL_FILE"
+
+            if [[ "$STAGE" == "sandbox-post" ||
+                  "$STAGE" == "operational-post" ]]; then
+
+                admin_psql \
+                    -v lifecycle_user="$LIFECYCLE_USER" \
+                    -v runtime_user="$RUNTIME_USER" \
+                    -f - < "$SECURITY_DIR/${LIFECYCLE_PREFIX}-lifecycle-post-migration.sql"
+
+            fi
 
         fi
 

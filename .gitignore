@@ -41,3 +41,7 @@ Thumbs.db
 # Accidental Git artifacts
 /FETCH_HEAD
 /infrastructure/beta/caddy/auth.caddy
+
+# Sandbox database credentials
+/infrastructure/.env.sandbox
+!/infrastructure/.env.sandbox.example

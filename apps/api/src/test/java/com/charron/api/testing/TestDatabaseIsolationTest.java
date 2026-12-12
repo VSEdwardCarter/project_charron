@@ -50,7 +50,19 @@ class TestDatabaseIsolationTest {
         assertNotNull(flyway.info().current());
 
         assertEquals(
-                "49",
+                java.util.Set.of(
+                        "classpath:db/migration",
+                        "classpath:db/persistent"
+                ),
+                java.util.Arrays.stream(
+                        flyway.getConfiguration().getLocations()
+                )
+                .map(location -> location.getDescriptor())
+                .collect(java.util.stream.Collectors.toSet())
+        );
+
+        assertEquals(
+                "50",
                 flyway.info()
                         .current()
                         .getVersion()

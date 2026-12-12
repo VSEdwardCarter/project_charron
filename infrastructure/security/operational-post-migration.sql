@@ -32,6 +32,47 @@ REVOKE ALL PRIVILEGES
     ON ALL SEQUENCES IN SCHEMA public
     FROM PUBLIC;
 
+-- Remove implicit application function permissions.
+
+REVOKE ALL PRIVILEGES
+    ON ALL FUNCTIONS IN SCHEMA public
+    FROM PUBLIC, :"runtime_user";
+
+-- Prevent future functions from inheriting PUBLIC execution.
+
+ALTER DEFAULT PRIVILEGES
+    FOR ROLE :"migration_user"
+    REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+-- Prevent inherited temporary table creation.
+
+SELECT format(
+    'REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC',
+    current_database()
+)
+\gexec
+
+-- Preserve temporary table access for migration and runtime.
+
+SELECT format(
+    'GRANT TEMPORARY ON DATABASE %I TO %I, %I',
+    current_database(),
+    :'migration_user',
+    :'runtime_user'
+)
+\gexec
+
+-- Explicit operational function dependencies.
+
+GRANT EXECUTE ON FUNCTION
+    public.current_organization_id(),
+    public.current_user_id(),
+    public.current_membership_id(),
+    public.operational_resource_lock_key(TEXT, UUID),
+    public.acquire_operational_resource_locks(BIGINT[], BOOLEAN),
+    public.increment_equipment_movement_revisions(UUID)
+    TO :"runtime_user";
+
 -- Runtime schema access.
 
 GRANT USAGE ON SCHEMA public
