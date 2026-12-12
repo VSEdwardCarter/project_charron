@@ -1,6 +1,7 @@
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.application.LoadingCargoCatalogLookup;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -15,8 +16,10 @@ public class JdbcLoadingCargoCatalogLookup
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcLoadingCargoCatalogLookup(
+            @Qualifier("operationalJdbcTemplate")
             JdbcTemplate jdbcTemplate
     ) {
+
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 

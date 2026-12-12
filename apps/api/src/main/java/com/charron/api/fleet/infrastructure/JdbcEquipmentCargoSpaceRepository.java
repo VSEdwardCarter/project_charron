@@ -3,6 +3,7 @@ package com.charron.api.fleet.infrastructure;
 import com.charron.api.fleet.application.EquipmentCargoSpaceRepository;
 import com.charron.api.fleet.domain.CargoSpaceSpecifications;
 import com.charron.api.fleet.domain.CargoSpaceType;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -19,8 +20,10 @@ public class JdbcEquipmentCargoSpaceRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcEquipmentCargoSpaceRepository(
+            @Qualifier("operationalJdbcTemplate")
             JdbcTemplate jdbcTemplate
     ) {
+
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 

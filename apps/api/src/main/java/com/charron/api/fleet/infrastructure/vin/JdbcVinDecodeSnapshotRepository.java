@@ -31,7 +31,7 @@ public class JdbcVinDecodeSnapshotRepository
     private final String decoderVersion;
 
     public JdbcVinDecodeSnapshotRepository(
-            @Qualifier("jdbcTemplate") JdbcTemplate jdbcTemplate,
+            @Qualifier("operationalJdbcTemplate") JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
             @Value("${charron.vpic.dataset-version:unknown}")
             String decoderVersion

@@ -3,6 +3,7 @@ package com.charron.api.movement.infrastructure;
 import com.charron.api.movement.application.MovementQualityVerificationRepository;
 import com.charron.api.movement.domain.MovementQualityVerification;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -35,8 +36,10 @@ public class JdbcMovementQualityVerificationRepository
             );
 
     public JdbcMovementQualityVerificationRepository(
+            @Qualifier("operationalJdbcTemplate")
             JdbcTemplate jdbcTemplate
     ) {
+
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 

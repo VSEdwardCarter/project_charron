@@ -4,6 +4,7 @@ import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
 import com.charron.api.fleet.application.EquipmentRepository;
 import com.charron.api.fleet.domain.*;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -15,7 +16,11 @@ public class JdbcEquipmentRepository implements EquipmentRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
-    public JdbcEquipmentRepository(JdbcTemplate jdbcTemplate) {
+    public JdbcEquipmentRepository(
+            @Qualifier("operationalJdbcTemplate")
+            JdbcTemplate jdbcTemplate
+    ) {
+
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 

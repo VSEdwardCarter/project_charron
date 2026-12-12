@@ -3,6 +3,7 @@ package com.charron.api.movement.infrastructure;
 import com.charron.api.movement.application.MovementRepository;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementStatus;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -21,7 +22,11 @@ public class JdbcMovementRepository implements MovementRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
-    public JdbcMovementRepository(JdbcTemplate jdbcTemplate) {
+    public JdbcMovementRepository(
+            @Qualifier("operationalJdbcTemplate")
+            JdbcTemplate jdbcTemplate
+    ) {
+
         this.jdbcTemplate = Objects.requireNonNull(
                 jdbcTemplate,
                 "JdbcTemplate is required"

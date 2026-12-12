@@ -3,6 +3,7 @@ package com.charron.api.movement.infrastructure;
 import com.charron.api.movement.application.MovementManifestRepository;
 import com.charron.api.movement.domain.MovementManifest;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -23,6 +24,7 @@ public class JdbcMovementManifestRepository
     private final JsonMapper jsonMapper;
 
     public JdbcMovementManifestRepository(
+            @Qualifier("operationalJdbcTemplate")
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper
     ) {

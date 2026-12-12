@@ -4,6 +4,7 @@ import com.charron.api.fleet.application.EquipmentConfigurationRepository;
 import com.charron.api.fleet.domain.ConfigurationWeightAdjustment;
 import com.charron.api.fleet.domain.EquipmentCapability;
 import com.charron.api.fleet.domain.EquipmentConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -17,8 +18,10 @@ public class JdbcEquipmentConfigurationRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcEquipmentConfigurationRepository(
+            @Qualifier("operationalJdbcTemplate")
             JdbcTemplate jdbcTemplate
     ) {
+
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 

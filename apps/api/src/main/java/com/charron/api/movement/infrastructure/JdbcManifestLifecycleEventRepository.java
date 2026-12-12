@@ -4,6 +4,7 @@ import com.charron.api.movement.application.ManifestLifecycleEventRepository;
 import com.charron.api.movement.domain.ManifestLifecycleEvent;
 import com.charron.api.movement.domain.ManifestStatus;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -21,8 +22,10 @@ public class JdbcManifestLifecycleEventRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcManifestLifecycleEventRepository(
+            @Qualifier("operationalJdbcTemplate")
             JdbcTemplate jdbcTemplate
     ) {
+
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 

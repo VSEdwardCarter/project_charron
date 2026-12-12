@@ -5,6 +5,7 @@ import com.charron.api.fleet.domain.EquipmentModification;
 import com.charron.api.fleet.domain.EquipmentModificationEvent;
 import com.charron.api.fleet.domain.EquipmentModificationEventType;
 import com.charron.api.fleet.domain.EquipmentModificationType;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -23,8 +24,10 @@ public class JdbcEquipmentModificationRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcEquipmentModificationRepository(
+            @Qualifier("operationalJdbcTemplate")
             JdbcTemplate jdbcTemplate
     ) {
+
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 

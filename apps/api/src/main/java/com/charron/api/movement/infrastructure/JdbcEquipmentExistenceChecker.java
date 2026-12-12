@@ -1,6 +1,7 @@
 package com.charron.api.movement.infrastructure;
 
 import com.charron.api.movement.application.EquipmentExistenceChecker;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -14,8 +15,10 @@ public class JdbcEquipmentExistenceChecker
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcEquipmentExistenceChecker(
+            @Qualifier("operationalJdbcTemplate")
             JdbcTemplate jdbcTemplate
     ) {
+
         this.jdbcTemplate =
                 Objects.requireNonNull(jdbcTemplate);
     }

@@ -6,6 +6,7 @@ import com.charron.api.cargo.domain.Cargo;
 import com.charron.api.cargo.domain.CargoMeasurements;
 import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -20,7 +21,11 @@ public class JdbcCargoRepository implements CargoRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
-    public JdbcCargoRepository(JdbcTemplate jdbcTemplate) {
+    public JdbcCargoRepository(
+            @Qualifier("operationalJdbcTemplate")
+            JdbcTemplate jdbcTemplate
+    ) {
+
         this.jdbcTemplate = Objects.requireNonNull(
                 jdbcTemplate,
                 "JdbcTemplate is required"
