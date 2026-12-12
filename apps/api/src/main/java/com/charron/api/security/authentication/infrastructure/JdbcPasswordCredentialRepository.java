@@ -2,6 +2,7 @@ package com.charron.api.security.authentication.infrastructure;
 
 import com.charron.api.security.authentication.application.PasswordCredentialRepository;
 import com.charron.api.security.authentication.domain.PasswordCredential;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -43,7 +44,7 @@ public class JdbcPasswordCredentialRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcPasswordCredentialRepository(
-            JdbcTemplate jdbcTemplate
+            @Qualifier("persistentJdbcTemplate") JdbcTemplate jdbcTemplate
     ) {
 
         this.jdbcTemplate = Objects.requireNonNull(

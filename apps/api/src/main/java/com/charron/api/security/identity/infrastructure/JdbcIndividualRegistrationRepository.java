@@ -2,6 +2,7 @@ package com.charron.api.security.identity.infrastructure;
 
 import com.charron.api.security.identity.application.IndividualRegistrationRepository;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -15,7 +16,7 @@ public class JdbcIndividualRegistrationRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcIndividualRegistrationRepository(
-            JdbcTemplate jdbcTemplate
+            @Qualifier("persistentJdbcTemplate") JdbcTemplate jdbcTemplate
     ) {
 
         this.jdbcTemplate = Objects.requireNonNull(

@@ -2,6 +2,7 @@ package com.charron.api.security.authentication.infrastructure;
 
 import com.charron.api.security.authentication.application.ExternalIdentityRepository;
 import com.charron.api.security.authentication.domain.ExternalIdentity;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -21,7 +22,7 @@ public class JdbcExternalIdentityRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcExternalIdentityRepository(
-            JdbcTemplate jdbcTemplate
+            @Qualifier("persistentJdbcTemplate") JdbcTemplate jdbcTemplate
     ) {
 
         this.jdbcTemplate = Objects.requireNonNull(

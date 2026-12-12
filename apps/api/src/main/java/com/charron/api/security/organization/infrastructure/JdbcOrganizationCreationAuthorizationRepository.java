@@ -2,6 +2,7 @@ package com.charron.api.security.organization.infrastructure;
 
 import com.charron.api.security.organization.application.OrganizationCreationAuthorizationRepository;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -15,7 +16,7 @@ public class JdbcOrganizationCreationAuthorizationRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcOrganizationCreationAuthorizationRepository(
-            JdbcTemplate jdbcTemplate
+            @Qualifier("persistentJdbcTemplate") JdbcTemplate jdbcTemplate
     ) {
 
         this.jdbcTemplate = Objects.requireNonNull(

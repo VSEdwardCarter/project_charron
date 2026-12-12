@@ -3,6 +3,7 @@ package com.charron.api.security.identity.infrastructure;
 import com.charron.api.security.identity.application.UserRepository;
 import com.charron.api.security.identity.domain.User;
 import com.charron.api.security.identity.domain.UserStatus;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -32,7 +33,7 @@ public class JdbcUserRepository implements UserRepository {
             email_verified_at
             """;
 
-    public JdbcUserRepository(JdbcTemplate jdbcTemplate) {
+    public JdbcUserRepository(@Qualifier("persistentJdbcTemplate") JdbcTemplate jdbcTemplate) {
 
         this.jdbcTemplate = Objects.requireNonNull(
                 jdbcTemplate,

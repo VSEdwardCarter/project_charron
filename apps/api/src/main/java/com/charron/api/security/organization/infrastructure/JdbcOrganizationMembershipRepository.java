@@ -4,6 +4,7 @@ import com.charron.api.security.organization.application.OrganizationMembershipR
 import com.charron.api.security.organization.domain.MembershipStatus;
 import com.charron.api.security.organization.domain.OrganizationMembership;
 import com.charron.api.security.organization.domain.OrganizationRole;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -22,7 +23,7 @@ public class JdbcOrganizationMembershipRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcOrganizationMembershipRepository(
-            JdbcTemplate jdbcTemplate
+            @Qualifier("persistentJdbcTemplate") JdbcTemplate jdbcTemplate
     ) {
 
         this.jdbcTemplate = Objects.requireNonNull(

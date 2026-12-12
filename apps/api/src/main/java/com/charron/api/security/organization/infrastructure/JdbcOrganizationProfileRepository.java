@@ -2,6 +2,7 @@ package com.charron.api.security.organization.infrastructure;
 
 import com.charron.api.security.organization.application.OrganizationProfileRepository;
 import com.charron.api.security.organization.domain.OrganizationProfile;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -20,7 +21,7 @@ public class JdbcOrganizationProfileRepository
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcOrganizationProfileRepository(
-            JdbcTemplate jdbcTemplate
+            @Qualifier("persistentJdbcTemplate") JdbcTemplate jdbcTemplate
     ) {
         this.jdbcTemplate = Objects.requireNonNull(
                 jdbcTemplate,
