@@ -87,6 +87,7 @@ tasks.named('test') {
 	useJUnitPlatform()
 	exclude '**/RuntimeSecurity*Test.class'
 	exclude '**/RuntimeConcurrency*Test.class'
+	exclude '**/RuntimeSandbox*Test.class'
 	// Remove inherited CHARRON and Spring configuration.
 	setEnvironment(
 			System.getenv().findAll { key, value ->
@@ -294,6 +295,53 @@ tasks.register('runtimeConcurrencyTest', Test) {
 
 	shouldRunAfter tasks.named('test')
 	shouldRunAfter tasks.named('runtimeSecurityTest')
+}
+
+tasks.register('runtimeSandboxTest', Test) {
+
+	group = 'verification'
+
+	description =
+			'Validate physical sandbox database routing and isolation'
+
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+
+	useJUnitPlatform()
+
+	include '**/RuntimeSandbox*Test.class'
+
+	def restrictedTest =
+			tasks.named('runtimeSecurityTest').get()
+
+	setEnvironment(restrictedTest.environment)
+	setSystemProperties(restrictedTest.systemProperties)
+
+	systemProperty 'spring.profiles.active',
+			'test,restricted-runtime,security-test,sandbox-test'
+
+	systemProperty 'charron.sandbox.datasource.enabled',
+			'true'
+
+	systemProperty 'charron.sandbox.datasource.url',
+			'jdbc:postgresql://127.0.0.1:5435/charron_test_concurrency'
+
+	systemProperty 'charron.sandbox.datasource.username',
+			restrictedTest.systemProperties['spring.datasource.username']
+
+	systemProperty 'charron.sandbox.datasource.password',
+			restrictedTest.systemProperties['spring.datasource.password']
+
+	systemProperty 'charron.sandbox.datasource.maximum-pool-size',
+			'5'
+
+	maxParallelForks = 1
+
+	outputs.upToDateWhen { false }
+
+	shouldRunAfter tasks.named('test')
+	shouldRunAfter tasks.named('runtimeSecurityTest')
+	shouldRunAfter tasks.named('runtimeConcurrencyTest')
 }
 
 tasks.register('migrateDatabase', JavaExec) {

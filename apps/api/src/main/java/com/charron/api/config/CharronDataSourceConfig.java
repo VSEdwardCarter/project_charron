@@ -1,8 +1,14 @@
 package com.charron.api.config;
 
+import com.charron.api.security.tenant.domain.ExecutionMode;
+import com.charron.api.security.tenant.infrastructure.ExecutionModeJdbcTemplate;
+import com.charron.api.security.tenant.infrastructure.ExecutionModeTransactionManager;
+import com.charron.api.security.tenant.infrastructure.PersistentJdbcTemplate;
 import com.charron.api.security.tenant.infrastructure.TenantAwareTransactionManager;
 import com.zaxxer.hikari.HikariDataSource;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -46,27 +52,133 @@ public class CharronDataSourceConfig {
             HikariDataSource dataSource
     ) {
 
-        return new JdbcTemplate(dataSource);
+        return new PersistentJdbcTemplate(dataSource);
     }
 
-    @Bean(name = "operationalJdbcTemplate")
-    public JdbcTemplate operationalJdbcTemplate(
+    @Bean(name = "sandboxDataSource", destroyMethod = "close")
+    @ConditionalOnProperty(
+            name = "charron.sandbox.datasource.enabled",
+            havingValue = "true"
+    )
+    public HikariDataSource sandboxDataSource(
+            @Value("${charron.sandbox.datasource.url}")
+            String jdbcUrl,
+            @Value("${charron.sandbox.datasource.username}")
+            String username,
+            @Value("${charron.sandbox.datasource.password}")
+            String password,
+            @Value("${charron.sandbox.datasource.maximum-pool-size:5}")
+            int maximumPoolSize,
             @Qualifier("dataSource")
-            HikariDataSource dataSource
+            HikariDataSource persistentDataSource
     ) {
 
-        return new JdbcTemplate(dataSource);
+        if (jdbcUrl.equals(persistentDataSource.getJdbcUrl())) {
+
+            throw new IllegalStateException(
+                    "Sandbox and persistent datasource URLs must differ"
+            );
+        }
+
+        HikariDataSource dataSource = new HikariDataSource();
+
+        dataSource.setJdbcUrl(jdbcUrl);
+        dataSource.setUsername(username);
+        dataSource.setPassword(password);
+        dataSource.setPoolName("CHARRON-Sandbox");
+
+        dataSource.setMaximumPoolSize(maximumPoolSize);
+        dataSource.setMinimumIdle(0);
+
+        return dataSource;
     }
 
-    @Bean(name = "transactionManager")
-    @Primary
-    public PlatformTransactionManager transactionManager(
+    @Bean(name = "organizationTransactionManager")
+    public TenantAwareTransactionManager organizationTransactionManager(
             @Qualifier("dataSource")
             HikariDataSource dataSource
     ) {
 
         return new TenantAwareTransactionManager(
-                dataSource
+                dataSource,
+                ExecutionMode.ORGANIZATION
+        );
+    }
+
+    @Bean(name = "sandboxTransactionManager")
+    @ConditionalOnProperty(
+            name = "charron.sandbox.datasource.enabled",
+            havingValue = "true"
+    )
+    public TenantAwareTransactionManager sandboxTransactionManager(
+            @Qualifier("sandboxDataSource")
+            HikariDataSource dataSource
+    ) {
+
+        return new TenantAwareTransactionManager(
+                dataSource,
+                ExecutionMode.SANDBOX
+        );
+    }
+
+    @Bean(name = "operationalJdbcTemplate")
+    public JdbcTemplate operationalJdbcTemplate(
+            @Qualifier("dataSource")
+            HikariDataSource dataSource,
+            @Qualifier("sandboxDataSource")
+            ObjectProvider<HikariDataSource> sandboxDataSource,
+            @Qualifier("organizationTransactionManager")
+            TenantAwareTransactionManager organizationManager,
+            @Qualifier("sandboxTransactionManager")
+            ObjectProvider<TenantAwareTransactionManager> sandboxManager
+    ) {
+
+        HikariDataSource sandbox =
+                sandboxDataSource.getIfAvailable();
+
+        TenantAwareTransactionManager sandboxTransaction =
+                sandboxManager.getIfAvailable();
+
+        if (sandbox == null && sandboxTransaction == null) {
+
+            return new PersistentJdbcTemplate(dataSource);
+        }
+
+        if (sandbox == null || sandboxTransaction == null) {
+
+            throw new IllegalStateException(
+                    "Incomplete sandbox persistence configuration"
+            );
+        }
+
+        return new ExecutionModeJdbcTemplate(
+                dataSource,
+                sandbox,
+                organizationManager,
+                sandboxTransaction
+        );
+    }
+
+    @Bean(name = "transactionManager")
+    @Primary
+    public PlatformTransactionManager transactionManager(
+            @Qualifier("organizationTransactionManager")
+            TenantAwareTransactionManager organizationManager,
+            @Qualifier("sandboxTransactionManager")
+            ObjectProvider<TenantAwareTransactionManager> sandboxManager
+    ) {
+
+        TenantAwareTransactionManager sandbox =
+                sandboxManager.getIfAvailable();
+
+        if (sandbox == null) {
+
+            return organizationManager;
+        }
+
+        return new ExecutionModeTransactionManager(
+                organizationManager,
+                sandbox
         );
     }
 }

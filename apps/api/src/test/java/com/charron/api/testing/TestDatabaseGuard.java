@@ -45,6 +45,20 @@ public class TestDatabaseGuard
                 Profiles.of("concurrency-test")
         );
 
+        boolean sandboxTest = environment.acceptsProfiles(
+                Profiles.of("sandbox-test")
+        );
+
+        if (sandboxTest && (!restrictedRuntime || concurrencyTest)) {
+
+            throw new IllegalStateException(
+                    "TEST DATABASE SAFETY VIOLATION: "
+                            + "sandbox-test requires restricted-runtime "
+                            + "and prohibits concurrency-test. "
+                            + "Application startup aborted."
+            );
+        }
+
         // Concurrency tests must use restricted-runtime privileges.
 
         if (concurrencyTest && !restrictedRuntime) {
@@ -64,6 +78,46 @@ public class TestDatabaseGuard
         String expectedDatasourceUser = restrictedRuntime
                 ? EXPECTED_RUNTIME_USER
                 : EXPECTED_USER;
+
+        // Sandbox database protection.
+
+        if (sandboxTest) {
+
+            require(
+                    environment,
+                    "charron.sandbox.datasource.enabled",
+                    "true"
+            );
+
+            require(
+                    environment,
+                    "charron.sandbox.datasource.url",
+                    EXPECTED_CONCURRENCY_URL
+            );
+
+            require(
+                    environment,
+                    "charron.sandbox.datasource.username",
+                    EXPECTED_RUNTIME_USER
+            );
+
+        } else {
+
+            boolean sandboxEnabled = environment.getProperty(
+                    "charron.sandbox.datasource.enabled",
+                    Boolean.class,
+                    false
+            );
+
+            if (sandboxEnabled) {
+
+                throw new IllegalStateException(
+                        "TEST DATABASE SAFETY VIOLATION: "
+                                + "Sandbox datasource requires sandbox-test. "
+                                + "Application startup aborted."
+                );
+            }
+        }
 
         // Operational database protection.
 

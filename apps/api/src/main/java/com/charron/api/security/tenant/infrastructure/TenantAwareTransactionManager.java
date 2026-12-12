@@ -57,10 +57,25 @@ public class TenantAwareTransactionManager
     private final ThreadLocal<Deque<TransactionIdentity>>
             suspendedIdentities = new ThreadLocal<>();
 
+    private final ExecutionMode executionMode;
+
     public TenantAwareTransactionManager(
             DataSource dataSource
     ) {
+        this(dataSource, ExecutionMode.ORGANIZATION);
+    }
+
+    public TenantAwareTransactionManager(
+            DataSource dataSource,
+            ExecutionMode executionMode
+    ) {
+
         super(Objects.requireNonNull(dataSource));
+
+        this.executionMode = Objects.requireNonNull(
+                executionMode,
+                "Transaction execution mode is required"
+        );
     }
 
     // ========================================================
@@ -103,10 +118,21 @@ public class TenantAwareTransactionManager
                 TenantContextHolder.current()
                         .orElse(null);
 
-        if (context != null && context.isSandbox()) {
+        if (context == null
+                && executionMode == ExecutionMode.SANDBOX) {
 
             throw new IllegalTransactionStateException(
-                    "Sandbox transaction routing is not enabled"
+                    "Sandbox tenant context is required"
+            );
+        }
+
+        if (context != null
+                && context.executionMode() != executionMode) {
+
+            throw new IllegalTransactionStateException(
+                    executionMode == ExecutionMode.ORGANIZATION
+                            ? "Sandbox transaction routing is not enabled"
+                            : "Organization context cannot execute sandbox transactions"
             );
         }
 
@@ -116,6 +142,31 @@ public class TenantAwareTransactionManager
     // ========================================================
     // Establish context for new transactions
     // ========================================================
+
+    @Override
+    protected void doBegin(
+            Object transaction,
+            TransactionDefinition definition
+    ) {
+
+        TransactionContextGuard.enter(this);
+
+        boolean started = false;
+
+        try {
+
+            super.doBegin(transaction, definition);
+
+            started = true;
+
+        } finally {
+
+            if (!started) {
+
+                TransactionContextGuard.exit(this);
+            }
+        }
+    }
 
     @Override
     protected void prepareTransactionalConnection(
@@ -170,6 +221,8 @@ public class TenantAwareTransactionManager
 
     @Override
     protected boolean isExistingTransaction(Object transaction) {
+
+        TransactionContextGuard.validate(this);
 
         validateSuspendedTenantContext();
 
@@ -228,7 +281,7 @@ public class TenantAwareTransactionManager
                             result.getString(3),
                             result.getString(1) == null
                                     ? null
-                                    : ExecutionMode.ORGANIZATION
+                                    : executionMode
                     );
 
             if (!expected.equals(actual)) {
@@ -244,6 +297,19 @@ public class TenantAwareTransactionManager
                     "Unable to validate existing transaction context",
                     exception
             );
+        }
+    }
+
+    @Override
+    protected void doCleanupAfterCompletion(Object transaction) {
+
+        try {
+
+            super.doCleanupAfterCompletion(transaction);
+
+        } finally {
+
+            TransactionContextGuard.exit(this);
         }
     }
 

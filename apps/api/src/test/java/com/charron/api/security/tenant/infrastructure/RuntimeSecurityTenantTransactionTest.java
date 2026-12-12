@@ -996,9 +996,21 @@ class RuntimeSecurityTenantTransactionTest {
                 exception.getCause().getMessage()
         );
 
-        assertNoDatabaseContext();
+        IllegalTransactionStateException accessException =
+                assertThrows(
+                        IllegalTransactionStateException.class,
+                        this::assertNoDatabaseContext
+                );
+
+        assertEquals(
+                "Persistent database access is prohibited within sandbox context",
+                accessException.getMessage()
+        );
 
         TenantContextHolder.clear();
+
+        assertNoDatabaseContext();
+
         TenantContextHolder.establish(context);
 
         transaction().executeWithoutResult(status ->
