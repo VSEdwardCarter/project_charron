@@ -7,6 +7,9 @@ ADMIN_USER="charron_test"
 SOURCE_DB="charron_test"
 TARGET_DB="charron_test_concurrency"
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LIFECYCLE_USER="charron_test_lifecycle"
+
 psql_admin() {
     docker exec -i "$CONTAINER" \
         psql \
@@ -47,6 +50,22 @@ create_database() {
         exit 1
     fi
 
+    local version
+
+    version=$(psql_admin -d "$SOURCE_DB" -Atc "
+        SELECT version
+        FROM public.flyway_schema_history
+        WHERE success = true
+          AND version IS NOT NULL
+        ORDER BY installed_rank DESC
+        LIMIT 1;
+    ")
+
+    if [[ "$version" != "56" ]]; then
+        echo "Source test database must be migrated to V56."
+        exit 1
+    fi
+
     echo "Creating disposable concurrency database..."
 
     psql_admin -c "
@@ -67,6 +86,84 @@ GRANT TEMPORARY
 ON DATABASE $TARGET_DB
 TO charron_test_migration, charron_test_runtime;
 SQL
+
+    echo "Configuring restricted lifecycle test account..."
+
+    psql_admin -d "$TARGET_DB" <<'SQL'
+BEGIN;
+
+DO $role$
+BEGIN
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_roles
+        WHERE rolname = 'charron_test_lifecycle'
+    ) THEN
+
+        CREATE ROLE charron_test_lifecycle
+            LOGIN
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOINHERIT
+            NOREPLICATION
+            NOBYPASSRLS
+            PASSWORD 'charron_test_lifecycle_only';
+
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_roles
+        WHERE rolname = 'charron_test_lifecycle'
+          AND (
+              rolsuper
+              OR rolcreatedb
+              OR rolcreaterole
+              OR rolinherit
+              OR rolreplication
+              OR rolbypassrls
+              OR NOT rolcanlogin
+          )
+    ) THEN
+        RAISE EXCEPTION 'Unsafe lifecycle test role';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_auth_members membership
+        JOIN pg_roles role
+          ON role.oid = membership.member
+          OR role.oid = membership.roleid
+        WHERE role.rolname = 'charron_test_lifecycle'
+    ) THEN
+        RAISE EXCEPTION 'Unexpected lifecycle role membership';
+    END IF;
+
+END;
+$role$;
+
+GRANT CONNECT
+ON DATABASE charron_test_concurrency
+TO charron_test_lifecycle;
+
+GRANT USAGE
+ON SCHEMA public
+TO charron_test_lifecycle;
+
+REVOKE CREATE
+ON SCHEMA public
+FROM charron_test_lifecycle;
+
+REVOKE TEMPORARY
+ON DATABASE charron_test_concurrency
+FROM charron_test_lifecycle;
+
+COMMIT;
+SQL
+
+    psql_admin         -d "$TARGET_DB"         -v lifecycle_user="$LIFECYCLE_USER"         -v runtime_user="charron_test_runtime"         -f - < "$ROOT_DIR/infrastructure/security/persistent-lifecycle-post-migration.sql"
 
     echo "Concurrency database created successfully."
 }

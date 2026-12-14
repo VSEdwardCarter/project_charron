@@ -1,5 +1,6 @@
 package com.charron.api.security.tenant.infrastructure;
 
+import com.charron.api.security.sandbox.domain.SandboxAuthorizationContext;
 import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.security.tenant.domain.TenantContext;
 
@@ -18,6 +19,7 @@ final class TransactionContextGuard {
     private record State(
             Object owner,
             TenantContext context,
+            SandboxAuthorizationContext authorization,
             int depth
     ) {
     }
@@ -42,7 +44,12 @@ final class TransactionContextGuard {
         TenantContext current =
                 TenantContextHolder.current().orElse(null);
 
-        if (!Objects.equals(state.context(), current)) {
+        if (!Objects.equals(state.context(), current)
+                || !Objects.equals(
+                        state.authorization(),
+                        TenantContextHolder.currentSandboxAuthorization()
+                                .orElse(null)
+                )) {
 
             throw new IllegalTransactionStateException(
                     "Tenant context does not match transaction context"
@@ -58,7 +65,12 @@ final class TransactionContextGuard {
                 TenantContextHolder.current().orElse(null);
 
         if (state != null
-                && !Objects.equals(state.context(), current)) {
+                && (!Objects.equals(state.context(), current)
+                    || !Objects.equals(
+                            state.authorization(),
+                            TenantContextHolder.currentSandboxAuthorization()
+                                    .orElse(null)
+                    ))) {
 
             throw new IllegalTransactionStateException(
                     "Tenant context does not match transaction context"
@@ -89,6 +101,8 @@ final class TransactionContextGuard {
                     new State(
                             owner,
                             TenantContextHolder.current().orElse(null),
+                            TenantContextHolder.currentSandboxAuthorization()
+                                    .orElse(null),
                             1
                     )
             );
@@ -100,6 +114,7 @@ final class TransactionContextGuard {
                 new State(
                         state.owner(),
                         state.context(),
+                        state.authorization(),
                         state.depth() + 1
                 )
         );
@@ -136,6 +151,7 @@ final class TransactionContextGuard {
                 new State(
                         state.owner(),
                         state.context(),
+                        state.authorization(),
                         state.depth() - 1
                 )
         );

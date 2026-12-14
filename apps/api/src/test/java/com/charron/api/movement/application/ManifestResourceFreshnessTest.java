@@ -165,6 +165,9 @@ class ManifestResourceFreshnessTest {
         when(movementRepository.findById(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
+                .thenReturn(Optional.of(movement));
+
         when(assignmentRepository.findByMovementId(organizationId, movement.id()))
                 .thenReturn(List.of(assignment));
 

@@ -5,6 +5,8 @@ import com.charron.api.security.authentication.domain.PasswordCredential;
 import com.charron.api.security.identity.application.UserRepository;
 import com.charron.api.security.identity.domain.User;
 import com.charron.api.security.identity.domain.UserStatus;
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,9 +20,12 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.Duration;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
@@ -34,7 +39,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "security-test"})
-@Transactional
 class NativeHttpSecurityIntegrationTest {
 
     private static final String TEST_PASSWORD =
@@ -55,6 +59,9 @@ class NativeHttpSecurityIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    private final Set<UUID> fixtureUserIds =
+            new LinkedHashSet<>();
+
     private UUID userId;
 
     private String email;
@@ -63,6 +70,8 @@ class NativeHttpSecurityIntegrationTest {
     void setUp() {
 
         userId = UUID.randomUUID();
+
+        fixtureUserIds.add(userId);
 
         email = userId + "@example.test";
 
@@ -87,6 +96,20 @@ class NativeHttpSecurityIntegrationTest {
                         now
                 )
         );
+    }
+
+    @AfterEach
+    void tearDown() {
+
+        for (UUID fixtureUserId : fixtureUserIds) {
+
+            OrganizationTestFixture.deleteUserFixture(
+                    jdbcTemplate,
+                    fixtureUserId
+            );
+        }
+
+        fixtureUserIds.clear();
     }
 
     @Test
@@ -183,6 +206,24 @@ class NativeHttpSecurityIntegrationTest {
                 userId,
                 principal.getUserId()
         );
+
+        UUID binding = authenticationBinding(session);
+
+        AuthenticationRecord record =
+                authenticationRecord(binding);
+
+        assertEquals(userId, record.userId());
+        assertEquals(
+                record.authenticatedAt(),
+                record.lastActivityAt()
+        );
+
+        assertAuthenticationLease(record);
+
+        assertNull(record.invalidatedAt());
+        assertNull(record.invalidationReason());
+
+        assertEquals(1, authenticationCount(userId));
     }
 
     @Test
@@ -309,6 +350,8 @@ class NativeHttpSecurityIntegrationTest {
 
         MockHttpSession session = authenticate();
 
+        UUID binding = authenticationBinding(session);
+
         mockMvc.perform(
                         post("/logout")
                                 .session(session)
@@ -318,6 +361,8 @@ class NativeHttpSecurityIntegrationTest {
                 .andExpect(redirectedUrl("/login?logout"));
 
         assertTrue(session.isInvalid());
+
+        assertInvalidated(binding, "LOGOUT");
 
         mockMvc.perform(get("/api/auth/session"))
                 .andExpect(status().isUnauthorized())
@@ -489,6 +534,8 @@ class NativeHttpSecurityIntegrationTest {
 
         UUID additionalUserId = UUID.randomUUID();
 
+        fixtureUserIds.add(additionalUserId);
+
         String additionalEmail =
                 additionalUserId + "@example.test";
 
@@ -607,6 +654,8 @@ class NativeHttpSecurityIntegrationTest {
 
         MockHttpSession session = authenticate();
 
+        UUID binding = authenticationBinding(session);
+
         int updated = jdbcTemplate.update(
                 """
                     UPDATE users
@@ -632,5 +681,245 @@ class NativeHttpSecurityIntegrationTest {
                 ));
 
         assertTrue(session.isInvalid());
+
+        assertInvalidated(binding, "ACCOUNT_REVOKED");
+    }
+
+    // ========================================================
+    // Persistent authentication lifecycle
+    // ========================================================
+
+    @Test
+    void authenticatedRequestRenewsPersistentAuthentication()
+            throws Exception {
+
+        MockHttpSession session = authenticate();
+
+        UUID binding = authenticationBinding(session);
+
+        AuthenticationRecord before =
+                authenticationRecord(binding);
+
+        mockMvc.perform(
+                        get("/api/auth/session")
+                                .session(session)
+                )
+                .andExpect(status().isOk());
+
+        AuthenticationRecord after =
+                authenticationRecord(binding);
+
+        assertEquals(before.userId(), after.userId());
+
+        assertEquals(
+                before.authenticatedAt(),
+                after.authenticatedAt()
+        );
+
+        assertTrue(
+                after.lastActivityAt()
+                        .isAfter(before.lastActivityAt())
+        );
+
+        assertTrue(
+                after.expiresAt()
+                        .isAfter(before.expiresAt())
+        );
+
+        assertAuthenticationLease(after);
+
+        assertNull(after.invalidatedAt());
+        assertNull(after.invalidationReason());
+
+        assertEquals(1, authenticationCount(userId));
+    }
+
+    @Test
+    void rejectsAdministrativelyInvalidatedAuthentication()
+            throws Exception {
+
+        MockHttpSession session = authenticate();
+
+        UUID binding = authenticationBinding(session);
+
+        Boolean invalidated = jdbcTemplate.queryForObject(
+                """
+                SELECT public.invalidate_authentication_session(
+                    ?, ?, 'ADMINISTRATIVE'
+                )
+                """,
+                Boolean.class,
+                userId,
+                binding
+        );
+
+        assertEquals(Boolean.TRUE, invalidated);
+
+        mockMvc.perform(
+                        get("/api/auth/session")
+                                .session(session)
+                )
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string(
+                        "Cache-Control",
+                        "no-store"
+                ));
+
+        assertTrue(session.isInvalid());
+
+        assertInvalidated(binding, "ADMINISTRATIVE");
+    }
+
+    @Test
+    void rejectedLoginCreatesNoPersistentAuthentication()
+            throws Exception {
+
+        assertEquals(0, authenticationCount(userId));
+
+        mockMvc.perform(
+                        post("/login")
+                                .with(csrf())
+                                .param("username", email)
+                                .param(
+                                        "password",
+                                        "Incorrect-Test-Password"
+                                )
+                )
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/login?error"));
+
+        assertEquals(0, authenticationCount(userId));
+    }
+
+    // ========================================================
+    // Persistent authentication assertions
+    // ========================================================
+
+    private UUID authenticationBinding(
+            MockHttpSession session
+    ) {
+
+        var identity =
+                AuthenticationSessionBinding.resolve(session)
+                        .orElseThrow();
+
+        assertEquals(userId, identity.userId());
+
+        return identity.authenticationSessionBinding();
+    }
+
+    private int authenticationCount(UUID individualId) {
+
+        Integer count = jdbcTemplate.queryForObject(
+                """
+                SELECT COUNT(*)::integer
+                FROM public.authentication_sessions
+                WHERE user_id = ?
+                """,
+                Integer.class,
+                individualId
+        );
+
+        assertNotNull(count);
+
+        return count;
+    }
+
+    private AuthenticationRecord authenticationRecord(
+            UUID binding
+    ) {
+
+        AuthenticationRecord record =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT
+                            user_id,
+                            authenticated_at,
+                            last_activity_at,
+                            expires_at,
+                            invalidated_at,
+                            invalidation_reason
+                        FROM public.authentication_sessions
+                        WHERE id = ?
+                        """,
+                        (rs, rowNum) ->
+                                new AuthenticationRecord(
+                                        rs.getObject(
+                                                "user_id",
+                                                UUID.class
+                                        ),
+                                        rs.getObject(
+                                                "authenticated_at",
+                                                OffsetDateTime.class
+                                        ),
+                                        rs.getObject(
+                                                "last_activity_at",
+                                                OffsetDateTime.class
+                                        ),
+                                        rs.getObject(
+                                                "expires_at",
+                                                OffsetDateTime.class
+                                        ),
+                                        rs.getObject(
+                                                "invalidated_at",
+                                                OffsetDateTime.class
+                                        ),
+                                        rs.getString(
+                                                "invalidation_reason"
+                                        )
+                                ),
+                        binding
+                );
+
+        assertNotNull(record);
+
+        return record;
+    }
+
+    private void assertAuthenticationLease(
+            AuthenticationRecord record
+    ) {
+
+        assertEquals(
+                Duration.ofMinutes(30),
+                Duration.between(
+                        record.lastActivityAt(),
+                        record.expiresAt()
+                )
+        );
+    }
+
+    private void assertInvalidated(
+            UUID binding,
+            String expectedReason
+    ) {
+
+        AuthenticationRecord record =
+                authenticationRecord(binding);
+
+        assertEquals(userId, record.userId());
+
+        assertNotNull(record.invalidatedAt());
+
+        assertEquals(
+                expectedReason,
+                record.invalidationReason()
+        );
+
+        assertFalse(
+                record.invalidatedAt()
+                        .isBefore(record.lastActivityAt())
+        );
+    }
+
+    private record AuthenticationRecord(
+            UUID userId,
+            OffsetDateTime authenticatedAt,
+            OffsetDateTime lastActivityAt,
+            OffsetDateTime expiresAt,
+            OffsetDateTime invalidatedAt,
+            String invalidationReason
+    ) {
     }
 }

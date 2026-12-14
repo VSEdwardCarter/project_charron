@@ -3,7 +3,7 @@ package com.charron.api.loading.api;
 import com.charron.api.loading.application.LoadingPlanService;
 import com.charron.api.loading.domain.LoadingPlan;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
@@ -16,15 +16,18 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping("/api/organizations/{organizationId}")
+@RequestMapping({
+        "/api/organizations/{organizationId}",
+        "/api/sandbox/workspaces/{sessionId}/operations"
+})
 public class LoadingPlanController {
 
     private final LoadingPlanService service;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public LoadingPlanController(
             LoadingPlanService service,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
         this.service = Objects.requireNonNull(service);
         this.authorizationService =
@@ -39,17 +42,29 @@ public class LoadingPlanController {
     @PostMapping("/movements/{movementId}/loading-plans")
     @ResponseStatus(HttpStatus.CREATED)
     public LoadingPlan create(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @RequestBody CreateLoadingPlanRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_LOADING_PLANS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_LOADING_PLANS
+                );
 
         Objects.requireNonNull(request, "Request is required");
 
@@ -63,16 +78,28 @@ public class LoadingPlanController {
 
     @GetMapping("/movements/{movementId}/loading-plans")
     public List<LoadingPlan> listByMovement(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return service.getByMovementId(
                 organizationId,
@@ -82,16 +109,28 @@ public class LoadingPlanController {
 
     @GetMapping("/loading-plans/{planId}")
     public LoadingPlan getById(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return service.getById(
                 organizationId,

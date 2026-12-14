@@ -4,7 +4,7 @@ import com.charron.api.fleet.application.EquipmentRepository;
 import com.charron.api.fleet.application.VinDecodeSnapshot;
 import com.charron.api.fleet.application.VinDecodeSnapshotRepository;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,19 +15,20 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.READ_OPERATIONAL_DATA;
 
 @RestController
-@RequestMapping(
-        "/api/organizations/{organizationId}/equipment/{equipmentId}/vin-decodes"
-)
+@RequestMapping({
+        "/api/organizations/{organizationId}/equipment/{equipmentId}/vin-decodes",
+        "/api/sandbox/workspaces/{sessionId}/operations/equipment/{equipmentId}/vin-decodes"
+})
 public class EquipmentVinDecodeController {
 
     private final EquipmentRepository equipmentRepository;
     private final VinDecodeSnapshotRepository snapshotRepository;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public EquipmentVinDecodeController(
             EquipmentRepository equipmentRepository,
             VinDecodeSnapshotRepository snapshotRepository,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
         this.equipmentRepository = equipmentRepository;
         this.snapshotRepository = snapshotRepository;
@@ -37,16 +38,28 @@ public class EquipmentVinDecodeController {
     @GetMapping("/latest")
     @Transactional(readOnly = true)
     public ResponseEntity<VinDecodeSnapshot> findLatest(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID equipmentId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         if (equipmentRepository.findIdentityById(
                 organizationId,

@@ -1,0 +1,3950 @@
+package com.charron.api.security.sandbox.web;
+
+import com.charron.api.security.sandbox.application.SandboxMaintenanceService;
+import com.charron.api.support.AuthenticatedHttpTestFixture;
+import com.charron.api.support.OrganizationTestFixture;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+                "charron.sandbox.recovery.enabled=false"
+        }
+)
+@ActiveProfiles({
+        "test",
+        "restricted-runtime",
+        "security-test",
+        "sandbox-test"
+})
+class RuntimeSandboxCargoHttpIntegrationTest {
+
+    private static final String WORKSPACES =
+            "/api/sandbox/workspaces";
+
+    private static final String TEST_PASSWORD =
+            "Charron-Sandbox-HTTP-Test-Only";
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private SandboxMaintenanceService maintenanceService;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private JdbcTemplate persistentAdmin;
+
+    private JdbcTemplate sandboxAdmin;
+
+    private UUID userA;
+    private UUID userB;
+
+    private UUID organizationId;
+
+    private HttpClient clientA;
+    private HttpClient clientB;
+
+    private AuthenticatedHttpTestFixture fixtureA;
+    private AuthenticatedHttpTestFixture fixtureB;
+
+    private String csrfA;
+    private String csrfB;
+
+    // ========================================================
+    // Fixture lifecycle
+    // ========================================================
+
+    @BeforeEach
+    void setUp() throws Exception {
+
+        persistentAdmin = adminDatabase("charron_test");
+
+        sandboxAdmin = adminDatabase("charron_test_sandbox");
+
+        assertMigrationVersion(persistentAdmin, "56");
+        assertMigrationVersion(sandboxAdmin, "57");
+
+        userA = UUID.randomUUID();
+        userB = UUID.randomUUID();
+
+        createUser(userA);
+        createUser(userB);
+
+        organizationId =
+                OrganizationTestFixture.create(persistentAdmin);
+
+        createMembership(userA, organizationId);
+
+        clientA = createHttpClient();
+        clientB = createHttpClient();
+
+        fixtureA = new AuthenticatedHttpTestFixture(
+                clientA,
+                port
+        );
+
+        fixtureB = new AuthenticatedHttpTestFixture(
+                clientB,
+                port
+        );
+
+        csrfA = fixtureA.authenticate(
+                userA + "@example.test",
+                TEST_PASSWORD
+        );
+
+        csrfB = fixtureB.authenticate(
+                userB + "@example.test",
+                TEST_PASSWORD
+        );
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+
+        try {
+
+            if (fixtureA != null) {
+                fixtureA.logout();
+            }
+
+        } finally {
+
+            try {
+
+                if (fixtureB != null) {
+                    fixtureB.logout();
+                }
+
+            } finally {
+
+                try {
+
+                    cleanupFixtures();
+
+                } finally {
+
+                    if (clientA != null) {
+                        clientA.close();
+                    }
+
+                    if (clientB != null) {
+                        clientB.close();
+                    }
+                }
+            }
+        }
+    }
+
+    // ========================================================
+    // Complete authenticated cargo workflow
+    // ========================================================
+
+    @Test
+    void persistentAndSandboxCargoRemainPhysicallyIsolated()
+            throws Exception {
+
+        // Create persistent cargo through the existing API.
+
+        String persistentCargoPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/cargo";
+
+        UUID persistentCargoId = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                persistentCargoPath,
+                "Persistent Test Cargo"
+        );
+
+        assertCargoOwnership(
+                persistentAdmin,
+                persistentCargoId,
+                organizationId
+        );
+
+        assertEquals(
+                0,
+                countCargo(sandboxAdmin, persistentCargoId)
+        );
+
+        // Create the sandbox through the actual lifecycle API.
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        assertNotEquals(
+                organizationId,
+                syntheticOrganizationId
+        );
+
+        assertEquals(
+                sessionId,
+                createWorkspace(),
+                "Workspace creation must be idempotent"
+        );
+
+        String sandboxCargoPath =
+                sandboxCargoPath(sessionId);
+
+        assertEquals(
+                0,
+                readCargoList(
+                        clientA,
+                        fixtureA,
+                        sandboxCargoPath
+                ).size()
+        );
+
+        UUID sandboxCargoId = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                sandboxCargoPath,
+                "Sandbox Test Cargo"
+        );
+
+        // Verify both physical databases independently.
+
+        assertCargoOwnership(
+                sandboxAdmin,
+                sandboxCargoId,
+                syntheticOrganizationId
+        );
+
+        assertEquals(
+                0,
+                countCargo(persistentAdmin, sandboxCargoId)
+        );
+
+        assertEquals(
+                0,
+                countCargo(sandboxAdmin, persistentCargoId)
+        );
+
+        // Validate both list endpoints.
+
+        JsonNode persistentCargo = readCargoList(
+                clientA,
+                fixtureA,
+                persistentCargoPath
+        );
+
+        assertEquals(1, persistentCargo.size());
+
+        assertEquals(
+                persistentCargoId.toString(),
+                persistentCargo.get(0).get("id").asText()
+        );
+
+        JsonNode sandboxCargo = readCargoList(
+                clientA,
+                fixtureA,
+                sandboxCargoPath
+        );
+
+        assertEquals(1, sandboxCargo.size());
+
+        assertEquals(
+                sandboxCargoId.toString(),
+                sandboxCargo.get(0).get("id").asText()
+        );
+
+        // Validate individual retrieval.
+
+        JsonNode retrieved = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxCargoPath + "/" + sandboxCargoId,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(
+                sandboxCargoId.toString(),
+                retrieved.get("id").asText()
+        );
+
+        assertEquals(
+                "Sandbox Test Cargo",
+                retrieved.get("name").asText()
+        );
+
+        // A persistent resource must not be visible in sandbox.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxCargoPath + "/" + persistentCargoId,
+                        null,
+                        null
+                ),
+                404
+        );
+
+        // A sandbox resource must not be visible in persistent.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentCargoPath + "/" + sandboxCargoId,
+                        null,
+                        null
+                ),
+                404
+        );
+
+        // Termination is requested before physical removal.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfA,
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATING"
+        );
+
+        assertEquals(
+                1,
+                countCargo(sandboxAdmin, sandboxCargoId)
+        );
+
+        // Entitlement must be revoked immediately.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxCargoPath,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        // Execute the real maintenance service deterministically.
+
+        var maintenance = maintenanceService.execute(
+                100,
+                1000
+        );
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertEquals(
+                0,
+                countCargo(sandboxAdmin, sandboxCargoId)
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        // Sandbox recovery must not affect persistent cargo.
+
+        assertCargoOwnership(
+                persistentAdmin,
+                persistentCargoId,
+                organizationId
+        );
+
+        assertEquals(
+                1,
+                readCargoList(
+                        clientA,
+                        fixtureA,
+                        persistentCargoPath
+                ).size()
+        );
+    }
+
+    // ========================================================
+    // Cross-user HTTP authorization
+    // ========================================================
+
+    @Test
+    void anotherUserCannotAccessOrTerminateWorkspace()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        String cargoPath =
+                sandboxCargoPath(sessionId);
+
+        UUID cargoId = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                cargoPath,
+                "Protected Sandbox Cargo"
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        workspacePath(sessionId),
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        cargoPath,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        cargoPath + "/" + cargoId,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        cargoPath,
+                        csrfB,
+                        cargoRequest("Unauthorized Cargo")
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfB,
+                        null
+                ),
+                403
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "ACTIVE"
+        );
+
+        assertEquals(
+                1,
+                readCargoList(
+                        clientA,
+                        fixtureA,
+                        cargoPath
+                ).size()
+        );
+    }
+
+    @Test
+    void syntheticOrganizationCannotUsePersistentRoute()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        "/api/organizations/"
+                                + syntheticOrganizationId
+                                + "/cargo",
+                        null,
+                        null
+                ),
+                403
+        );
+
+        assertEquals(
+                0,
+                readCargoList(
+                        clientA,
+                        fixtureA,
+                        sandboxCargoPath(sessionId)
+                ).size()
+        );
+    }
+
+    // ========================================================
+    // Authentication and CSRF enforcement
+    // ========================================================
+
+    @Test
+    void unauthenticatedWorkspaceAccessIsRejected()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        try (HttpClient anonymous = createHttpClient()) {
+
+            var anonymousFixture =
+                    new AuthenticatedHttpTestFixture(
+                            anonymous,
+                            port
+                    );
+
+            expectStatus(
+                    send(
+                            anonymous,
+                            anonymousFixture,
+                            "GET",
+                            workspacePath(sessionId),
+                            null,
+                            null
+                    ),
+                    401
+            );
+
+            expectStatus(
+                    send(
+                            anonymous,
+                            anonymousFixture,
+                            "GET",
+                            sandboxCargoPath(sessionId),
+                            null,
+                            null
+                    ),
+                    401
+            );
+        }
+    }
+
+    @Test
+    void workspaceCreationRequiresCsrf()
+            throws Exception {
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        WORKSPACES,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        assertEquals(
+                0,
+                persistentAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.sandbox_sessions
+                        WHERE user_id = ?
+                        """,
+                        Integer.class,
+                        userA
+                )
+        );
+    }
+
+    @Test
+    void cargoRegistrationAndTerminationRequireCsrf()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        String cargoPath =
+                sandboxCargoPath(sessionId);
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        cargoPath,
+                        null,
+                        cargoRequest("Rejected Cargo")
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        null,
+                        null
+                ),
+                403
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "ACTIVE"
+        );
+
+        assertEquals(
+                0,
+                readCargoList(
+                        clientA,
+                        fixtureA,
+                        cargoPath
+                ).size()
+        );
+    }
+
+    // ========================================================
+    // Authentication invalidation and recovery
+    // ========================================================
+
+    @Test
+    void logoutRevokesEntitlementAndEnablesRecovery()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        UUID cargoId = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                sandboxCargoPath(sessionId),
+                "Logout Cleanup Cargo"
+        );
+
+        fixtureA.logout();
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATING"
+        );
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxCargoPath(sessionId),
+                        null,
+                        null
+                ),
+                401
+        );
+
+        var maintenance =
+                maintenanceService.execute(100, 1000);
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        assertEquals(
+                0,
+                countCargo(sandboxAdmin, cargoId)
+        );
+    }
+
+
+    // ========================================================
+    // Fleet operational integration
+    // ========================================================
+
+    @Test
+    void fleetOperationsRemainPhysicallyIsolated()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String equipmentPath =
+                workspacePath(sessionId)
+                        + "/operations/equipment";
+
+        String persistentEquipmentPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/equipment";
+
+        // Register equipment without external VIN dependencies.
+
+        String registration = """
+                {
+                    "name": "Sandbox Test Truck",
+                    "category": "STRAIGHT_TRUCK"
+                }
+                """;
+
+        JsonNode equipment = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        equipmentPath,
+                        csrfA,
+                        registration
+                ),
+                201
+        );
+
+        UUID equipmentId = UUID.fromString(
+                equipment.get("id").asText()
+        );
+
+        String resourcePath =
+                equipmentPath + "/" + equipmentId;
+
+        assertEquals(
+                syntheticOrganizationId,
+                sandboxAdmin.queryForObject("""
+                        SELECT organization_id
+                        FROM public.equipment
+                        WHERE id = ?
+                        """,
+                        UUID.class,
+                        equipmentId
+                )
+        );
+
+        assertEquals(
+                0,
+                persistentAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.equipment
+                        WHERE id = ?
+                        """,
+                        Integer.class,
+                        equipmentId
+                )
+        );
+
+        // Verify equipment listing.
+
+        JsonNode equipmentList = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        equipmentPath,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(1, equipmentList.size());
+
+        assertEquals(
+                equipmentId.toString(),
+                equipmentList.get(0).get("id").asText()
+        );
+
+        // Configure dimensions and weight specifications.
+
+        String specifications = """
+                {
+                    "lengthMm": 8000,
+                    "widthMm": 2500,
+                    "heightMm": 3500,
+                    "weightSpecificationsPresent": true,
+                    "emptyWeightGrams": 8000000,
+                    "grossWeightRatingGrams": 16000000,
+                    "ratedPayloadCapacityGrams": 8000000
+                }
+                """;
+
+        expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        resourcePath + "/specifications",
+                        csrfA,
+                        specifications
+                ),
+                200
+        );
+
+        JsonNode savedSpecifications = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        resourcePath + "/specifications",
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(
+                8000L,
+                savedSpecifications.get("lengthMm").asLong()
+        );
+
+        // Create equipment capability.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        resourcePath + "/capabilities",
+                        csrfA,
+                        """
+                        {"capability":"CARGO_TRANSPORT"}
+                        """
+                ),
+                201
+        );
+
+        JsonNode capabilities = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        resourcePath + "/capabilities",
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(1, capabilities.size());
+
+        assertEquals(
+                "CARGO_TRANSPORT",
+                capabilities.get(0).asText()
+        );
+
+        // Create a cargo space.
+
+        JsonNode cargoSpace = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        resourcePath + "/cargo-spaces",
+                        csrfA,
+                        """
+                        {
+                            "name": "Main Cargo Space",
+                            "type": "ENCLOSED",
+                            "usableLengthMm": 6500,
+                            "usableWidthMm": 2300,
+                            "usableHeightMm": 2500
+                        }
+                        """
+                ),
+                201
+        );
+
+        assertTrue(cargoSpace.hasNonNull("id"));
+
+        assertEquals(
+                equipmentId.toString(),
+                cargoSpace.get("equipmentId").asText()
+        );
+
+        // Create an equipment configuration.
+
+        JsonNode configuration = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        resourcePath + "/configurations",
+                        csrfA,
+                        """
+                        {
+                            "name": "Standard Configuration",
+                            "active": true
+                        }
+                        """
+                ),
+                201
+        );
+
+        UUID configurationId = UUID.fromString(
+                configuration.get("id").asText()
+        );
+
+        String configurationPath =
+                resourcePath
+                        + "/configurations/"
+                        + configurationId;
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        configurationPath + "/capabilities",
+                        csrfA,
+                        """
+                        {"capability":"ENCLOSED_CARGO"}
+                        """
+                ),
+                201
+        );
+
+        // Verify derived operating weights.
+
+        expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        configurationPath + "/operating-weights",
+                        null,
+                        null
+                ),
+                200
+        );
+
+        // Record an immutable modification event.
+
+        JsonNode modification = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        resourcePath + "/modifications",
+                        csrfA,
+                        """
+                        {
+                            "type": "INSTALLATION",
+                            "description": "Test cargo restraint",
+                            "effectiveAt": "2026-01-01T00:00:00Z"
+                        }
+                        """
+                ),
+                201
+        );
+
+        assertTrue(modification.hasNonNull("id"));
+        assertTrue(modification.hasNonNull("eventId"));
+
+        // Verify operational and historical records.
+
+        String[] populatedTables = {
+                "equipment",
+                "equipment_specifications",
+                "equipment_capabilities",
+                "equipment_cargo_spaces",
+                "equipment_configurations",
+                "equipment_configuration_capabilities",
+                "equipment_modifications",
+                "equipment_modification_events"
+        };
+
+        for (String table : populatedTables) {
+
+            assertEquals(
+                    1,
+                    countFleetRows(
+                            sandboxAdmin,
+                            table,
+                            syntheticOrganizationId
+                    ),
+                    "Missing sandbox record: " + table
+            );
+
+            assertEquals(
+                    0,
+                    countFleetRows(
+                            persistentAdmin,
+                            table,
+                            syntheticOrganizationId
+                    ),
+                    "Persistent database contamination: " + table
+            );
+        }
+
+        // No VIN was supplied, so no snapshot is expected.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        resourcePath + "/vin-decodes/latest",
+                        null,
+                        null
+                ),
+                204
+        );
+
+        // Persistent routes cannot retrieve sandbox equipment.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentEquipmentPath
+                                + "/" + equipmentId
+                                + "/specifications",
+                        null,
+                        null
+                ),
+                404
+        );
+
+        // Another authenticated user cannot access fleet data.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        equipmentPath,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        // Terminate the workspace.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfA,
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(sessionId, "TERMINATING");
+
+        var maintenance =
+                maintenanceService.execute(100, 1000);
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(sessionId, "TERMINATED");
+
+        // Confirm all operational and historical data was removed.
+
+        for (String table : populatedTables) {
+
+            assertEquals(
+                    0,
+                    countFleetRows(
+                            sandboxAdmin,
+                            table,
+                            syntheticOrganizationId
+                    ),
+                    "Residual sandbox records: " + table
+            );
+        }
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+    }
+
+    private int countFleetRows(
+            JdbcTemplate jdbc,
+            String table,
+            UUID organizationId
+    ) {
+
+        if (!java.util.Set.of(
+                "equipment",
+                "equipment_specifications",
+                "equipment_capabilities",
+                "equipment_cargo_spaces",
+                "equipment_configurations",
+                "equipment_configuration_capabilities",
+                "equipment_modifications",
+                "equipment_modification_events"
+        ).contains(table)) {
+
+            throw new IllegalArgumentException(
+                    "Unexpected fleet table"
+            );
+        }
+
+        return jdbc.queryForObject(
+                "SELECT COUNT(*)::INTEGER FROM public."
+                        + table
+                        + " WHERE organization_id = ?",
+                Integer.class,
+                organizationId
+        );
+    }
+
+
+    // ========================================================
+    // Combined movement and loading workflow
+    // ========================================================
+
+    @Test
+    void movementAndLoadingWorkflowRemainsIsolated()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String base =
+                workspacePath(sessionId) + "/operations";
+
+        String persistentBase =
+                "/api/organizations/" + organizationId;
+
+        // Preserve a persistent cargo record throughout cleanup.
+
+        UUID persistentCargoId = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                persistentBase + "/cargo",
+                "Persistent Workflow Control"
+        );
+
+        // Register equipment without third-party dependencies.
+
+        JsonNode equipment = workflowJson(
+                "POST",
+                base + "/equipment",
+                """
+                {
+                    "name": "Workflow Truck",
+                    "category": "STRAIGHT_TRUCK"
+                }
+                """,
+                201
+        );
+
+        UUID equipmentId = UUID.fromString(
+                equipment.get("id").asText()
+        );
+
+        String equipmentPath =
+                base + "/equipment/" + equipmentId;
+
+        workflowJson(
+                "PUT",
+                equipmentPath + "/specifications",
+                """
+                {
+                    "lengthMm": 8000,
+                    "widthMm": 2500,
+                    "heightMm": 3500,
+                    "weightSpecificationsPresent": true,
+                    "emptyWeightGrams": 8000000,
+                    "grossWeightRatingGrams": 16000000,
+                    "ratedPayloadCapacityGrams": 8000000
+                }
+                """,
+                200
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        equipmentPath + "/capabilities",
+                        """
+                        {"capability":"PROPULSION"}
+                        """
+                ),
+                201
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        equipmentPath + "/capabilities",
+                        """
+                        {"capability":"CARGO_TRANSPORT"}
+                        """
+                ),
+                201
+        );
+
+        JsonNode cargoSpace = workflowJson(
+                "POST",
+                equipmentPath + "/cargo-spaces",
+                """
+                {
+                    "name": "Workflow Cargo Space",
+                    "type": "ENCLOSED",
+                    "usableLengthMm": 6500,
+                    "usableWidthMm": 2300,
+                    "usableHeightMm": 2500
+                }
+                """,
+                201
+        );
+
+        UUID cargoSpaceId = UUID.fromString(
+                cargoSpace.get("id").asText()
+        );
+
+        // Register native CHARRON cargo.
+
+        UUID cargoId = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                base + "/cargo",
+                "Workflow Test Cargo"
+        );
+
+        // Create a movement through its actual API.
+
+        String movementReference =
+                "MOV-" + UUID.randomUUID()
+                        .toString().substring(0, 8);
+
+        java.time.Instant departure =
+                java.time.Instant.now().plus(
+                        Duration.ofDays(1)
+                );
+
+        java.time.Instant arrival =
+                departure.plus(Duration.ofDays(1));
+
+        String movementRequest =
+                objectMapper.createObjectNode()
+                        .put("reference", movementReference)
+                        .put("origin", "Denver, CO")
+                        .put("destination", "Dallas, TX")
+                        .put("plannedDeparture", departure.toString())
+                        .put("plannedArrival", arrival.toString())
+                        .toString();
+
+        HttpResponse<String> movementResponse =
+                workflowRequest(
+                        "POST",
+                        base + "/movements",
+                        movementRequest
+                );
+
+        JsonNode movement =
+                expectJson(movementResponse, 201);
+
+        UUID movementId = UUID.fromString(
+                movement.get("id").asText()
+        );
+
+        String movementPath =
+                base + "/movements/" + movementId;
+
+        assertEquals(
+                movementPath,
+                movementResponse.headers()
+                        .firstValue("Location")
+                        .orElseThrow()
+        );
+
+        assertEquals(
+                "PLANNED",
+                movement.get("status").asText()
+        );
+
+        assertEquals(
+                movementId.toString(),
+                workflowJson(
+                        "GET",
+                        movementPath,
+                        null,
+                        200
+                ).get("id").asText()
+        );
+
+        assertEquals(
+                1,
+                workflowJson(
+                        "GET",
+                        base + "/movements",
+                        null,
+                        200
+                ).size()
+        );
+
+        // A loading plan cannot precede equipment assignment.
+
+        String planRequest =
+                objectMapper.createObjectNode()
+                        .put("equipmentId", equipmentId.toString())
+                        .put("cargoSpaceId", cargoSpaceId.toString())
+                        .toString();
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        movementPath + "/loading-plans",
+                        planRequest
+                ),
+                409
+        );
+
+        // Assign equipment to the movement.
+
+        String assignmentRequest =
+                objectMapper.createObjectNode()
+                        .put("equipmentId", equipmentId.toString())
+                        .put("role", "POWER_UNIT")
+                        .toString();
+
+        HttpResponse<String> assignmentResponse =
+                workflowRequest(
+                        "POST",
+                        movementPath + "/equipment",
+                        assignmentRequest
+                );
+
+        JsonNode assignment =
+                expectJson(assignmentResponse, 201);
+
+        UUID assignmentId = UUID.fromString(
+                assignment.get("id").asText()
+        );
+
+        assertEquals(
+                movementPath + "/equipment/" + assignmentId,
+                assignmentResponse.headers()
+                        .firstValue("Location")
+                        .orElseThrow()
+        );
+
+        assertEquals(
+                equipmentId.toString(),
+                assignment.get("equipmentId").asText()
+        );
+
+        assertEquals(
+                1,
+                workflowJson(
+                        "GET",
+                        movementPath + "/equipment",
+                        null,
+                        200
+                ).size()
+        );
+
+        // Create and retrieve a loading plan.
+
+        JsonNode plan = workflowJson(
+                "POST",
+                movementPath + "/loading-plans",
+                planRequest,
+                201
+        );
+
+        UUID planId = UUID.fromString(
+                plan.get("id").asText()
+        );
+
+        String planPath =
+                base + "/loading-plans/" + planId;
+
+        assertEquals(
+                movementId.toString(),
+                plan.get("movementId").asText()
+        );
+
+        assertEquals(
+                planId.toString(),
+                workflowJson(
+                        "GET",
+                        planPath,
+                        null,
+                        200
+                ).get("id").asText()
+        );
+
+        assertEquals(
+                1,
+                workflowJson(
+                        "GET",
+                        movementPath + "/loading-plans",
+                        null,
+                        200
+                ).size()
+        );
+
+        // Reject arrangement generation without assigned cargo.
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        planPath + "/arrangement/generate",
+                        null
+                ),
+                400
+        );
+
+        // Persistent cargo must not be assignable in sandbox.
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        planPath + "/cargo",
+                        objectMapper.createObjectNode()
+                                .put(
+                                        "cargoId",
+                                        persistentCargoId.toString()
+                                )
+                                .put("quantity", 1)
+                                .toString()
+                ),
+                404
+        );
+
+        // Assign sandbox cargo.
+
+        JsonNode cargoLine = workflowJson(
+                "POST",
+                planPath + "/cargo",
+                objectMapper.createObjectNode()
+                        .put("cargoId", cargoId.toString())
+                        .put("quantity", 2)
+                        .toString(),
+                201
+        );
+
+        UUID cargoLineId = UUID.fromString(
+                cargoLine.get("id").asText()
+        );
+
+        assertEquals(
+                2,
+                cargoLine.get("quantity").asInt()
+        );
+
+        // Generate a native CHARRON loading arrangement.
+
+        JsonNode arrangement = workflowJson(
+                "POST",
+                planPath + "/arrangement/generate",
+                null,
+                200
+        );
+
+        assertEquals(
+                planId.toString(),
+                arrangement.get("loadingPlanId").asText()
+        );
+
+        assertEquals(
+                "VALID",
+                arrangement.get("status").asText()
+        );
+
+        assertTrue(
+                arrangement.hasNonNull("requestSnapshot")
+        );
+
+        assertTrue(
+                arrangement.hasNonNull("previewSnapshot")
+        );
+
+        // Verify saved arrangement and freshness.
+
+        workflowJson(
+                "GET",
+                planPath + "/arrangement",
+                null,
+                200
+        );
+
+        workflowJson(
+                "GET",
+                planPath + "/arrangement/current",
+                null,
+                200
+        );
+
+        // Generate the original historical manifest.
+
+        String manifestsPath = movementPath + "/manifests";
+
+        JsonNode originalManifest = workflowJson(
+                "POST",
+                manifestsPath,
+                null,
+                201
+        );
+
+        UUID originalManifestId = UUID.fromString(
+                originalManifest.get("id").asText()
+        );
+
+        String originalManifestPath =
+                manifestsPath + "/" + originalManifestId;
+
+        assertEquals(
+                movementId.toString(),
+                originalManifest.get("movementId").asText()
+        );
+
+        assertEquals(
+                1,
+                originalManifest.get("version").asInt()
+        );
+
+        assertEquals(
+                2,
+                originalManifest.get("cargo")
+                        .get(0).get("quantity").asInt()
+        );
+
+        assertEquals(
+                originalManifest,
+                workflowJson(
+                        "GET",
+                        originalManifestPath,
+                        null,
+                        200
+                )
+        );
+
+        assertEquals(
+                1,
+                workflowJson(
+                        "GET",
+                        manifestsPath,
+                        null,
+                        200
+                ).size()
+        );
+
+        assertEquals(
+                "DRAFT",
+                workflowJson(
+                        "GET",
+                        originalManifestPath + "/lifecycle",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        assertEquals(
+                "CURRENT",
+                workflowJson(
+                        "GET",
+                        originalManifestPath + "/freshness",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        // Resolve the authoritative synthetic actor independently.
+
+        UUID syntheticUserId = persistentAdmin.queryForObject("""
+                SELECT synthetic_user_id
+                FROM public.sandbox_sessions
+                WHERE id = ?
+                """,
+                UUID.class,
+                sessionId
+        );
+
+        assertNotNull(syntheticUserId);
+
+        // Supply an unrelated actor to confirm that the
+        // controller ignores caller-supplied actor identities.
+
+        String transitionRequest = objectMapper.createObjectNode()
+                .put("actorId", UUID.randomUUID().toString())
+                .put("remarks", "Sandbox manifest validation")
+                .toString();
+
+        JsonNode reviewedManifest = workflowJson(
+                "POST",
+                originalManifestPath + "/review",
+                transitionRequest,
+                200
+        );
+
+        assertEquals(
+                "REVIEWED",
+                reviewedManifest.get("status").asText()
+        );
+
+        assertEquals(
+                syntheticUserId.toString(),
+                reviewedManifest.get("events")
+                        .get(0).get("actorId").asText()
+        );
+
+        JsonNode issuedManifest = workflowJson(
+                "POST",
+                originalManifestPath + "/issue",
+                transitionRequest,
+                200
+        );
+
+        assertEquals(
+                "ISSUED",
+                issuedManifest.get("status").asText()
+        );
+
+        assertEquals(
+                2,
+                issuedManifest.get("events").size()
+        );
+
+        for (JsonNode event : issuedManifest.get("events")) {
+
+            assertEquals(
+                    syntheticUserId.toString(),
+                    event.get("actorId").asText()
+            );
+        }
+
+        // Dispatch authorization requires quality verification.
+
+        String dispatchAssessmentPath =
+                movementPath + "/dispatch-assessment";
+
+        String dispatchAuthorizationPath =
+                movementPath + "/dispatch-authorization";
+
+        JsonNode blockedAssessment = workflowJson(
+                "GET",
+                dispatchAssessmentPath,
+                null,
+                200
+        );
+
+        boolean verificationBlockerFound = false;
+
+        for (JsonNode finding : blockedAssessment.get("findings")) {
+
+            if ("QUALITY_VERIFICATION_REQUIRED".equals(
+                    finding.get("code").asText()
+            )) {
+
+                assertEquals(
+                        "BLOCKER",
+                        finding.get("severity").asText()
+                );
+
+                verificationBlockerFound = true;
+            }
+        }
+
+        assertTrue(verificationBlockerFound);
+
+        JsonNode blockedAuthorizationContext = workflowJson(
+                "GET",
+                dispatchAuthorizationPath + "/context",
+                null,
+                200
+        );
+
+        assertFalse(
+                blockedAuthorizationContext
+                        .get("eligibleForAuthorization").asBoolean()
+        );
+
+        long blockedRevision = blockedAuthorizationContext
+                .get("operationalRevision").asLong();
+
+        var authorizationRequest =
+                objectMapper.createObjectNode()
+                        .put(
+                                "expectedManifestId",
+                                originalManifestId.toString()
+                        )
+                        .put(
+                                "authorizedBy",
+                                UUID.randomUUID().toString()
+                        )
+                        .put(
+                                "expectedOperationalRevision",
+                                blockedRevision
+                        )
+                        .put(
+                                "remarks",
+                                "Sandbox dispatch authorization"
+                        );
+
+        assertEquals(
+                "DISPATCH_READINESS_BLOCKED",
+                workflowJson(
+                        "POST",
+                        dispatchAuthorizationPath,
+                        authorizationRequest.toString(),
+                        409
+                ).get("code").asText()
+        );
+
+        // Verify the original issued manifest.
+
+        String originalVerificationPath =
+                originalManifestPath + "/quality-verifications";
+
+        JsonNode originalVerificationContext = workflowJson(
+                "GET",
+                originalVerificationPath + "/context",
+                null,
+                200
+        );
+
+        assertEquals(
+                "VERIFICATION_REQUIRED",
+                originalVerificationContext.get("status").asText()
+        );
+
+        assertEquals(
+                movementId.toString(),
+                originalVerificationContext.get("movementId").asText()
+        );
+
+        assertEquals(
+                originalManifestId.toString(),
+                originalVerificationContext.get("manifestId").asText()
+        );
+
+        assertTrue(
+                originalVerificationContext.hasNonNull(
+                        "operationalRevision"
+                )
+        );
+
+        long originalRevision =
+                originalVerificationContext
+                        .get("operationalRevision").asLong();
+
+        assertTrue(originalRevision >= 0);
+
+        assertEquals(
+                0,
+                workflowJson(
+                        "GET",
+                        originalVerificationPath,
+                        null,
+                        200
+                ).size()
+        );
+
+        var verificationRequest =
+                objectMapper.createObjectNode()
+                        .put("reviewerId", UUID.randomUUID().toString())
+                        .put("expectedOperationalRevision", originalRevision)
+                        .put("equipmentAssignmentVerified", true)
+                        .put("equipmentInspectionCompleted", true)
+                        .put("cargoReconciliationVerified", true)
+                        .put("loadingArrangementVerified", true)
+                        .put("cargoSecurementVerified", true)
+                        .put("documentationVerified", true)
+                        .put("remarks", "Sandbox quality inspection");
+
+        // Reject incomplete quality checks.
+
+        verificationRequest.put(
+                "cargoSecurementVerified",
+                false
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        originalVerificationPath,
+                        verificationRequest.toString()
+                ),
+                400
+        );
+
+        verificationRequest.put(
+                "cargoSecurementVerified",
+                true
+        );
+
+        // Reject an incorrect expected operational revision.
+
+        verificationRequest.put(
+                "expectedOperationalRevision",
+                originalRevision + 1
+        );
+
+        JsonNode revisionConflict = workflowJson(
+                "POST",
+                originalVerificationPath,
+                verificationRequest.toString(),
+                409
+        );
+
+        assertEquals(
+                "OPERATIONAL_REVISION_CHANGED",
+                revisionConflict.get("code").asText()
+        );
+
+        assertEquals(
+                0,
+                workflowJson(
+                        "GET",
+                        originalVerificationPath,
+                        null,
+                        200
+                ).size()
+        );
+
+        verificationRequest.put(
+                "expectedOperationalRevision",
+                originalRevision
+        );
+
+        String originalVerificationRequest =
+                verificationRequest.toString();
+
+        JsonNode originalVerification = workflowJson(
+                "POST",
+                originalVerificationPath,
+                originalVerificationRequest,
+                201
+        );
+
+        UUID originalVerificationId = UUID.fromString(
+                originalVerification.get("id").asText()
+        );
+
+        assertEquals(
+                syntheticUserId.toString(),
+                originalVerification.get("reviewerId").asText()
+        );
+
+        assertEquals(
+                originalManifestId.toString(),
+                originalVerification.get("manifestId").asText()
+        );
+
+        for (String check : new String[]{
+                "equipmentAssignmentVerified",
+                "equipmentInspectionCompleted",
+                "cargoReconciliationVerified",
+                "loadingArrangementVerified",
+                "cargoSecurementVerified",
+                "documentationVerified"
+        }) {
+
+            assertTrue(
+                    originalVerification.get(check).asBoolean(),
+                    check
+            );
+        }
+
+        assertEquals(
+                "VERIFIED",
+                workflowJson(
+                        "GET",
+                        originalVerificationPath + "/status",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        assertEquals(
+                originalVerification,
+                workflowJson(
+                        "GET",
+                        originalVerificationPath,
+                        null,
+                        200
+                ).get(0)
+        );
+
+        // Assess dispatch readiness after quality verification.
+
+        JsonNode readyAssessment = workflowJson(
+                "GET",
+                dispatchAssessmentPath,
+                null,
+                200
+        );
+
+        assertEquals(
+                movementId.toString(),
+                readyAssessment.get("movementId").asText()
+        );
+
+        assertEquals(
+                0,
+                readyAssessment.get("findings").size()
+        );
+
+        JsonNode originalDispatchContext = workflowJson(
+                "GET",
+                dispatchAuthorizationPath + "/context",
+                null,
+                200
+        );
+
+        assertTrue(
+                originalDispatchContext
+                        .get("eligibleForAuthorization").asBoolean()
+        );
+
+        assertEquals(
+                originalManifestId.toString(),
+                originalDispatchContext.get("manifestId").asText()
+        );
+
+        long originalDispatchRevision = originalDispatchContext
+                .get("operationalRevision").asLong();
+
+        assertEquals(
+                0,
+                workflowJson(
+                        "GET",
+                        dispatchAuthorizationPath + "/history",
+                        null,
+                        200
+                ).size()
+        );
+
+        // Dispatch execution cannot reference a nonexistent authorization.
+
+        var dispatchRequest =
+                objectMapper.createObjectNode()
+                        .put(
+                                "expectedAuthorizationId",
+                                UUID.randomUUID().toString()
+                        )
+                        .put(
+                                "expectedOperationalRevision",
+                                originalDispatchRevision
+                        );
+
+        assertEquals(
+                "DISPATCH_AUTHORIZATION_NOT_FOUND",
+                workflowJson(
+                        "POST",
+                        movementPath + "/dispatch",
+                        dispatchRequest.toString(),
+                        409
+                ).get("code").asText()
+        );
+
+        // Reject an incorrect operational revision.
+
+        authorizationRequest.put(
+                "expectedOperationalRevision",
+                originalDispatchRevision + 1
+        );
+
+        assertEquals(
+                "OPERATIONAL_REVISION_CHANGED",
+                workflowJson(
+                        "POST",
+                        dispatchAuthorizationPath,
+                        authorizationRequest.toString(),
+                        409
+                ).get("code").asText()
+        );
+
+        authorizationRequest.put(
+                "expectedOperationalRevision",
+                originalDispatchRevision
+        );
+
+        // Reject authorization against a different manifest.
+
+        authorizationRequest.put(
+                "expectedManifestId",
+                UUID.randomUUID().toString()
+        );
+
+        assertEquals(
+                "ISSUED_MANIFEST_CHANGED",
+                workflowJson(
+                        "POST",
+                        dispatchAuthorizationPath,
+                        authorizationRequest.toString(),
+                        409
+                ).get("code").asText()
+        );
+
+        authorizationRequest.put(
+                "expectedManifestId",
+                originalManifestId.toString()
+        );
+
+        assertEquals(
+                0,
+                workflowJson(
+                        "GET",
+                        dispatchAuthorizationPath + "/history",
+                        null,
+                        200
+                ).size()
+        );
+
+        JsonNode originalAuthorization = workflowJson(
+                "POST",
+                dispatchAuthorizationPath,
+                authorizationRequest.toString(),
+                201
+        );
+
+        UUID originalAuthorizationId = UUID.fromString(
+                originalAuthorization.get("id").asText()
+        );
+
+        assertEquals(
+                syntheticUserId.toString(),
+                originalAuthorization.get("authorizedBy").asText()
+        );
+
+        assertEquals(
+                originalManifestId.toString(),
+                originalAuthorization.get("manifestId").asText()
+        );
+
+        assertEquals(
+                originalDispatchRevision,
+                originalAuthorization.get("operationalRevision").asLong()
+        );
+
+        // Authorization alone must not dispatch the movement.
+
+        assertEquals(
+                "PLANNED",
+                workflowJson(
+                        "GET",
+                        movementPath,
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        dispatchRequest.put(
+                "expectedAuthorizationId",
+                originalAuthorizationId.toString()
+        );
+
+        String originalDispatchRequest =
+                dispatchRequest.toString();
+
+        // Changing cargo quantity invalidates the arrangement.
+
+        JsonNode updatedLine = workflowJson(
+                "PUT",
+                planPath + "/cargo/" + cargoLineId,
+                """
+                {"quantity":3}
+                """,
+                200
+        );
+
+        assertEquals(
+                3,
+                updatedLine.get("quantity").asInt()
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        planPath + "/arrangement/current",
+                        null
+                ),
+                409
+        );
+
+        // The issued manifest must now be stale.
+
+        JsonNode staleManifest = workflowJson(
+                "GET",
+                originalManifestPath + "/freshness",
+                null,
+                200
+        );
+
+        assertEquals(
+                "STALE",
+                staleManifest.get("status").asText()
+        );
+
+        boolean cargoChangeDetected = false;
+
+        for (JsonNode change : staleManifest.get("changes")) {
+
+            if ("CARGO".equals(change.asText())) {
+                cargoChangeDetected = true;
+            }
+        }
+
+        assertTrue(cargoChangeDetected);
+
+        // Freshness does not modify historical manifest content.
+
+        assertEquals(
+                originalManifest,
+                workflowJson(
+                        "GET",
+                        originalManifestPath,
+                        null,
+                        200
+                )
+        );
+
+        // The stale manifest is no longer eligible for
+        // quality verification.
+
+        JsonNode invalidatedVerificationContext = workflowJson(
+                "GET",
+                originalVerificationPath + "/context",
+                null,
+                200
+        );
+
+        assertEquals(
+                "NOT_ELIGIBLE",
+                invalidatedVerificationContext.get("status").asText()
+        );
+
+        long changedRevision = invalidatedVerificationContext
+                .get("operationalRevision").asLong();
+
+        assertTrue(changedRevision > originalRevision);
+
+        // Reject the previously accepted revision.
+
+        assertEquals(
+                "OPERATIONAL_REVISION_CHANGED",
+                workflowJson(
+                        "POST",
+                        originalVerificationPath,
+                        originalVerificationRequest,
+                        409
+                ).get("code").asText()
+        );
+
+        // A current revision cannot make a stale manifest eligible.
+
+        verificationRequest.put(
+                "expectedOperationalRevision",
+                changedRevision
+        );
+
+        assertEquals(
+                "MANIFEST_FRESHNESS_CONFLICT",
+                workflowJson(
+                        "POST",
+                        originalVerificationPath,
+                        verificationRequest.toString(),
+                        409
+                ).get("code").asText()
+        );
+
+        // Preserve the original immutable verification record.
+
+        JsonNode historicalVerification = workflowJson(
+                "GET",
+                originalVerificationPath,
+                null,
+                200
+        );
+
+        assertEquals(1, historicalVerification.size());
+
+        assertEquals(
+                originalVerification,
+                historicalVerification.get(0)
+        );
+
+        // Operational changes invalidate dispatch authorization.
+
+        JsonNode invalidatedDispatchContext = workflowJson(
+                "GET",
+                dispatchAuthorizationPath + "/context",
+                null,
+                200
+        );
+
+        assertFalse(
+                invalidatedDispatchContext
+                        .get("eligibleForAuthorization").asBoolean()
+        );
+
+        long invalidatedDispatchRevision =
+                invalidatedDispatchContext
+                        .get("operationalRevision").asLong();
+
+        assertTrue(
+                invalidatedDispatchRevision > originalDispatchRevision
+        );
+
+        // Reject execution using the original reviewed revision.
+
+        assertEquals(
+                "OPERATIONAL_REVISION_CHANGED",
+                workflowJson(
+                        "POST",
+                        movementPath + "/dispatch",
+                        originalDispatchRequest,
+                        409
+                ).get("code").asText()
+        );
+
+        // A new revision cannot make an old authorization current.
+
+        dispatchRequest.put(
+                "expectedOperationalRevision",
+                invalidatedDispatchRevision
+        );
+
+        assertEquals(
+                "DISPATCH_AUTHORIZATION_STALE",
+                workflowJson(
+                        "POST",
+                        movementPath + "/dispatch",
+                        dispatchRequest.toString(),
+                        409
+                ).get("code").asText()
+        );
+
+        assertEquals(
+                "PLANNED",
+                workflowJson(
+                        "GET",
+                        movementPath,
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        // Regeneration restores freshness.
+
+        JsonNode regenerated = workflowJson(
+                "POST",
+                planPath + "/arrangement/generate",
+                null,
+                200
+        );
+
+        assertEquals(
+                "VALID",
+                regenerated.get("status").asText()
+        );
+
+        workflowJson(
+                "GET",
+                planPath + "/arrangement/current",
+                null,
+                200
+        );
+
+        // Regenerating an arrangement does not refresh
+        // an immutable historical manifest.
+
+        assertEquals(
+                "STALE",
+                workflowJson(
+                        "GET",
+                        originalManifestPath + "/freshness",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        JsonNode replacementManifest = workflowJson(
+                "POST",
+                manifestsPath,
+                null,
+                201
+        );
+
+        UUID replacementManifestId = UUID.fromString(
+                replacementManifest.get("id").asText()
+        );
+
+        assertNotEquals(
+                originalManifestId,
+                replacementManifestId
+        );
+
+        String replacementManifestPath =
+                manifestsPath + "/" + replacementManifestId;
+
+        assertEquals(
+                2,
+                replacementManifest.get("version").asInt()
+        );
+
+        assertEquals(
+                3,
+                replacementManifest.get("cargo")
+                        .get(0).get("quantity").asInt()
+        );
+
+        assertEquals(
+                "CURRENT",
+                workflowJson(
+                        "GET",
+                        replacementManifestPath + "/freshness",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        // Issuing a draft without review must be rejected.
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        replacementManifestPath + "/issue",
+                        transitionRequest
+                ),
+                409
+        );
+
+        assertEquals(
+                "REVIEWED",
+                workflowJson(
+                        "POST",
+                        replacementManifestPath + "/review",
+                        transitionRequest,
+                        200
+                ).get("status").asText()
+        );
+
+        assertEquals(
+                "ISSUED",
+                workflowJson(
+                        "POST",
+                        replacementManifestPath + "/issue",
+                        transitionRequest,
+                        200
+                ).get("status").asText()
+        );
+
+        JsonNode supersededLifecycle = workflowJson(
+                "GET",
+                originalManifestPath + "/lifecycle",
+                null,
+                200
+        );
+
+        assertEquals(
+                "SUPERSEDED",
+                supersededLifecycle.get("status").asText()
+        );
+
+        assertEquals(
+                3,
+                supersededLifecycle.get("events").size()
+        );
+
+        for (JsonNode event : supersededLifecycle.get("events")) {
+
+            assertEquals(
+                    syntheticUserId.toString(),
+                    event.get("actorId").asText()
+            );
+        }
+
+        assertEquals(
+                originalManifest,
+                workflowJson(
+                        "GET",
+                        originalManifestPath,
+                        null,
+                        200
+                )
+        );
+
+        assertEquals(
+                2,
+                workflowJson(
+                        "GET",
+                        manifestsPath,
+                        null,
+                        200
+                ).size()
+        );
+
+        // Verify the replacement manifest independently.
+
+        String replacementVerificationPath =
+                replacementManifestPath + "/quality-verifications";
+
+        JsonNode replacementVerificationContext = workflowJson(
+                "GET",
+                replacementVerificationPath + "/context",
+                null,
+                200
+        );
+
+        assertEquals(
+                "VERIFICATION_REQUIRED",
+                replacementVerificationContext.get("status").asText()
+        );
+
+        long replacementRevision =
+                replacementVerificationContext
+                        .get("operationalRevision").asLong();
+
+        assertTrue(replacementRevision >= changedRevision);
+
+        verificationRequest.put(
+                "expectedOperationalRevision",
+                replacementRevision
+        );
+
+        JsonNode replacementVerification = workflowJson(
+                "POST",
+                replacementVerificationPath,
+                verificationRequest.toString(),
+                201
+        );
+
+        UUID replacementVerificationId = UUID.fromString(
+                replacementVerification.get("id").asText()
+        );
+
+        assertNotEquals(
+                originalVerificationId,
+                replacementVerificationId
+        );
+
+        assertEquals(
+                syntheticUserId.toString(),
+                replacementVerification.get("reviewerId").asText()
+        );
+
+        assertEquals(
+                replacementManifestId.toString(),
+                replacementVerification.get("manifestId").asText()
+        );
+
+        assertEquals(
+                "VERIFIED",
+                workflowJson(
+                        "GET",
+                        replacementVerificationPath + "/status",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        assertEquals(
+                "NOT_ELIGIBLE",
+                workflowJson(
+                        "GET",
+                        originalVerificationPath + "/status",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        assertEquals(
+                originalVerification,
+                workflowJson(
+                        "GET",
+                        originalVerificationPath,
+                        null,
+                        200
+                ).get(0)
+        );
+
+        // Change an operational equipment specification
+        // without modifying manifest content or cargo capacity.
+
+        workflowJson(
+                "PUT",
+                equipmentPath + "/specifications",
+                """
+                {
+                    "lengthMm": 8000,
+                    "widthMm": 2500,
+                    "heightMm": 3600,
+                    "weightSpecificationsPresent": true,
+                    "emptyWeightGrams": 8000000,
+                    "grossWeightRatingGrams": 16000000,
+                    "ratedPayloadCapacityGrams": 8000000
+                }
+                """,
+                200
+        );
+
+        // The manifest and loading arrangement remain current.
+
+        assertEquals(
+                "CURRENT",
+                workflowJson(
+                        "GET",
+                        replacementManifestPath + "/freshness",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        workflowJson(
+                "GET",
+                planPath + "/arrangement/current",
+                null,
+                200
+        );
+
+        assertEquals(
+                replacementManifest,
+                workflowJson(
+                        "GET",
+                        replacementManifestPath,
+                        null,
+                        200
+                )
+        );
+
+        // Operational revision tracking is broader than
+        // manifest content freshness.
+
+        JsonNode reverificationContext = workflowJson(
+                "GET",
+                replacementVerificationPath + "/context",
+                null,
+                200
+        );
+
+        assertEquals(
+                "REVERIFICATION_REQUIRED",
+                reverificationContext.get("status").asText()
+        );
+
+        long reverificationRevision =
+                reverificationContext
+                        .get("operationalRevision").asLong();
+
+        assertTrue(
+                reverificationRevision > replacementRevision
+        );
+
+        assertEquals(
+                "REVERIFICATION_REQUIRED",
+                workflowJson(
+                        "GET",
+                        replacementVerificationPath + "/status",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        // Dispatch readiness must be blocked until reverification.
+
+        JsonNode reverificationDispatchContext = workflowJson(
+                "GET",
+                dispatchAuthorizationPath + "/context",
+                null,
+                200
+        );
+
+        assertFalse(
+                reverificationDispatchContext
+                        .get("eligibleForAuthorization").asBoolean()
+        );
+
+        boolean reverificationBlockerFound = false;
+
+        for (JsonNode finding :
+                reverificationDispatchContext
+                        .get("assessment").get("findings")) {
+
+            if ("QUALITY_VERIFICATION_REQUIRED".equals(
+                    finding.get("code").asText()
+            )) {
+
+                assertEquals(
+                        "BLOCKER",
+                        finding.get("severity").asText()
+                );
+
+                reverificationBlockerFound = true;
+            }
+        }
+
+        assertTrue(reverificationBlockerFound);
+
+        // A current manifest does not bypass revision enforcement.
+
+        verificationRequest.put(
+                "expectedOperationalRevision",
+                replacementRevision
+        );
+
+        assertEquals(
+                "OPERATIONAL_REVISION_CHANGED",
+                workflowJson(
+                        "POST",
+                        replacementVerificationPath,
+                        verificationRequest.toString(),
+                        409
+                ).get("code").asText()
+        );
+
+        JsonNode previousVerificationHistory = workflowJson(
+                "GET",
+                replacementVerificationPath,
+                null,
+                200
+        );
+
+        assertEquals(1, previousVerificationHistory.size());
+
+        assertEquals(
+                replacementVerification,
+                previousVerificationHistory.get(0)
+        );
+
+        // Complete reverification against the new revision.
+
+        verificationRequest.put(
+                "expectedOperationalRevision",
+                reverificationRevision
+        );
+
+        JsonNode repeatedVerification = workflowJson(
+                "POST",
+                replacementVerificationPath,
+                verificationRequest.toString(),
+                201
+        );
+
+        UUID repeatedVerificationId = UUID.fromString(
+                repeatedVerification.get("id").asText()
+        );
+
+        assertNotEquals(
+                replacementVerificationId,
+                repeatedVerificationId
+        );
+
+        assertEquals(
+                syntheticUserId.toString(),
+                repeatedVerification.get("reviewerId").asText()
+        );
+
+        assertEquals(
+                replacementManifestId.toString(),
+                repeatedVerification.get("manifestId").asText()
+        );
+
+        assertEquals(
+                "VERIFIED",
+                workflowJson(
+                        "GET",
+                        replacementVerificationPath + "/status",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        // Both historical verification records must be retained.
+
+        JsonNode repeatedVerificationHistory = workflowJson(
+                "GET",
+                replacementVerificationPath,
+                null,
+                200
+        );
+
+        assertEquals(2, repeatedVerificationHistory.size());
+
+        boolean previousVerificationPreserved = false;
+        boolean repeatedVerificationPreserved = false;
+
+        for (JsonNode record : repeatedVerificationHistory) {
+
+            if (record.equals(replacementVerification)) {
+                previousVerificationPreserved = true;
+            }
+
+            if (record.equals(repeatedVerification)) {
+                repeatedVerificationPreserved = true;
+            }
+        }
+
+        assertTrue(previousVerificationPreserved);
+        assertTrue(repeatedVerificationPreserved);
+
+        // No additional manifest version was required.
+
+        assertEquals(
+                2,
+                workflowJson(
+                        "GET",
+                        manifestsPath,
+                        null,
+                        200
+                ).size()
+        );
+
+        // Authorize the replacement verified manifest.
+
+        JsonNode replacementDispatchContext = workflowJson(
+                "GET",
+                dispatchAuthorizationPath + "/context",
+                null,
+                200
+        );
+
+        assertTrue(
+                replacementDispatchContext
+                        .get("eligibleForAuthorization").asBoolean()
+        );
+
+        assertEquals(
+                replacementManifestId.toString(),
+                replacementDispatchContext.get("manifestId").asText()
+        );
+
+        long replacementDispatchRevision =
+                replacementDispatchContext
+                        .get("operationalRevision").asLong();
+
+        assertTrue(
+                replacementDispatchRevision > originalDispatchRevision
+        );
+
+        // Superseded manifest authorization cannot be reused.
+
+        dispatchRequest.put(
+                "expectedOperationalRevision",
+                replacementDispatchRevision
+        );
+
+        assertEquals(
+                "DISPATCH_AUTHORIZATION_STALE",
+                workflowJson(
+                        "POST",
+                        movementPath + "/dispatch",
+                        dispatchRequest.toString(),
+                        409
+                ).get("code").asText()
+        );
+
+        authorizationRequest.put(
+                "expectedManifestId",
+                replacementManifestId.toString()
+        );
+
+        authorizationRequest.put(
+                "expectedOperationalRevision",
+                replacementDispatchRevision
+        );
+
+        JsonNode replacementAuthorization = workflowJson(
+                "POST",
+                dispatchAuthorizationPath,
+                authorizationRequest.toString(),
+                201
+        );
+
+        UUID replacementAuthorizationId = UUID.fromString(
+                replacementAuthorization.get("id").asText()
+        );
+
+        assertNotEquals(
+                originalAuthorizationId,
+                replacementAuthorizationId
+        );
+
+        assertEquals(
+                syntheticUserId.toString(),
+                replacementAuthorization.get("authorizedBy").asText()
+        );
+
+        assertEquals(
+                replacementManifestId.toString(),
+                replacementAuthorization.get("manifestId").asText()
+        );
+
+        // Execute against the explicitly selected authorization.
+
+        dispatchRequest.put(
+                "expectedAuthorizationId",
+                replacementAuthorizationId.toString()
+        );
+
+        JsonNode dispatchedMovement = workflowJson(
+                "POST",
+                movementPath + "/dispatch",
+                dispatchRequest.toString(),
+                200
+        );
+
+        assertEquals(
+                "DISPATCHED",
+                dispatchedMovement.get("status").asText()
+        );
+
+        assertEquals(
+                "IN_TRANSIT",
+                workflowJson(
+                        "POST",
+                        movementPath + "/start",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        assertEquals(
+                "COMPLETED",
+                workflowJson(
+                        "POST",
+                        movementPath + "/complete",
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        assertEquals(
+                "COMPLETED",
+                workflowJson(
+                        "GET",
+                        movementPath,
+                        null,
+                        200
+                ).get("status").asText()
+        );
+
+        // Completed movements must no longer be dispatch eligible.
+
+        assertFalse(
+                workflowJson(
+                        "GET",
+                        dispatchAuthorizationPath + "/context",
+                        null,
+                        200
+                ).get("eligibleForAuthorization").asBoolean()
+        );
+
+        // Preserve both historical authorizations.
+
+        JsonNode authorizationHistory = workflowJson(
+                "GET",
+                dispatchAuthorizationPath + "/history",
+                null,
+                200
+        );
+
+        assertEquals(2, authorizationHistory.size());
+
+        boolean originalAuthorizationPreserved = false;
+        boolean replacementAuthorizationPreserved = false;
+
+        for (JsonNode record : authorizationHistory) {
+
+            if (record.equals(originalAuthorization)) {
+                originalAuthorizationPreserved = true;
+            }
+
+            if (record.equals(replacementAuthorization)) {
+                replacementAuthorizationPreserved = true;
+            }
+        }
+
+        assertTrue(originalAuthorizationPreserved);
+        assertTrue(replacementAuthorizationPreserved);
+
+        // Verify physical authorization ownership.
+
+        for (UUID authorizationId : new UUID[]{
+                originalAuthorizationId,
+                replacementAuthorizationId
+        }) {
+
+            assertEquals(
+                    syntheticOrganizationId,
+                    sandboxAdmin.queryForObject("""
+                            SELECT organization_id
+                            FROM public.movement_dispatch_authorizations
+                            WHERE id = ?
+                            """,
+                            UUID.class,
+                            authorizationId
+                    )
+            );
+
+            assertEquals(
+                    syntheticUserId,
+                    sandboxAdmin.queryForObject("""
+                            SELECT authorized_by
+                            FROM public.movement_dispatch_authorizations
+                            WHERE id = ?
+                            """,
+                            UUID.class,
+                            authorizationId
+                    )
+            );
+
+            assertEquals(
+                    0,
+                    persistentAdmin.queryForObject("""
+                            SELECT COUNT(*)::INTEGER
+                            FROM public.movement_dispatch_authorizations
+                            WHERE id = ?
+                            """,
+                            Integer.class,
+                            authorizationId
+                    )
+            );
+        }
+
+        assertEquals(
+                "COMPLETED",
+                sandboxAdmin.queryForObject("""
+                        SELECT status
+                        FROM public.movements
+                        WHERE id = ?
+                        """,
+                        String.class,
+                        movementId
+                )
+        );
+
+        // Verify physical verification ownership and actor identity.
+
+        for (UUID verificationId : new UUID[]{
+                originalVerificationId,
+                replacementVerificationId,
+                repeatedVerificationId
+        }) {
+
+            assertEquals(
+                    syntheticOrganizationId,
+                    sandboxAdmin.queryForObject("""
+                            SELECT organization_id
+                            FROM public.movement_quality_verifications
+                            WHERE id = ?
+                            """,
+                            UUID.class,
+                            verificationId
+                    )
+            );
+
+            assertEquals(
+                    syntheticUserId,
+                    sandboxAdmin.queryForObject("""
+                            SELECT reviewer_id
+                            FROM public.movement_quality_verifications
+                            WHERE id = ?
+                            """,
+                            UUID.class,
+                            verificationId
+                    )
+            );
+
+            assertEquals(
+                    0,
+                    persistentAdmin.queryForObject("""
+                            SELECT COUNT(*)::INTEGER
+                            FROM public.movement_quality_verifications
+                            WHERE id = ?
+                            """,
+                            Integer.class,
+                            verificationId
+                    )
+            );
+        }
+
+        // Verify physical manifest isolation.
+
+        for (UUID manifestId : new UUID[]{
+                originalManifestId,
+                replacementManifestId
+        }) {
+
+            assertEquals(
+                    syntheticOrganizationId,
+                    sandboxAdmin.queryForObject("""
+                            SELECT organization_id
+                            FROM public.movement_manifests
+                            WHERE id = ?
+                            """,
+                            UUID.class,
+                            manifestId
+                    )
+            );
+
+            assertEquals(
+                    0,
+                    persistentAdmin.queryForObject("""
+                            SELECT COUNT(*)::INTEGER
+                            FROM public.movement_manifests
+                            WHERE id = ?
+                            """,
+                            Integer.class,
+                            manifestId
+                    )
+            );
+        }
+
+        // Verify physical ownership independently of the API.
+
+        assertEquals(
+                syntheticOrganizationId,
+                sandboxAdmin.queryForObject("""
+                        SELECT organization_id
+                        FROM public.movements
+                        WHERE id = ?
+                        """,
+                        UUID.class,
+                        movementId
+                )
+        );
+
+        assertEquals(
+                syntheticOrganizationId,
+                sandboxAdmin.queryForObject("""
+                        SELECT organization_id
+                        FROM public.loading_plans
+                        WHERE id = ?
+                        """,
+                        UUID.class,
+                        planId
+                )
+        );
+
+        assertCargoOwnership(
+                sandboxAdmin,
+                cargoId,
+                syntheticOrganizationId
+        );
+
+        assertEquals(
+                0,
+                countCargo(sandboxAdmin, persistentCargoId)
+        );
+
+        assertEquals(
+                0,
+                countCargo(persistentAdmin, cargoId)
+        );
+
+        // Verify persistent routes cannot access sandbox records.
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        persistentBase + "/movements/" + movementId,
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        persistentBase + "/loading-plans/" + planId,
+                        null
+                ),
+                404
+        );
+
+        // Verify cross-user isolation.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        planPath + "/arrangement",
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        originalManifestPath + "/freshness",
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        persistentBase + "/movements/"
+                                + movementId + "/manifests/"
+                                + originalManifestId,
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        replacementVerificationPath + "/context",
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        persistentBase + "/movements/"
+                                + movementId + "/manifests/"
+                                + replacementManifestId
+                                + "/quality-verifications",
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        dispatchAuthorizationPath + "/history",
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        persistentBase + "/movements/"
+                                + movementId
+                                + "/dispatch-authorization/history",
+                        null
+                ),
+                404
+        );
+
+        // Exercise protected lifecycle cleanup.
+
+        expectStatus(
+                workflowRequest(
+                        "DELETE",
+                        workspacePath(sessionId),
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(sessionId, "TERMINATING");
+
+        var maintenance =
+                maintenanceService.execute(100, 1000);
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(sessionId, "TERMINATED");
+
+        // Verify removal of every populated operational table.
+
+        String[] tables = {
+                "cargo",
+                "equipment",
+                "equipment_specifications",
+                "equipment_capabilities",
+                "equipment_cargo_spaces",
+                "movements",
+                "movement_equipment_assignments",
+                "loading_plans",
+                "loading_plan_cargo",
+                "loading_plan_arrangements",
+                "movement_manifests",
+                "manifest_lifecycle_events",
+                "movement_quality_verifications",
+                "movement_dispatch_authorizations"
+        };
+
+        for (String table : tables) {
+
+            assertEquals(
+                    0,
+                    sandboxAdmin.queryForObject(
+                            "SELECT COUNT(*)::INTEGER FROM public."
+                                    + table
+                                    + " WHERE organization_id = ?",
+                            Integer.class,
+                            syntheticOrganizationId
+                    ),
+                    "Residual sandbox records: " + table
+            );
+
+            assertEquals(
+                    0,
+                    persistentAdmin.queryForObject(
+                            "SELECT COUNT(*)::INTEGER FROM public."
+                                    + table
+                                    + " WHERE organization_id = ?",
+                            Integer.class,
+                            syntheticOrganizationId
+                    ),
+                    "Persistent contamination: " + table
+            );
+        }
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        assertCargoOwnership(
+                persistentAdmin,
+                persistentCargoId,
+                organizationId
+        );
+    }
+
+    private HttpResponse<String> workflowRequest(
+            String method,
+            String path,
+            String body
+    ) throws Exception {
+
+        return send(
+                clientA,
+                fixtureA,
+                method,
+                path,
+                "GET".equals(method) ? null : csrfA,
+                body
+        );
+    }
+
+    private JsonNode workflowJson(
+            String method,
+            String path,
+            String body,
+            int expectedStatus
+    ) throws Exception {
+
+        return expectJson(
+                workflowRequest(method, path, body),
+                expectedStatus
+        );
+    }
+
+    // ========================================================
+    // HTTP workflow helpers
+    // ========================================================
+
+    private UUID createWorkspace() throws Exception {
+
+        HttpResponse<String> response = send(
+                clientA,
+                fixtureA,
+                "POST",
+                WORKSPACES,
+                csrfA,
+                null
+        );
+
+        JsonNode body = expectJson(response, 200);
+
+        assertEquals(
+                "ACTIVE",
+                body.get("status").asText()
+        );
+
+        assertTrue(body.hasNonNull("expiresAt"));
+
+        // Internal authorization identities are not public.
+
+        assertFalse(body.has("syntheticUserId"));
+        assertFalse(body.has("syntheticOrganizationId"));
+        assertFalse(body.has("syntheticMembershipId"));
+        assertFalse(body.has("authenticationSessionBinding"));
+        assertFalse(body.has("userId"));
+
+        assertEquals(
+                "no-store",
+                response.headers()
+                        .firstValue("Cache-Control")
+                        .orElse("")
+        );
+
+        UUID sessionId = UUID.fromString(
+                body.get("sessionId").asText()
+        );
+
+        assertSessionStatus(sessionId, "ACTIVE");
+
+        // Resolve the newly created workspace through GET.
+
+        JsonNode resolved = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        workspacePath(sessionId),
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(
+                sessionId.toString(),
+                resolved.get("sessionId").asText()
+        );
+
+        return sessionId;
+    }
+
+    private UUID registerCargo(
+            HttpClient client,
+            AuthenticatedHttpTestFixture fixture,
+            String csrf,
+            String path,
+            String name
+    ) throws Exception {
+
+        JsonNode response = expectJson(
+                send(
+                        client,
+                        fixture,
+                        "POST",
+                        path,
+                        csrf,
+                        cargoRequest(name)
+                ),
+                201
+        );
+
+        assertEquals(
+                name,
+                response.get("name").asText()
+        );
+
+        return UUID.fromString(
+                response.get("id").asText()
+        );
+    }
+
+    private JsonNode readCargoList(
+            HttpClient client,
+            AuthenticatedHttpTestFixture fixture,
+            String path
+    ) throws Exception {
+
+        JsonNode body = expectJson(
+                send(
+                        client,
+                        fixture,
+                        "GET",
+                        path,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertTrue(body.isArray());
+
+        return body;
+    }
+
+    private String cargoRequest(String name) {
+
+        return objectMapper.createObjectNode()
+                .put("name", name)
+                .put("weightGrams", 150000L)
+                .put("lengthMm", 1200L)
+                .put("widthMm", 800L)
+                .put("heightMm", 1000L)
+                .toString();
+    }
+
+    private HttpResponse<String> send(
+            HttpClient client,
+            AuthenticatedHttpTestFixture fixture,
+            String method,
+            String path,
+            String csrf,
+            String body
+    ) throws Exception {
+
+        var request = HttpRequest.newBuilder(
+                        fixture.localUri(path)
+                )
+                .timeout(Duration.ofSeconds(15))
+                .header("Accept", "application/json");
+
+        if (csrf != null) {
+
+            request.header("X-CSRF-TOKEN", csrf);
+        }
+
+        if (body != null) {
+
+            request.header(
+                    "Content-Type",
+                    "application/json"
+            );
+        }
+
+        request.method(
+                method,
+                body == null
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body)
+        );
+
+        return client.send(
+                request.build(),
+                HttpResponse.BodyHandlers.ofString()
+        );
+    }
+
+    private JsonNode expectJson(
+            HttpResponse<String> response,
+            int expectedStatus
+    ) throws Exception {
+
+        expectStatus(response, expectedStatus);
+
+        return objectMapper.readTree(response.body());
+    }
+
+    private void expectStatus(
+            HttpResponse<String> response,
+            int expectedStatus
+    ) {
+
+        assertEquals(
+                expectedStatus,
+                response.statusCode(),
+                response.body()
+        );
+    }
+
+    private String workspacePath(UUID sessionId) {
+
+        return WORKSPACES + "/" + sessionId;
+    }
+
+    private String sandboxCargoPath(UUID sessionId) {
+
+        return workspacePath(sessionId)
+                + "/operations/cargo";
+    }
+
+    private HttpClient createHttpClient() {
+
+        return HttpClient.newBuilder()
+                .cookieHandler(
+                        new CookieManager(
+                                null,
+                                CookiePolicy.ACCEPT_ALL
+                        )
+                )
+                .connectTimeout(Duration.ofSeconds(5))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    // ========================================================
+    // Independent database verification
+    // ========================================================
+
+    private JdbcTemplate adminDatabase(String database) {
+
+        if (!"charron_test".equals(database)
+                && !"charron_test_sandbox".equals(database)) {
+
+            throw new IllegalArgumentException(
+                    "Unexpected test database"
+            );
+        }
+
+        DriverManagerDataSource dataSource =
+                new DriverManagerDataSource();
+
+        dataSource.setUrl(
+                "jdbc:postgresql://127.0.0.1:5435/"
+                        + database
+                        + "?connectTimeout=5&socketTimeout=30"
+        );
+
+        dataSource.setUsername("charron_test");
+        dataSource.setPassword("charron_test_only");
+
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+
+        jdbc.setQueryTimeout(15);
+
+        assertEquals(
+                database,
+                jdbc.queryForObject(
+                        "SELECT current_database()",
+                        String.class
+                )
+        );
+
+        assertEquals(
+                "charron_test",
+                jdbc.queryForObject(
+                        "SELECT current_user",
+                        String.class
+                )
+        );
+
+        return jdbc;
+    }
+
+    private void assertMigrationVersion(
+            JdbcTemplate jdbc,
+            String expected
+    ) {
+
+        assertEquals(
+                expected,
+                jdbc.queryForObject("""
+                        SELECT version
+                        FROM public.flyway_schema_history
+                        WHERE success
+                          AND version IS NOT NULL
+                        ORDER BY installed_rank DESC
+                        LIMIT 1
+                        """,
+                        String.class
+                )
+        );
+    }
+
+    private UUID findSyntheticOrganization(UUID sessionId) {
+
+        UUID persistentIdentity =
+                persistentAdmin.queryForObject("""
+                        SELECT synthetic_organization_id
+                        FROM public.sandbox_sessions
+                        WHERE id = ?
+                          AND user_id = ?
+                        """,
+                        UUID.class,
+                        sessionId,
+                        userA
+                );
+
+        UUID physicalIdentity =
+                sandboxAdmin.queryForObject("""
+                        SELECT synthetic_organization_id
+                        FROM public.sandbox_workspaces
+                        WHERE session_id = ?
+                        """,
+                        UUID.class,
+                        sessionId
+                );
+
+        assertNotNull(persistentIdentity);
+
+        assertEquals(
+                persistentIdentity,
+                physicalIdentity
+        );
+
+        return persistentIdentity;
+    }
+
+    private void assertSessionStatus(
+            UUID sessionId,
+            String expected
+    ) {
+
+        assertEquals(
+                expected,
+                persistentAdmin.queryForObject("""
+                        SELECT status
+                        FROM public.sandbox_sessions
+                        WHERE id = ?
+                        """,
+                        String.class,
+                        sessionId
+                )
+        );
+    }
+
+    private int countCargo(
+            JdbcTemplate jdbc,
+            UUID cargoId
+    ) {
+
+        return jdbc.queryForObject("""
+                SELECT COUNT(*)::INTEGER
+                FROM public.cargo
+                WHERE id = ?
+                """,
+                Integer.class,
+                cargoId
+        );
+    }
+
+    private void assertCargoOwnership(
+            JdbcTemplate jdbc,
+            UUID cargoId,
+            UUID expectedOrganization
+    ) {
+
+        assertEquals(
+                expectedOrganization,
+                jdbc.queryForObject("""
+                        SELECT organization_id
+                        FROM public.cargo
+                        WHERE id = ?
+                        """,
+                        UUID.class,
+                        cargoId
+                )
+        );
+    }
+
+    private void assertWorkspaceRemoved(
+            UUID sessionId,
+            UUID syntheticOrganizationId
+    ) {
+
+        assertEquals(
+                0,
+                sandboxAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.sandbox_workspaces
+                        WHERE session_id = ?
+                        """,
+                        Integer.class,
+                        sessionId
+                )
+        );
+
+        assertEquals(
+                0,
+                sandboxAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.organizations
+                        WHERE id = ?
+                        """,
+                        Integer.class,
+                        syntheticOrganizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                sandboxAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.organization_memberships
+                        WHERE organization_id = ?
+                        """,
+                        Integer.class,
+                        syntheticOrganizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                sandboxAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.sandbox_transaction_authorizations
+                        WHERE session_id = ?
+                        """,
+                        Integer.class,
+                        sessionId
+                )
+        );
+
+        assertEquals(
+                1,
+                sandboxAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.sandbox_workspace_tombstones
+                        WHERE session_id = ?
+                          AND synthetic_organization_id = ?
+                        """,
+                        Integer.class,
+                        sessionId,
+                        syntheticOrganizationId
+                )
+        );
+    }
+
+    // ========================================================
+    // Persistent authentication fixtures
+    // ========================================================
+
+    private void createUser(UUID userId) {
+
+        persistentAdmin.update("""
+                INSERT INTO public.users (
+                    id,
+                    email,
+                    display_name,
+                    status,
+                    created_at,
+                    updated_at
+                )
+                VALUES (
+                    ?, ?, 'Sandbox HTTP Test',
+                    'ACTIVE',
+                    CURRENT_TIMESTAMP,
+                    CURRENT_TIMESTAMP
+                )
+                """,
+                userId,
+                userId + "@example.test"
+        );
+
+        persistentAdmin.update("""
+                INSERT INTO public.user_password_credentials (
+                    user_id,
+                    password_hash,
+                    created_at,
+                    updated_at
+                )
+                VALUES (
+                    ?, ?,
+                    CURRENT_TIMESTAMP,
+                    CURRENT_TIMESTAMP
+                )
+                """,
+                userId,
+                passwordEncoder.encode(TEST_PASSWORD)
+        );
+    }
+
+    private void createMembership(
+            UUID userId,
+            UUID organizationId
+    ) {
+
+        persistentAdmin.update("""
+                INSERT INTO public.organization_memberships (
+                    id,
+                    organization_id,
+                    user_id,
+                    role,
+                    status,
+                    joined_at,
+                    updated_at
+                )
+                VALUES (
+                    ?, ?, ?, 'OWNER', 'ACTIVE',
+                    CURRENT_TIMESTAMP,
+                    CURRENT_TIMESTAMP
+                )
+                """,
+                UUID.randomUUID(),
+                organizationId,
+                userId
+        );
+    }
+
+    // ========================================================
+    // Guarded fixture cleanup
+    // ========================================================
+
+    private void cleanupFixtures() {
+
+        if (persistentAdmin == null) {
+            return;
+        }
+
+        cleanupUser(userA);
+        cleanupUser(userB);
+
+        if (organizationId != null) {
+
+            OrganizationTestFixture
+                    .deleteOperationalFixtures(
+                            persistentAdmin,
+                            organizationId
+                    );
+        }
+    }
+
+    private void cleanupUser(UUID userId) {
+
+        if (userId == null) {
+            return;
+        }
+
+        String email = persistentAdmin.query("""
+                SELECT email
+                FROM public.users
+                WHERE id = ?
+                """,
+                result -> result.next()
+                        ? result.getString(1)
+                        : null,
+                userId
+        );
+
+        if (email == null) {
+            return;
+        }
+
+        assertEquals(
+                userId + "@example.test",
+                email,
+                "Refusing to remove non-fixture user"
+        );
+
+        // Ensure failed tests do not leave active authentication
+        // sessions or provisioned workspaces behind.
+
+        persistentAdmin.queryForList("""
+                SELECT public.invalidate_authentication_session(
+                    id,
+                    user_id,
+                    'ADMINISTRATIVE'
+                )
+                FROM public.authentication_sessions
+                WHERE user_id = ?
+                  AND invalidated_at IS NULL
+                """,
+                Boolean.class,
+                userId
+        );
+
+        var maintenance =
+                maintenanceService.execute(100, 1000);
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertEquals(
+                0,
+                persistentAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.sandbox_sessions
+                        WHERE user_id = ?
+                          AND status <> 'TERMINATED'
+                        """,
+                        Integer.class,
+                        userId
+                )
+        );
+
+        // Only remove completed lifecycle records belonging
+        // to the verified test fixture.
+
+        persistentAdmin.update("""
+                DELETE FROM public.sandbox_sessions
+                WHERE user_id = ?
+                  AND status = 'TERMINATED'
+                """,
+                userId
+        );
+
+        OrganizationTestFixture.deleteUserFixture(
+                persistentAdmin,
+                userId
+        );
+    }
+}

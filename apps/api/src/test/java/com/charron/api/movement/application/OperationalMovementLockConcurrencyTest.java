@@ -37,6 +37,9 @@ class OperationalMovementLockConcurrencyTest {
     private MovementRepository movementRepository;
 
     @Autowired
+    private MovementManifestService manifestService;
+
+    @Autowired
     private MovementEquipmentAssignmentService assignmentService;
 
     @Autowired
@@ -288,6 +291,84 @@ class OperationalMovementLockConcurrencyTest {
                 """.formatted(
                 cargoSpaceId,
                 status
+        );
+    }
+
+    @Test
+    void freshnessAssessmentWaitsForParentMovementLock() {
+
+        var manifest = manifestService.generateAndPersist(
+                organizationId,
+                movement.id()
+        );
+
+        assertBlockedByMovementLock(
+                () -> manifestService.assessFreshness(
+                        organizationId,
+                        manifest.id()
+                )
+        );
+
+        assertTrue(
+                manifestService.assessFreshness(
+                        organizationId,
+                        manifest.id()
+                ).isCurrent()
+        );
+    }
+
+    @Test
+    void freshnessAssessmentRetainsMovementLockUntilCompletion() {
+
+        var manifest = manifestService.generateAndPersist(
+                organizationId,
+                movement.id()
+        );
+
+        transaction().executeWithoutResult(status -> {
+
+            assertTrue(
+                    manifestService.assessFreshness(
+                            organizationId,
+                            manifest.id()
+                    ).isCurrent()
+            );
+
+            DataAccessException exception = assertThrows(
+                    DataAccessException.class,
+                    () -> independentTransaction()
+                            .executeWithoutResult(independent -> {
+
+                                jdbcTemplate.execute(
+                                        "SET LOCAL lock_timeout = '500ms'"
+                                );
+
+                                assignEquipment();
+                            })
+            );
+
+            SQLException sqlException = assertInstanceOf(
+                    SQLException.class,
+                    exception.getMostSpecificCause()
+            );
+
+            assertEquals("55P03", sqlException.getSQLState());
+
+            assertTrue(
+                    manifestService.assessFreshness(
+                            organizationId,
+                            manifest.id()
+                    ).isCurrent()
+            );
+        });
+
+        assignEquipment();
+
+        assertTrue(
+                manifestService.assessFreshness(
+                        organizationId,
+                        manifest.id()
+                ).isStale()
         );
     }
 

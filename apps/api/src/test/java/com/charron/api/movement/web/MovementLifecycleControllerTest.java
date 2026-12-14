@@ -1,6 +1,10 @@
 package com.charron.api.movement.web;
 
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.TenantContext;
+import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import com.charron.api.movement.application.DispatchAuthorizationConflictException;
 import com.charron.api.movement.application.MovementNotFoundException;
@@ -10,12 +14,14 @@ import com.charron.api.movement.application.MovementTransitionConflictException;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementStatus;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.http.ProblemDetail;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,8 +30,8 @@ import static org.mockito.Mockito.*;
 class MovementLifecycleControllerTest {
 
     private final UUID organizationId = UUID.randomUUID();
-    private final OrganizationAuthorizationService authorizationService =
-            mock(OrganizationAuthorizationService.class);
+    private final OperationalAuthorizationService authorizationService =
+            new OperationalAuthorizationService();
     private final CharronNativePrincipal principal = new CharronNativePrincipal(UUID.randomUUID());
 
 
@@ -39,8 +45,28 @@ class MovementLifecycleControllerTest {
 
     private static final long OPERATIONAL_REVISION = 5L;
 
+    @AfterEach
+    void clearTenantContext() {
+
+        TenantContextHolder.clear();
+    }
+
     @BeforeEach
     void setUp() {
+
+        TenantContextHolder.establish(
+                new TenantContext(
+                        principal.getUserId(),
+                        organizationId,
+                        UUID.randomUUID(),
+                        OrganizationRole.OPERATOR,
+                        Set.of(
+                                OrganizationPermission.READ_OPERATIONAL_DATA,
+                                OrganizationPermission.MANAGE_MOVEMENTS
+                        )
+                )
+        );
+
 
         service = mock(MovementService.class);
 
@@ -102,7 +128,7 @@ class MovementLifecycleControllerTest {
 
         MovementResponse response =
                 controller.dispatch(
-                        organizationId, principal, movement.id(),
+                        organizationId, null, principal, movement.id(),
                         dispatchRequest()
                 );
 
@@ -155,7 +181,7 @@ class MovementLifecycleControllerTest {
         ).thenReturn(started);
 
         MovementResponse response =
-                controller.start(organizationId, principal, movement.id());
+                controller.start(organizationId, null, principal, movement.id());
 
         assertEquals(
                 MovementStatus.IN_TRANSIT,
@@ -198,7 +224,7 @@ class MovementLifecycleControllerTest {
         ).thenReturn(completed);
 
         MovementResponse response =
-                controller.complete(organizationId, principal, movement.id());
+                controller.complete(organizationId, null, principal, movement.id());
 
         assertEquals(
                 MovementStatus.COMPLETED,
@@ -235,7 +261,7 @@ class MovementLifecycleControllerTest {
         ).thenReturn(cancelled);
 
         MovementResponse response =
-                controller.cancel(organizationId, principal, movement.id());
+                controller.cancel(organizationId, null, principal, movement.id());
 
         assertEquals(
                 MovementStatus.CANCELLED,
@@ -370,7 +396,7 @@ class MovementLifecycleControllerTest {
                 assertThrows(
                         MovementTransitionConflictException.class,
                         () -> controller.dispatch(
-                                organizationId, principal, movement.id(),
+                                organizationId, null, principal, movement.id(),
                                 dispatchRequest()
                         )
                 );
@@ -414,7 +440,7 @@ class MovementLifecycleControllerTest {
                 assertThrows(
                         DispatchAuthorizationConflictException.class,
                         () -> controller.dispatch(
-                                organizationId, principal, movement.id(),
+                                organizationId, null, principal, movement.id(),
                                 dispatchRequest()
                         )
                 );
@@ -468,7 +494,7 @@ class MovementLifecycleControllerTest {
                 assertThrows(
                         DispatchAuthorizationConflictException.class,
                         () -> controller.dispatch(
-                                organizationId, principal, movement.id(),
+                                organizationId, null, principal, movement.id(),
                                 dispatchRequest()
                         )
                 );
@@ -593,7 +619,7 @@ class MovementLifecycleControllerTest {
                 assertThrows(
                         MovementNotFoundException.class,
                         () -> controller.dispatch(
-                                organizationId, principal, missingId,
+                                organizationId, null, principal, missingId,
                                 dispatchRequest()
                         )
                 );

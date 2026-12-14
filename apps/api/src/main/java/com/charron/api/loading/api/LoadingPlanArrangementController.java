@@ -4,7 +4,7 @@ import com.charron.api.loading.application.LoadingPlanArrangementGenerationServi
 import com.charron.api.loading.application.LoadingPlanArrangementService;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.ResponseEntity;
@@ -16,19 +16,20 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping(
-        "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement"
-)
+@RequestMapping({
+        "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement",
+        "/api/sandbox/workspaces/{sessionId}/operations/loading-plans/{planId}/arrangement"
+})
 public class LoadingPlanArrangementController {
 
     private final LoadingPlanArrangementGenerationService generationService;
     private final LoadingPlanArrangementService arrangementService;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public LoadingPlanArrangementController(
             LoadingPlanArrangementGenerationService generationService,
             LoadingPlanArrangementService arrangementService,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
 
         this.generationService =
@@ -43,16 +44,28 @@ public class LoadingPlanArrangementController {
 
     @PostMapping("/generate")
     public LoadingPlanArrangement generateAndSave(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_LOADING_PLANS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_LOADING_PLANS
+                );
 
         return generationService.generateAndSave(
                 organizationId,
@@ -62,16 +75,28 @@ public class LoadingPlanArrangementController {
 
     @GetMapping
     public ResponseEntity<LoadingPlanArrangement> getSavedArrangement(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return arrangementService.findByLoadingPlanId(
                         organizationId,

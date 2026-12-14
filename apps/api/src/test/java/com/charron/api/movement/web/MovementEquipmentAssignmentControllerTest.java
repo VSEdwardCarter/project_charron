@@ -1,6 +1,10 @@
 package com.charron.api.movement.web;
 
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.TenantContext;
+import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import com.charron.api.movement.application.DuplicateMovementEquipmentAssignmentException;
 import com.charron.api.movement.application.EquipmentNotFoundException;
@@ -8,6 +12,7 @@ import com.charron.api.movement.application.MovementEquipmentAssignmentService;
 import com.charron.api.movement.application.MovementNotFoundException;
 import com.charron.api.movement.domain.MovementEquipmentAssignment;
 import com.charron.api.movement.domain.MovementEquipmentRole;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -16,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,8 +30,8 @@ import static org.mockito.Mockito.*;
 class MovementEquipmentAssignmentControllerTest {
 
     private final UUID organizationId = UUID.randomUUID();
-    private final OrganizationAuthorizationService authorizationService =
-            mock(OrganizationAuthorizationService.class);
+    private final OperationalAuthorizationService authorizationService =
+            new OperationalAuthorizationService();
     private final CharronNativePrincipal principal = new CharronNativePrincipal(UUID.randomUUID());
 
 
@@ -37,8 +43,28 @@ class MovementEquipmentAssignmentControllerTest {
     private UUID equipmentId;
     private MovementEquipmentAssignment assignment;
 
+    @AfterEach
+    void clearTenantContext() {
+
+        TenantContextHolder.clear();
+    }
+
     @BeforeEach
     void setUp() {
+
+        TenantContextHolder.establish(
+                new TenantContext(
+                        principal.getUserId(),
+                        organizationId,
+                        UUID.randomUUID(),
+                        OrganizationRole.OPERATOR,
+                        Set.of(
+                                OrganizationPermission.READ_OPERATIONAL_DATA,
+                                OrganizationPermission.MANAGE_MOVEMENTS
+                        )
+                )
+        );
+
         service = mock(MovementEquipmentAssignmentService.class);
         controller = new MovementEquipmentAssignmentController(service, authorizationService);
         handler = new MovementEquipmentAssignmentExceptionHandler();
@@ -70,7 +96,7 @@ class MovementEquipmentAssignmentControllerTest {
                 );
 
         ResponseEntity<MovementEquipmentAssignmentResponse> response =
-                controller.assign(organizationId, principal, movementId, request);
+                controller.assign(organizationId, null, principal, movementId, request);
 
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertNotNull(response.getHeaders().getLocation());
@@ -95,7 +121,7 @@ class MovementEquipmentAssignmentControllerTest {
                 .thenReturn(List.of(assignment));
 
         ResponseEntity<List<MovementEquipmentAssignmentResponse>> response =
-                controller.findAll(organizationId, principal, movementId);
+                controller.findAll(organizationId, null, principal, movementId);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertNotNull(response.getBody());
@@ -116,7 +142,7 @@ class MovementEquipmentAssignmentControllerTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> controller.assign(organizationId, principal, movementId, request)
+                () -> controller.assign(organizationId, null, principal, movementId, request)
         );
 
         verifyNoInteractions(service);
@@ -132,7 +158,7 @@ class MovementEquipmentAssignmentControllerTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> controller.assign(organizationId, principal, movementId, request)
+                () -> controller.assign(organizationId, null, principal, movementId, request)
         );
 
         verifyNoInteractions(service);

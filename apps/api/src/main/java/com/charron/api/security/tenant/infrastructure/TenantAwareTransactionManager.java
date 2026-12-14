@@ -1,5 +1,6 @@
 package com.charron.api.security.tenant.infrastructure;
 
+import com.charron.api.security.sandbox.infrastructure.SandboxTransactionAuthorizer;
 import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.security.tenant.domain.ExecutionMode;
 import com.charron.api.security.tenant.domain.TenantContext;
@@ -59,6 +60,8 @@ public class TenantAwareTransactionManager
 
     private final ExecutionMode executionMode;
 
+    private final SandboxTransactionAuthorizer sandboxAuthorizer;
+
     public TenantAwareTransactionManager(
             DataSource dataSource
     ) {
@@ -70,12 +73,39 @@ public class TenantAwareTransactionManager
             ExecutionMode executionMode
     ) {
 
+        this(dataSource, executionMode, null);
+    }
+
+    public TenantAwareTransactionManager(
+            DataSource dataSource,
+            ExecutionMode executionMode,
+            SandboxTransactionAuthorizer sandboxAuthorizer
+    ) {
+
         super(Objects.requireNonNull(dataSource));
 
         this.executionMode = Objects.requireNonNull(
                 executionMode,
                 "Transaction execution mode is required"
         );
+
+        if (executionMode == ExecutionMode.SANDBOX
+                && sandboxAuthorizer == null) {
+
+            throw new IllegalArgumentException(
+                    "Sandbox transaction authorization is required"
+            );
+        }
+
+        if (executionMode == ExecutionMode.ORGANIZATION
+                && sandboxAuthorizer != null) {
+
+            throw new IllegalArgumentException(
+                    "Organization transactions cannot use sandbox authorization"
+            );
+        }
+
+        this.sandboxAuthorizer = sandboxAuthorizer;
     }
 
     // ========================================================
@@ -181,6 +211,14 @@ public class TenantAwareTransactionManager
 
         TransactionIdentity identity =
                 currentIdentity();
+
+        if (executionMode == ExecutionMode.SANDBOX) {
+
+            sandboxAuthorizer.authorize(
+                    connection,
+                    TenantContextHolder.requireContext()
+            );
+        }
 
         try (PreparedStatement statement =
                      connection.prepareStatement(

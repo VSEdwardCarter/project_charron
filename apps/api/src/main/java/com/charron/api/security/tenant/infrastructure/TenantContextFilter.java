@@ -1,8 +1,15 @@
 package com.charron.api.security.tenant.infrastructure;
 
+import com.charron.api.security.authentication.domain.AuthenticationSessionIdentity;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.authentication.infrastructure.AuthenticationSessionBinding;
 import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.sandbox.application.SandboxLifecycleService;
+import com.charron.api.security.sandbox.domain.SandboxAuthorizationContext;
+import com.charron.api.security.sandbox.domain.SandboxSession;
 import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.ExecutionMode;
 import com.charron.api.security.tenant.domain.TenantContext;
 
 import jakarta.servlet.FilterChain;
@@ -28,16 +35,34 @@ public final class TenantContextFilter
                     "^/api/organizations/([^/]+)(?:/.*)?$"
             );
 
+    private static final Pattern SANDBOX_OPERATION_PATH =
+            Pattern.compile(
+                    "^/api/sandbox/workspaces/([^/]+)/operations(?:/.*)?$"
+            );
+
     private final OrganizationAuthorizationService
             authorizationService;
+
+    private final SandboxLifecycleService
+            sandboxLifecycleService;
 
     public TenantContextFilter(
             OrganizationAuthorizationService authorizationService
     ) {
 
-        this.authorizationService = Objects.requireNonNull(
-                authorizationService
-        );
+        this(authorizationService, null);
+    }
+
+    public TenantContextFilter(
+            OrganizationAuthorizationService authorizationService,
+            SandboxLifecycleService sandboxLifecycleService
+    ) {
+
+        this.authorizationService =
+                Objects.requireNonNull(authorizationService);
+
+        this.sandboxLifecycleService =
+                sandboxLifecycleService;
     }
 
     @Override
@@ -59,30 +84,41 @@ public final class TenantContextFilter
             String path = request.getRequestURI()
                     .substring(request.getContextPath().length());
 
-            var matcher = ORGANIZATION_PATH.matcher(path);
+            var organizationMatcher =
+                    ORGANIZATION_PATH.matcher(path);
 
-            if (!matcher.matches()) {
+            var sandboxMatcher =
+                    SANDBOX_OPERATION_PATH.matcher(path);
+
+            boolean organization =
+                    organizationMatcher.matches();
+
+            boolean sandbox =
+                    sandboxMatcher.matches();
+
+            if (!organization && !sandbox) {
 
                 filterChain.doFilter(request, response);
 
                 return;
             }
 
-            UUID organizationId;
+            if (sandbox && sandboxLifecycleService == null) {
+
+                throw new AccessDeniedException(
+                        "Sandbox operations are unavailable"
+                );
+            }
+
+            UUID identifier;
 
             try {
 
-                String identifier = matcher.group(1);
-
-                organizationId = UUID.fromString(identifier);
-
-                if (!organizationId.toString()
-                        .equalsIgnoreCase(identifier)) {
-
-                    throw new IllegalArgumentException(
-                            "Noncanonical organization identifier"
-                    );
-                }
+                identifier = parseIdentifier(
+                        organization
+                                ? organizationMatcher.group(1)
+                                : sandboxMatcher.group(1)
+                );
 
             } catch (IllegalArgumentException exception) {
 
@@ -98,27 +134,32 @@ public final class TenantContextFilter
                 return;
             }
 
-            Authentication authentication =
-                    SecurityContextHolder.getContext()
-                            .getAuthentication();
+            CharronPrincipal principal =
+                    requirePrincipal();
 
-            if (authentication == null
-                    || !authentication.isAuthenticated()
-                    || !(authentication.getPrincipal()
-                    instanceof CharronPrincipal principal)) {
+            if (organization) {
 
-                throw new AccessDeniedException(
-                        "Authenticated CHARRON identity required"
+                TenantContext context =
+                        authorizationService.requireTenantContext(
+                                principal,
+                                identifier
+                        );
+
+                TenantContextHolder.establish(context);
+
+            } else {
+
+                response.setHeader(
+                        "Cache-Control",
+                        "no-store"
+                );
+
+                establishSandboxContext(
+                        request,
+                        principal,
+                        identifier
                 );
             }
-
-            TenantContext context =
-                    authorizationService.requireTenantContext(
-                            principal,
-                            organizationId
-                    );
-
-            TenantContextHolder.establish(context);
 
             filterChain.doFilter(request, response);
 
@@ -126,5 +167,129 @@ public final class TenantContextFilter
 
             TenantContextHolder.clear();
         }
+    }
+
+    // ========================================================
+    // Authenticated request identity
+    // ========================================================
+
+    private CharronPrincipal requirePrincipal() {
+
+        Authentication authentication =
+                SecurityContextHolder.getContext()
+                        .getAuthentication();
+
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal()
+                instanceof CharronPrincipal principal)) {
+
+            throw new AccessDeniedException(
+                    "Authenticated CHARRON identity required"
+            );
+        }
+
+        return principal;
+    }
+
+    private UUID parseIdentifier(String identifier) {
+
+        UUID parsed = UUID.fromString(identifier);
+
+        if (!parsed.toString().equalsIgnoreCase(identifier)) {
+
+            throw new IllegalArgumentException(
+                    "Noncanonical workspace identifier"
+            );
+        }
+
+        return parsed;
+    }
+
+    // ========================================================
+    // Authoritative sandbox request context
+    // ========================================================
+
+    private void establishSandboxContext(
+            HttpServletRequest request,
+            CharronPrincipal principal,
+            UUID sessionId
+    ) {
+
+        AuthenticationSessionIdentity identity;
+
+        try {
+
+            identity = AuthenticationSessionBinding
+                    .resolve(request.getSession(false))
+                    .orElseThrow(() ->
+                            new AccessDeniedException(
+                                    "Authentication session required"
+                            )
+                    );
+
+        } catch (IllegalStateException exception) {
+
+            throw new AccessDeniedException(
+                    "Authentication session unavailable",
+                    exception
+            );
+        }
+
+        if (!identity.userId().equals(
+                principal.getUserId()
+        )) {
+
+            throw new AccessDeniedException(
+                    "Authentication session identity mismatch"
+            );
+        }
+
+        // Resolve persistent entitlement before establishing
+        // the sandbox context. Persistent repository guards
+        // continue to prohibit access after context entry.
+
+        SandboxSession session =
+                sandboxLifecycleService.resolveWorkspace(
+                        identity.userId(),
+                        identity.authenticationSessionBinding(),
+                        sessionId
+                ).orElseThrow(() ->
+                        new AccessDeniedException(
+                                "Sandbox workspace unavailable"
+                        )
+                );
+
+        if (!sessionId.equals(session.id())) {
+
+            throw new AccessDeniedException(
+                    "Sandbox session identity mismatch"
+            );
+        }
+
+        SandboxAuthorizationContext authorization =
+                SandboxAuthorizationContext.from(
+                        identity,
+                        session
+                );
+
+        OrganizationRole role =
+                OrganizationRole.OPERATOR;
+
+        TenantContext context =
+                new TenantContext(
+                        authorization.syntheticUserId(),
+                        authorization.syntheticOrganizationId(),
+                        authorization.syntheticMembershipId(),
+                        role,
+                        OrganizationAuthorizationService
+                                .permissionsForRole(role),
+                        ExecutionMode.SANDBOX
+                );
+
+        TenantContextHolder.establish(
+                context,
+                authorization
+        );
     }
 }

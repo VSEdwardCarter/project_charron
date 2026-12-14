@@ -8,7 +8,7 @@ import com.charron.api.fleet.domain.EquipmentModification;
 import com.charron.api.fleet.domain.EquipmentModificationEvent;
 import com.charron.api.fleet.domain.EquipmentModificationType;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,23 +22,24 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping(
-        "/api/organizations/{organizationId}/equipment/{equipmentId}/modifications"
-)
+@RequestMapping({
+        "/api/organizations/{organizationId}/equipment/{equipmentId}/modifications",
+        "/api/sandbox/workspaces/{sessionId}/operations/equipment/{equipmentId}/modifications"
+})
 public class EquipmentModificationController {
 
     private final EquipmentRepository equipmentRepository;
     private final EquipmentModificationRecordingService recordingService;
     private final EquipmentModificationRepository modificationRepository;
     private final EquipmentModificationRemovalService removalService;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public EquipmentModificationController(
             EquipmentRepository equipmentRepository,
             EquipmentModificationRecordingService recordingService,
             EquipmentModificationRepository modificationRepository,
             EquipmentModificationRemovalService removalService,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
         this.equipmentRepository = equipmentRepository;
         this.recordingService = recordingService;
@@ -51,17 +52,29 @@ public class EquipmentModificationController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public ModificationResponse record(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID equipmentId,
             @RequestBody RecordModificationRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireEquipment(
                 organizationId,
@@ -113,16 +126,28 @@ public class EquipmentModificationController {
     @GetMapping
     @Transactional(readOnly = true)
     public List<EquipmentModification> findAll(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID equipmentId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireEquipment(
                 organizationId,
@@ -138,18 +163,30 @@ public class EquipmentModificationController {
     @PostMapping("/{modificationId}/remove")
     @Transactional
     public EquipmentModificationEvent remove(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID equipmentId,
             @PathVariable UUID modificationId,
             @RequestBody RemoveModificationRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireEquipment(
                 organizationId,

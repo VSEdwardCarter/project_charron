@@ -323,14 +323,35 @@ tasks.register('runtimeSandboxTest', Test) {
 	systemProperty 'charron.sandbox.datasource.enabled',
 			'true'
 
+	systemProperty 'charron.sandbox.lifecycle.enabled',
+			'true'
+
+	systemProperty 'charron.sandbox.lifecycle.persistent.username',
+			'charron_test_lifecycle'
+
+	systemProperty 'charron.sandbox.lifecycle.persistent.password',
+			'charron_test_lifecycle_only'
+
+	systemProperty 'charron.sandbox.lifecycle.sandbox.username',
+			'charron_test_sandbox_lifecycle'
+
+	systemProperty 'charron.sandbox.lifecycle.sandbox.password',
+			'charron_test_sandbox_lifecycle_only'
+
+	systemProperty 'charron.sandbox.authorization.issuer.username',
+			'charron_test_sandbox_issuer'
+
+	systemProperty 'charron.sandbox.authorization.issuer.password',
+			'charron_test_sandbox_issuer_only'
+
 	systemProperty 'charron.sandbox.datasource.url',
-			'jdbc:postgresql://127.0.0.1:5435/charron_test_concurrency'
+			'jdbc:postgresql://127.0.0.1:5435/charron_test_sandbox'
 
 	systemProperty 'charron.sandbox.datasource.username',
-			restrictedTest.systemProperties['spring.datasource.username']
+			'charron_test_sandbox_runtime'
 
 	systemProperty 'charron.sandbox.datasource.password',
-			restrictedTest.systemProperties['spring.datasource.password']
+			'charron_test_sandbox_runtime_only'
 
 	systemProperty 'charron.sandbox.datasource.maximum-pool-size',
 			'5'

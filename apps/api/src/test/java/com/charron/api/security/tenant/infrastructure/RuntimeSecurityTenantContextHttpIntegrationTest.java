@@ -81,6 +81,8 @@ class RuntimeSecurityTenantContextHttpIntegrationTest {
 
     private HttpClient httpClient;
 
+    private boolean authenticated;
+
     // ========================================================
     // Fixture lifecycle
     // ========================================================
@@ -209,13 +211,33 @@ class RuntimeSecurityTenantContextHttpIntegrationTest {
     }
 
     @AfterEach
-    void tearDown() {
+    void tearDown() throws Exception {
 
         probeController.disableConcurrencyBarrier();
 
-        if (httpClient != null) {
-            httpClient.close();
+        try {
+
+            if (httpClient != null && authenticated) {
+                logout();
+            }
+
+        } finally {
+
+            try {
+
+                if (httpClient != null) {
+                    httpClient.close();
+                }
+
+            } finally {
+
+                authenticated = false;
+                cleanupFixtures();
+            }
         }
+    }
+
+    private void cleanupFixtures() {
 
         if (jdbcTemplate == null) {
             return;
@@ -547,6 +569,64 @@ class RuntimeSecurityTenantContextHttpIntegrationTest {
                 "CHARRON authentication successful.",
                 response.body()
         );
+
+        authenticated = true;
+    }
+
+    private void logout() throws Exception {
+
+        String form =
+                "_csrf="
+                        + URLEncoder.encode(
+                                loginPageCsrf(),
+                                StandardCharsets.UTF_8
+                        );
+
+        HttpResponse<String> response =
+                httpClient.send(
+                        HttpRequest.newBuilder(
+                                        localUri("/logout")
+                                )
+                                .timeout(Duration.ofSeconds(10))
+                                .header(
+                                        "Content-Type",
+                                        "application/x-www-form-urlencoded"
+                                )
+                                .POST(
+                                        HttpRequest.BodyPublishers
+                                                .ofString(form)
+                                )
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString()
+                );
+
+        assertEquals(
+                302,
+                response.statusCode()
+        );
+
+        assertTrue(
+                response.headers()
+                        .firstValue("Location")
+                        .orElse("")
+                        .endsWith("/login?logout")
+        );
+
+        authenticated = false;
+
+        Integer activeSessions =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT COUNT(*)::integer
+                        FROM authentication_sessions
+                        WHERE user_id = ?
+                          AND invalidated_at IS NULL
+                        """,
+                        Integer.class,
+                        userId
+                );
+
+        assertEquals(0, activeSessions);
     }
 
     // ========================================================

@@ -5,10 +5,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.util.regex.Pattern;
 import com.charron.api.support.OrganizationTestFixture;
+import com.charron.api.support.AuthenticatedHttpTestFixture;
 import com.charron.api.loading.application.LoadingPlanService;
 import com.charron.api.loading.application.LoadingPlanCargoService;
 import com.charron.api.loading.application.LoadingPlanArrangementGenerationService;
@@ -21,6 +19,7 @@ import com.charron.api.movement.domain.MovementEquipmentRole;
 import com.charron.api.movement.domain.MovementDispatchAuthorization;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +54,8 @@ class MovementDispatchEnforcementHttpIntegrationTest {
     private PasswordEncoder passwordEncoder;
     private UUID userId;
     private String csrfToken;
+
+    private AuthenticatedHttpTestFixture authenticationFixture;
     private static final String TEST_PASSWORD = "Charron-Movement-Test-Only";
 
 
@@ -112,37 +113,65 @@ class MovementDispatchEnforcementHttpIntegrationTest {
         return URI.create("http://127.0.0.1:" + port + path);
     }
 
-    private String loginPageCsrf() throws Exception {
-        HttpResponse<String> response = httpClient.send(
-                HttpRequest.newBuilder(localUri("/login"))
-                        .timeout(Duration.ofSeconds(5)).GET().build(),
-                HttpResponse.BodyHandlers.ofString());
-        assertEquals(200, response.statusCode(), response.body());
-        var inputs = Pattern.compile("(?is)<input\\b[^>]*>").matcher(response.body());
-        while (inputs.find()) {
-            String input = inputs.group();
-            if (Pattern.compile("\\bname=\"_csrf\"").matcher(input).find()) {
-                var value = Pattern.compile("\\bvalue=\"([^\"]+)\"").matcher(input);
-                if (value.find()) return value.group(1);
-            }
-        }
-        throw new AssertionError("Login form did not contain a CSRF token");
+    private void authenticate(String email) throws Exception {
+
+        authenticationFixture =
+                new AuthenticatedHttpTestFixture(httpClient, port);
+
+        csrfToken = authenticationFixture.authenticate(
+                email,
+                TEST_PASSWORD
+        );
     }
 
-    private void authenticate(String email) throws Exception {
-        String form = "username=" + URLEncoder.encode(email, StandardCharsets.UTF_8)
-                + "&password=" + URLEncoder.encode(TEST_PASSWORD, StandardCharsets.UTF_8)
-                + "&_csrf=" + URLEncoder.encode(loginPageCsrf(), StandardCharsets.UTF_8);
-        HttpResponse<String> response = httpClient.send(
-                HttpRequest.newBuilder(localUri("/login"))
-                        .timeout(Duration.ofSeconds(10))
-                        .header("Content-Type", "application/x-www-form-urlencoded")
-                        .POST(HttpRequest.BodyPublishers.ofString(form)).build(),
-                HttpResponse.BodyHandlers.ofString());
-        assertEquals(200, response.statusCode(), response.body());
-        assertEquals("CHARRON authentication successful.", response.body());
-        // Authentication rotates the CSRF token; obtain the new token.
-        csrfToken = loginPageCsrf();
+    @AfterEach
+    void tearDown() throws Exception {
+
+        try {
+
+            if (authenticationFixture != null
+                    && authenticationFixture.isAuthenticated()) {
+
+                authenticationFixture.logout();
+
+                Integer activeSessions = jdbcTemplate.queryForObject(
+                        """
+                        SELECT COUNT(*)::integer
+                        FROM public.authentication_sessions
+                        WHERE user_id = ?
+                          AND invalidated_at IS NULL
+                        """,
+                        Integer.class,
+                        userId
+                );
+
+                assertEquals(0, activeSessions);
+            }
+
+        } finally {
+
+            try {
+
+                httpClient.close();
+
+            } finally {
+
+                try {
+
+                    OrganizationTestFixture.deleteOperationalFixtures(
+                            jdbcTemplate,
+                            organizationId
+                    );
+
+                } finally {
+
+                    OrganizationTestFixture.deleteUserFixture(
+                            jdbcTemplate,
+                            userId
+                    );
+                }
+            }
+        }
     }
 
     private Movement movement;

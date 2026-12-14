@@ -248,6 +248,19 @@ case "$STAGE" in
                 [[ "$LIFECYCLE_USER" == "charron_sandbox_lifecycle" ]] ||
                     fail "Unexpected sandbox lifecycle account."
 
+                ISSUER_USER="${CHARRON_DB_ISSUER_USER:?Missing authorization issuer user}"
+
+                validate_role_name "$ISSUER_USER"
+                validate_existing_role "$ISSUER_USER"
+
+                [[ "$ISSUER_USER" == "charron_sandbox_issuer" ]] ||
+                    fail "Unexpected sandbox authorization issuer."
+
+                [[ "$ISSUER_USER" != "$MIGRATION_USER" &&
+                   "$ISSUER_USER" != "$RUNTIME_USER" &&
+                   "$ISSUER_USER" != "$LIFECYCLE_USER" ]] ||
+                    fail "Authorization issuer must be independent."
+
                 LIFECYCLE_PREFIX="sandbox"
 
             else
@@ -291,6 +304,20 @@ case "$STAGE" in
 
             fi
 
+            if [[ "$STAGE" == "sandbox-pre" ]]; then
+
+                ISSUER_PASSWORD="${CHARRON_DB_ISSUER_PASSWORD:?Missing authorization issuer password}"
+
+                validate_password "$ISSUER_PASSWORD"
+
+                [[ "$ISSUER_PASSWORD" != "$MIGRATION_PASSWORD" &&
+                   "$ISSUER_PASSWORD" != "$RUNTIME_PASSWORD" &&
+                   "$ISSUER_PASSWORD" != "$LIFECYCLE_PASSWORD" &&
+                   "$ISSUER_PASSWORD" != "${CHARRON_DB_PASSWORD:?Missing administrative password}" ]] ||
+                    fail "Authorization issuer password must be independent."
+
+            fi
+
             # Pass credentials through standard input rather
             # than exposing them as process arguments.
             {
@@ -317,6 +344,18 @@ case "$STAGE" in
 
             fi
 
+            if [[ "$STAGE" == "sandbox-pre" ]]; then
+
+                {
+                    printf '%s\n' "$ISSUER_PASSWORD"
+                    cat "$SECURITY_DIR/sandbox-authorization-pre-migration.sql"
+                } | admin_psql \
+                    -v issuer_user="$ISSUER_USER" \
+                    -c '\prompt issuer_password' \
+                    -f -
+
+            fi
+
         else
 
             VERSION="$(admin_psql -Atc "
@@ -329,9 +368,9 @@ case "$STAGE" in
             ")"
 
             if [[ "$STAGE" == "sandbox-post" ]]; then
-                EXPECTED_VERSION="52"
+                EXPECTED_VERSION="57"
             else
-                EXPECTED_VERSION="50"
+                EXPECTED_VERSION="56"
             fi
 
             [[ "$VERSION" == "$EXPECTED_VERSION" ]] ||
@@ -349,6 +388,16 @@ case "$STAGE" in
                     -v lifecycle_user="$LIFECYCLE_USER" \
                     -v runtime_user="$RUNTIME_USER" \
                     -f - < "$SECURITY_DIR/${LIFECYCLE_PREFIX}-lifecycle-post-migration.sql"
+
+            fi
+
+            if [[ "$STAGE" == "sandbox-post" ]]; then
+
+                admin_psql \
+                    -v issuer_user="$ISSUER_USER" \
+                    -v runtime_user="$RUNTIME_USER" \
+                    -v lifecycle_user="$LIFECYCLE_USER" \
+                    -f - < "$SECURITY_DIR/sandbox-authorization-post-migration.sql"
 
             fi
 

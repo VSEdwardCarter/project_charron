@@ -5,6 +5,8 @@ import com.charron.api.security.identity.domain.User;
 import com.charron.api.security.authentication.application.PasswordCredentialRepository;
 import com.charron.api.security.organization.application.OrganizationMembershipRepository;
 
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -19,8 +22,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.annotation.Propagation;
 
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,7 +37,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "security-test"})
-@Transactional
 class IndividualRegistrationHttpIntegrationTest {
 
     private static final String PASSWORD =
@@ -47,6 +47,9 @@ class IndividualRegistrationHttpIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private UserRepository userRepository;
@@ -77,6 +80,23 @@ class IndividualRegistrationHttpIntegrationTest {
 
         sourceAddress =
                 "192.0.2." + SOURCE_SEQUENCE.incrementAndGet();
+    }
+
+    @AfterEach
+    void tearDown() {
+
+        if (email == null) {
+            return;
+        }
+
+        userRepository.findByEmail(email)
+                .ifPresent(user ->
+                        OrganizationTestFixture.deleteUserFixture(
+                                jdbcTemplate,
+                                user.id(),
+                                email
+                        )
+                );
     }
 
     @Test

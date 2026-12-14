@@ -139,10 +139,7 @@ public class MovementManifestService {
         return manifest;
     }
 
-    @Transactional(
-            readOnly = true,
-            isolation = Isolation.REPEATABLE_READ
-    )
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManifestFreshnessAssessment assessFreshness(
             UUID organizationId,
             UUID manifestId
@@ -164,7 +161,7 @@ public class MovementManifestService {
                         () -> new ManifestNotFoundException(manifestId)
                 );
 
-        var movement = movementRepository.findById(
+        var movement = movementRepository.findByIdForUpdate(
                 organizationId,
                 persisted.movementId()
         );

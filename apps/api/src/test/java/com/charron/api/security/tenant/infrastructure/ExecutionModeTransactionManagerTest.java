@@ -1,6 +1,7 @@
 package com.charron.api.security.tenant.infrastructure;
 
 import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.sandbox.infrastructure.SandboxTransactionAuthorizer;
 import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.security.tenant.domain.ExecutionMode;
 import com.charron.api.security.tenant.domain.TenantContext;
@@ -315,10 +316,14 @@ class ExecutionModeTransactionManagerTest {
                         ExecutionMode.ORGANIZATION
                 );
 
+        SandboxTransactionAuthorizer sandboxAuthorizer =
+                mock(SandboxTransactionAuthorizer.class);
+
         TenantAwareTransactionManager unavailableSandboxManager =
                 new TenantAwareTransactionManager(
                         sandboxDataSource,
-                        ExecutionMode.SANDBOX
+                        ExecutionMode.SANDBOX,
+                        sandboxAuthorizer
                 );
 
         ExecutionModeTransactionManager routing =
@@ -338,6 +343,7 @@ class ExecutionModeTransactionManagerTest {
         verify(sandboxDataSource).getConnection();
 
         verifyNoInteractions(persistentDataSource);
+        verifyNoInteractions(sandboxAuthorizer);
 
         TenantContextHolder.clear();
 
@@ -348,6 +354,54 @@ class ExecutionModeTransactionManagerTest {
                         persistentManager
                 )
         );
+    }
+
+    @Test
+    void rejectsSandboxManagerWithoutProtectedAuthorizer() {
+
+        javax.sql.DataSource dataSource =
+                mock(javax.sql.DataSource.class);
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> new TenantAwareTransactionManager(
+                        dataSource,
+                        ExecutionMode.SANDBOX
+                )
+        );
+
+        assertEquals(
+                "Sandbox transaction authorization is required",
+                exception.getMessage()
+        );
+
+        verifyNoInteractions(dataSource);
+    }
+
+    @Test
+    void rejectsSandboxAuthorizerForOrganizationManager() {
+
+        javax.sql.DataSource dataSource =
+                mock(javax.sql.DataSource.class);
+
+        SandboxTransactionAuthorizer sandboxAuthorizer =
+                mock(SandboxTransactionAuthorizer.class);
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> new TenantAwareTransactionManager(
+                        dataSource,
+                        ExecutionMode.ORGANIZATION,
+                        sandboxAuthorizer
+                )
+        );
+
+        assertEquals(
+                "Organization transactions cannot use sandbox authorization",
+                exception.getMessage()
+        );
+
+        verifyNoInteractions(dataSource, sandboxAuthorizer);
     }
 
     private void establish(ExecutionMode mode) {

@@ -15,6 +15,12 @@ public class TestDatabaseGuard
     private static final String EXPECTED_CONCURRENCY_URL =
             "jdbc:postgresql://127.0.0.1:5435/charron_test_concurrency";
 
+    private static final String EXPECTED_SANDBOX_URL =
+            "jdbc:postgresql://127.0.0.1:5435/charron_test_sandbox";
+
+    private static final String EXPECTED_SANDBOX_RUNTIME_USER =
+            "charron_test_sandbox_runtime";
+
     private static final String EXPECTED_USER =
             "charron_test";
 
@@ -92,13 +98,13 @@ public class TestDatabaseGuard
             require(
                     environment,
                     "charron.sandbox.datasource.url",
-                    EXPECTED_CONCURRENCY_URL
+                    EXPECTED_SANDBOX_URL
             );
 
             require(
                     environment,
                     "charron.sandbox.datasource.username",
-                    EXPECTED_RUNTIME_USER
+                    EXPECTED_SANDBOX_RUNTIME_USER
             );
 
         } else {

@@ -6,7 +6,7 @@ import com.charron.api.loading.application.LoadingPlanConflictException;
 import com.charron.api.loading.application.LoadingPlanNotFoundException;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -17,19 +17,20 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.READ_OPERATIONAL_DATA;
 
 @RestController
-@RequestMapping(
-        "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/current"
-)
+@RequestMapping({
+        "/api/organizations/{organizationId}/loading-plans/{planId}/arrangement/current",
+        "/api/sandbox/workspaces/{sessionId}/operations/loading-plans/{planId}/arrangement/current"
+})
 public class LoadingPlanCurrentArrangementController {
 
     private final LoadingPlanArrangementService arrangementService;
     private final LoadingPlanArrangementFreshnessService freshnessService;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public LoadingPlanCurrentArrangementController(
             LoadingPlanArrangementService arrangementService,
             LoadingPlanArrangementFreshnessService freshnessService,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
 
         this.arrangementService =
@@ -44,16 +45,28 @@ public class LoadingPlanCurrentArrangementController {
 
     @GetMapping
     public LoadingPlanArrangement getCurrentArrangement(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         LoadingPlanArrangement arrangement =
                 arrangementService.findByLoadingPlanId(

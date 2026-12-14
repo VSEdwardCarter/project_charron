@@ -4,7 +4,7 @@ import com.charron.api.loading.application.InvalidLoadingPlanException;
 import com.charron.api.loading.application.LoadingPlanCargoService;
 import com.charron.api.loading.domain.LoadingPlanCargo;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
@@ -17,17 +17,18 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping(
-        "/api/organizations/{organizationId}/loading-plans/{planId}/cargo"
-)
+@RequestMapping({
+        "/api/organizations/{organizationId}/loading-plans/{planId}/cargo",
+        "/api/sandbox/workspaces/{sessionId}/operations/loading-plans/{planId}/cargo"
+})
 public class LoadingPlanCargoController {
 
     private final LoadingPlanCargoService service;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public LoadingPlanCargoController(
             LoadingPlanCargoService service,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
         this.service = Objects.requireNonNull(service);
         this.authorizationService =
@@ -46,17 +47,29 @@ public class LoadingPlanCargoController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public LoadingPlanCargo addCargo(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId,
             @RequestBody AddCargoRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_LOADING_PLANS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_LOADING_PLANS
+                );
 
         if (request == null
                 || request.cargoId() == null
@@ -77,16 +90,28 @@ public class LoadingPlanCargoController {
 
     @GetMapping
     public List<LoadingPlanCargo> getCargo(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return service.getCargo(
                 organizationId,
@@ -96,18 +121,30 @@ public class LoadingPlanCargoController {
 
     @PutMapping("/{cargoLineId}")
     public LoadingPlanCargo updateQuantity(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId,
             @PathVariable UUID cargoLineId,
             @RequestBody UpdateQuantityRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_LOADING_PLANS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_LOADING_PLANS
+                );
 
         if (request == null || request.quantity() == null) {
 
@@ -127,17 +164,29 @@ public class LoadingPlanCargoController {
     @DeleteMapping("/{cargoLineId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeCargo(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID planId,
             @PathVariable UUID cargoLineId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_LOADING_PLANS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_LOADING_PLANS
+                );
 
         service.removeCargo(
                 organizationId,

@@ -1,10 +1,14 @@
 package com.charron.api.security.authentication.infrastructure;
 
+import com.charron.api.security.authentication.application.AuthenticationSessionService;
 import com.charron.api.security.authentication.application.ExternalIdentityRepository;
+import com.charron.api.security.authentication.domain.AuthenticationInvalidationReason;
+import com.charron.api.security.authentication.domain.AuthenticationSessionIdentity;
 import com.charron.api.security.authentication.domain.ExternalIdentity;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -16,8 +20,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.io.IOException;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.UUID;
 
 @Component
 public class CharronAuthenticationSuccessHandler
@@ -34,12 +40,22 @@ public class CharronAuthenticationSuccessHandler
     private final ExternalIdentityRepository
             externalIdentityRepository;
 
+    private final AuthenticationSessionService
+            authenticationSessionService;
+
     private final SecurityContextLogoutHandler
             logoutHandler = new SecurityContextLogoutHandler();
 
     public CharronAuthenticationSuccessHandler(
-            ExternalIdentityRepository externalIdentityRepository
+            ExternalIdentityRepository externalIdentityRepository,
+            AuthenticationSessionService authenticationSessionService
     ) {
+
+        this.authenticationSessionService =
+                Objects.requireNonNull(
+                        authenticationSessionService,
+                        "Authentication session service is required"
+                );
 
         this.externalIdentityRepository =
                 Objects.requireNonNull(
@@ -90,7 +106,9 @@ public class CharronAuthenticationSuccessHandler
                 instanceof CharronNativePrincipal principal) {
 
             handleNativeAuthentication(
+                    request,
                     response,
+                    authentication,
                     principal
             );
 
@@ -177,6 +195,16 @@ public class CharronAuthenticationSuccessHandler
             return;
         }
 
+        if (!establishAuthenticationSession(
+                request,
+                response,
+                authentication,
+                principal.getUserId(),
+                provider
+        )) {
+            return;
+        }
+
         LOGGER.info(
                 "category=SECURITY event=LOGIN_SUCCESS "
                         + "provider={} userId={} "
@@ -195,9 +223,21 @@ public class CharronAuthenticationSuccessHandler
     }
 
     private void handleNativeAuthentication(
+            HttpServletRequest request,
             HttpServletResponse response,
+            Authentication authentication,
             CharronNativePrincipal principal
     ) throws IOException {
+
+        if (!establishAuthenticationSession(
+                request,
+                response,
+                authentication,
+                principal.getUserId(),
+                "native"
+        )) {
+            return;
+        }
 
         LOGGER.info(
                 "category=SECURITY event=LOGIN_SUCCESS "
@@ -207,6 +247,135 @@ public class CharronAuthenticationSuccessHandler
         );
 
         writeSuccessResponse(response);
+    }
+
+    // ========================================================
+    // Establish persistent authentication session
+    // ========================================================
+
+    private boolean establishAuthenticationSession(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            Authentication authentication,
+            UUID userId,
+            String provider
+    ) throws IOException {
+
+        AuthenticationSessionIdentity registeredIdentity = null;
+
+        try {
+
+            HttpSession session = request.getSession(true);
+
+            var previousIdentity =
+                    AuthenticationSessionBinding.resolve(session);
+
+            if (previousIdentity.isPresent()) {
+
+                boolean invalidated =
+                        authenticationSessionService.invalidate(
+                                previousIdentity.get(),
+                                AuthenticationInvalidationReason
+                                        .AUTHENTICATION_REPLACED
+                        );
+
+                if (!invalidated) {
+                    throw new IllegalStateException(
+                            "Previous authentication invalidation failed"
+                    );
+                }
+
+                AuthenticationSessionBinding.clear(session);
+            }
+
+            registeredIdentity =
+                    authenticationSessionService.register(userId);
+
+            AuthenticationSessionBinding.bind(
+                    session,
+                    registeredIdentity
+            );
+
+            return true;
+
+        } catch (RuntimeException exception) {
+
+            LOGGER.error(
+                    "category=SECURITY "
+                            + "event=AUTHENTICATION_SESSION_ESTABLISHMENT_EXCEPTION "
+                            + "provider={} exceptionType={} sqlState={}",
+                    provider,
+                    exception.getClass().getSimpleName(),
+                    resolveSqlState(exception)
+            );
+
+            if (registeredIdentity != null) {
+
+                invalidateFailedAuthentication(
+                        registeredIdentity
+                );
+            }
+
+            rejectAuthentication(
+                    request,
+                    response,
+                    authentication,
+                    provider,
+                    "AUTHENTICATION_SESSION_ESTABLISHMENT_FAILURE"
+            );
+
+            return false;
+        }
+    }
+
+    private static String resolveSqlState(
+            Throwable exception
+    ) {
+
+        Throwable cause = exception;
+
+        while (cause != null) {
+
+            if (cause instanceof SQLException sqlException) {
+
+                return sqlException.getSQLState();
+            }
+
+            cause = cause.getCause();
+        }
+
+        return "NOT_APPLICABLE";
+    }
+
+    private void invalidateFailedAuthentication(
+            AuthenticationSessionIdentity identity
+    ) {
+
+        try {
+
+            boolean invalidated =
+                    authenticationSessionService.invalidate(
+                            identity,
+                            AuthenticationInvalidationReason.ADMINISTRATIVE
+                    );
+
+            if (!invalidated) {
+
+                LOGGER.error(
+                        "category=SECURITY "
+                                + "event=AUTHENTICATION_CLEANUP_FAILURE"
+                );
+            }
+
+        } catch (RuntimeException exception) {
+
+            LOGGER.error(
+                    "category=SECURITY "
+                            + "event=AUTHENTICATION_CLEANUP_FAILURE "
+                            + "exceptionType={}",
+                    exception.getClass().getSimpleName()
+            );
+        }
     }
 
     private void writeSuccessResponse(
@@ -233,6 +402,22 @@ public class CharronAuthenticationSuccessHandler
             String provider,
             String reason
     ) throws IOException {
+
+        try {
+
+            AuthenticationSessionBinding.resolve(
+                    request.getSession(false)
+            ).ifPresent(this::invalidateFailedAuthentication);
+
+        } catch (RuntimeException exception) {
+
+            LOGGER.error(
+                    "category=SECURITY "
+                            + "event=AUTHENTICATION_CLEANUP_FAILURE "
+                            + "exceptionType={}",
+                    exception.getClass().getSimpleName()
+            );
+        }
 
         logoutHandler.logout(
                 request,

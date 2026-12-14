@@ -117,15 +117,6 @@ class MovementDispatchAuthorizationServiceTest {
         );
 
         when(
-                movementRepository.findById(
-                        organizationId,
-                        movementId
-                )
-        ).thenReturn(
-                Optional.of(movement)
-        );
-
-        when(
                 movementRepository.findOperationalRevision(
                         organizationId,
                         movementId
@@ -902,7 +893,7 @@ class MovementDispatchAuthorizationServiceTest {
     void rejectsReviewContextForUnknownMovement() {
 
         when(
-                movementRepository.findById(organizationId, movementId)
+                movementRepository.findByIdForUpdate(organizationId, movementId)
         ).thenReturn(Optional.empty());
 
         assertThrows(
@@ -970,7 +961,7 @@ class MovementDispatchAuthorizationServiceTest {
     void rejectsHistoryRequestForUnknownMovement() {
 
         when(
-                movementRepository.findById(organizationId, movementId)
+                movementRepository.findByIdForUpdate(organizationId, movementId)
         ).thenReturn(Optional.empty());
 
         assertThrows(

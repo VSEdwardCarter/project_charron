@@ -1,5 +1,6 @@
 package com.charron.api.security.tenant.infrastructure;
 
+import com.charron.api.support.SandboxWorkspaceTestFixture;
 import com.charron.api.security.organization.domain.OrganizationRole;
 import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.security.tenant.domain.ExecutionMode;
@@ -42,7 +43,10 @@ class RuntimeSandboxDatabaseRoutingTest {
             "charron_test";
 
     private static final String SANDBOX_DATABASE =
-            "charron_test_concurrency";
+            "charron_test_sandbox";
+
+    private static final String SANDBOX_RUNTIME_USER =
+            "charron_test_sandbox_runtime";
 
     private static final String RUNTIME_USER =
             "charron_test_runtime";
@@ -66,6 +70,8 @@ class RuntimeSandboxDatabaseRoutingTest {
 
     private TenantContext sandboxContext;
 
+    private SandboxWorkspaceTestFixture sandboxWorkspace;
+
     @BeforeEach
     void setUp() {
 
@@ -84,14 +90,21 @@ class RuntimeSandboxDatabaseRoutingTest {
         organizationContext =
                 createContext(ExecutionMode.ORGANIZATION);
 
-        sandboxContext =
-                createContext(ExecutionMode.SANDBOX);
+        sandboxWorkspace =
+                SandboxWorkspaceTestFixture.provisionAuthorized();
+
+        sandboxContext = sandboxWorkspace.context();
     }
 
     @AfterEach
     void tearDown() {
 
         TenantContextHolder.clear();
+
+        if (sandboxWorkspace != null) {
+
+            sandboxWorkspace.close();
+        }
     }
 
     // ========================================================
@@ -147,7 +160,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void routesSandboxTransactionsToSeparateDatabase() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(status -> {
 
@@ -157,7 +170,7 @@ class RuntimeSandboxDatabaseRoutingTest {
             );
 
             assertEquals(
-                    RUNTIME_USER,
+                    SANDBOX_RUNTIME_USER,
                     databaseUser(operationalJdbc)
             );
 
@@ -199,7 +212,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void sandboxRequiredPropagationReusesConnection() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(outer -> {
 
@@ -231,7 +244,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void sandboxRequiresNewPreservesOuterTransaction() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         TransactionTemplate requiresNew = transaction();
 
@@ -274,7 +287,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void sandboxReadOnlyTransactionPreservesReadOnlyMode() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         TransactionTemplate readOnly = transaction();
 
@@ -304,7 +317,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void rejectsPersistentAccessDuringSandboxTransaction() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(status -> {
 
@@ -323,7 +336,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void rejectsSandboxAccessWithoutTransaction() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         assertThrows(
                 IllegalTransactionStateException.class,
@@ -334,7 +347,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void rejectsOrganizationSwitchDuringSandboxTransaction() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(status -> {
 
@@ -369,9 +382,7 @@ class RuntimeSandboxDatabaseRoutingTest {
 
                 TenantContextHolder.clear();
 
-                TenantContextHolder.establish(
-                        sandboxContext
-                );
+                TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
             }
 
             assertEquals(
@@ -390,9 +401,7 @@ class RuntimeSandboxDatabaseRoutingTest {
 
             TenantContextHolder.clear();
 
-            TenantContextHolder.establish(
-                    sandboxContext
-            );
+            TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
             try {
 
@@ -429,7 +438,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void rejectsPersistentAccessAfterSandboxContextCleared() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(status -> {
 
@@ -449,9 +458,7 @@ class RuntimeSandboxDatabaseRoutingTest {
 
             } finally {
 
-                TenantContextHolder.establish(
-                        sandboxContext
-                );
+                TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
             }
         });
     }
@@ -463,7 +470,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void permitsOrganizationTransactionAfterSandboxCommit() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(status -> {
 
@@ -479,7 +486,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void permitsOrganizationTransactionAfterSandboxRollback() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(status -> {
 
@@ -497,7 +504,7 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void permitsOrganizationTransactionAfterSandboxException() {
 
-        TenantContextHolder.establish(sandboxContext);
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         assertThrows(
                 IllegalArgumentException.class,
@@ -524,14 +531,11 @@ class RuntimeSandboxDatabaseRoutingTest {
     @Test
     void sandboxCommitPersistsTransactionalWrite() {
 
-        TenantContextHolder.establish(sandboxContext);
+        UUID cargoId = UUID.randomUUID();
+
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(outer -> {
-
-            operationalJdbc.execute(
-                    "CREATE TEMP TABLE sandbox_commit_probe "
-                            + "(value INTEGER) ON COMMIT DROP"
-            );
 
             TransactionTemplate nested = transaction();
 
@@ -541,18 +545,17 @@ class RuntimeSandboxDatabaseRoutingTest {
 
             nested.executeWithoutResult(inner -> {
 
-                operationalJdbc.update(
-                        "INSERT INTO sandbox_commit_probe VALUES (?)",
-                        100
+                assertTrue(inner.hasSavepoint());
+
+                insertSandboxCargo(
+                        cargoId,
+                        "Sandbox Commit Probe"
                 );
             });
 
             assertEquals(
-                    100,
-                    operationalJdbc.queryForObject(
-                            "SELECT value FROM sandbox_commit_probe",
-                            Integer.class
-                    )
+                    "Sandbox Commit Probe",
+                    cargoName(cargoId)
             );
 
             assertEquals(
@@ -561,24 +564,42 @@ class RuntimeSandboxDatabaseRoutingTest {
             );
         });
 
+        // Verify persistence in a separate transaction.
+
+        transaction().executeWithoutResult(status -> {
+
+            assertEquals(
+                    "Sandbox Commit Probe",
+                    cargoName(cargoId)
+            );
+        });
+
         assertOrganizationRecovery();
+
+        // The committed sandbox record must not exist
+        // in the persistent database.
+
+        transaction().executeWithoutResult(status -> {
+
+            assertEquals(
+                    0,
+                    cargoCount(cargoId)
+            );
+        });
     }
 
     @Test
     void sandboxNestedRollbackRevertsTransactionalWrite() {
 
-        TenantContextHolder.establish(sandboxContext);
+        UUID cargoId = UUID.randomUUID();
+
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
 
         transaction().executeWithoutResult(outer -> {
 
-            operationalJdbc.execute(
-                    "CREATE TEMP TABLE sandbox_rollback_probe "
-                            + "(value INTEGER) ON COMMIT DROP"
-            );
-
-            operationalJdbc.update(
-                    "INSERT INTO sandbox_rollback_probe VALUES (?)",
-                    100
+            insertSandboxCargo(
+                    cargoId,
+                    "Original Cargo"
             );
 
             TransactionTemplate nested = transaction();
@@ -591,32 +612,461 @@ class RuntimeSandboxDatabaseRoutingTest {
 
                 assertTrue(inner.hasSavepoint());
 
-                operationalJdbc.update(
-                        "UPDATE sandbox_rollback_probe SET value = ?",
-                        200
+                assertEquals(
+                        1,
+                        operationalJdbc.update("""
+                                UPDATE public.cargo
+                                SET name = ?
+                                WHERE id = ?
+                                """,
+                                "Modified Cargo",
+                                cargoId
+                        )
                 );
 
                 assertEquals(
-                        200,
-                        operationalJdbc.queryForObject(
-                                "SELECT value FROM sandbox_rollback_probe",
-                                Integer.class
-                        )
+                        "Modified Cargo",
+                        cargoName(cargoId)
                 );
 
                 inner.setRollbackOnly();
             });
 
             assertEquals(
-                    100,
-                    operationalJdbc.queryForObject(
-                            "SELECT value FROM sandbox_rollback_probe",
-                            Integer.class
-                    )
+                    "Original Cargo",
+                    cargoName(cargoId)
+            );
+        });
+
+        transaction().executeWithoutResult(status -> {
+
+            assertEquals(
+                    "Original Cargo",
+                    cargoName(cargoId)
             );
         });
 
         assertOrganizationRecovery();
+    }
+
+    @Test
+    void sandboxRollbackDiscardsTransactionalWrite() {
+
+        UUID cargoId = UUID.randomUUID();
+
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
+
+        transaction().executeWithoutResult(status -> {
+
+            insertSandboxCargo(
+                    cargoId,
+                    "Sandbox Rollback Probe"
+            );
+
+            assertEquals(1, cargoCount(cargoId));
+
+            status.setRollbackOnly();
+        });
+
+        transaction().executeWithoutResult(status -> {
+
+            assertEquals(0, cargoCount(cargoId));
+        });
+
+        assertOrganizationRecovery();
+    }
+
+    private void insertSandboxCargo(
+            UUID cargoId,
+            String name
+    ) {
+
+        assertEquals(
+                1,
+                operationalJdbc.update("""
+                        INSERT INTO public.cargo (
+                            id,
+                            name,
+                            organization_id
+                        )
+                        VALUES (?, ?, ?)
+                        """,
+                        cargoId,
+                        name,
+                        sandboxContext.organizationId()
+                )
+        );
+    }
+
+    private String cargoName(UUID cargoId) {
+
+        return operationalJdbc.queryForObject("""
+                SELECT name
+                FROM public.cargo
+                WHERE id = ?
+                """,
+                String.class,
+                cargoId
+        );
+    }
+
+    private int cargoCount(UUID cargoId) {
+
+        return operationalJdbc.queryForObject("""
+                SELECT COUNT(*)::integer
+                FROM public.cargo
+                WHERE id = ?
+                """,
+                Integer.class,
+                cargoId
+        );
+    }
+
+    // ========================================================
+    // Sandbox authorization enforcement
+    // ========================================================
+
+    @Test
+    void rejectsUnprovisionedSandboxWorkspace() {
+
+        assertSandboxAdmissionDenied(
+                createContext(ExecutionMode.SANDBOX)
+        );
+    }
+
+    @Test
+    void rejectsIncorrectSandboxUser() {
+
+        assertSandboxAdmissionDenied(
+                new TenantContext(
+                        UUID.randomUUID(),
+                        sandboxContext.organizationId(),
+                        sandboxContext.membershipId(),
+                        OrganizationRole.OPERATOR,
+                        Set.of(),
+                        ExecutionMode.SANDBOX
+                )
+        );
+    }
+
+    @Test
+    void rejectsIncorrectSandboxOrganization() {
+
+        assertSandboxAdmissionDenied(
+                new TenantContext(
+                        sandboxContext.userId(),
+                        UUID.randomUUID(),
+                        sandboxContext.membershipId(),
+                        OrganizationRole.OPERATOR,
+                        Set.of(),
+                        ExecutionMode.SANDBOX
+                )
+        );
+    }
+
+    @Test
+    void rejectsIncorrectSandboxMembership() {
+
+        assertSandboxAdmissionDenied(
+                new TenantContext(
+                        sandboxContext.userId(),
+                        sandboxContext.organizationId(),
+                        UUID.randomUUID(),
+                        OrganizationRole.OPERATOR,
+                        Set.of(),
+                        ExecutionMode.SANDBOX
+                )
+        );
+    }
+
+    @Test
+    void rejectsExpiredSandboxWorkspaceBeforeCleanup() {
+
+        UUID cargoId = UUID.randomUUID();
+
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
+
+        // Confirm that the workspace is initially authorized.
+
+        transaction().executeWithoutResult(status -> {
+
+            insertSandboxCargo(
+                    cargoId,
+                    "Expiration Test Cargo"
+            );
+
+            assertEquals(1, cargoCount(cargoId));
+        });
+
+        TenantContextHolder.clear();
+
+        // Expire the workspace without terminating it.
+
+        sandboxWorkspace.expire();
+
+        // Admission must fail independently of cleanup.
+
+        assertSandboxAdmissionDenied(sandboxContext);
+    }
+
+    @Test
+    void rejectsTerminatedSandboxWorkspace() {
+
+        sandboxWorkspace.close();
+
+        assertSandboxAdmissionDenied(sandboxContext);
+    }
+
+    @Test
+    void rejectsUnsupportedSandboxIsolationLevel() {
+
+        TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
+
+        TransactionTemplate repeatableRead = transaction();
+
+        repeatableRead.setIsolationLevel(
+                TransactionDefinition.ISOLATION_REPEATABLE_READ
+        );
+
+        var failure = assertThrows(
+                org.springframework.transaction
+                        .CannotCreateTransactionException.class,
+                () -> repeatableRead.executeWithoutResult(
+                        status -> fail(
+                                "Unsupported transaction must not execute"
+                        )
+                )
+        );
+
+        assertAdmissionSqlState("25000", failure);
+
+        assertOrganizationRecovery();
+    }
+
+    private void assertSandboxAdmissionDenied(
+            TenantContext context
+    ) {
+
+        var original = sandboxWorkspace.authorization();
+
+        var presented = new com.charron.api.security.sandbox.domain
+                .SandboxAuthorizationContext(
+                        original.authenticationIdentity(),
+                        original.sessionId(),
+                        context.userId(),
+                        context.organizationId(),
+                        context.membershipId()
+                );
+
+        TenantContextHolder.establish(context, presented);
+
+        var failure = assertThrows(
+                org.springframework.transaction
+                        .CannotCreateTransactionException.class,
+                () -> transaction().executeWithoutResult(
+                        status -> fail(
+                                "Unauthorized transaction must not execute"
+                        )
+                )
+        );
+
+        assertAdmissionSqlState("42501", failure);
+
+        assertOrganizationRecovery();
+    }
+
+    private void assertAdmissionSqlState(
+            String expected,
+            Throwable failure
+    ) {
+
+        Throwable current = failure;
+
+        while (current != null) {
+
+            if (current instanceof java.sql.SQLException sqlException) {
+
+                assertEquals(
+                        expected,
+                        sqlException.getSQLState()
+                );
+
+                return;
+            }
+
+            current = current.getCause();
+        }
+
+        fail("Expected SQL exception was not found", failure);
+    }
+
+    // ========================================================
+    // Cross-workspace isolation
+    // ========================================================
+
+    @Test
+    void isolatesIndependentSandboxWorkspaces() {
+
+        UUID firstCargoId = UUID.randomUUID();
+        UUID secondCargoId = UUID.randomUUID();
+
+        try (var secondWorkspace =
+                     SandboxWorkspaceTestFixture.provisionAuthorized()) {
+
+            TenantContext secondContext =
+                    secondWorkspace.context();
+
+            try {
+
+                TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
+
+                transaction().executeWithoutResult(status -> {
+
+                    insertSandboxCargo(
+                            firstCargoId,
+                            "First Workspace Cargo"
+                    );
+                });
+
+                TenantContextHolder.clear();
+
+                TenantContextHolder.establish(
+                        secondContext,
+                        secondWorkspace.authorization()
+                );
+
+                transaction().executeWithoutResult(status -> {
+
+                    assertEquals(
+                            1,
+                            operationalJdbc.update("""
+                                    INSERT INTO public.cargo (
+                                        id,
+                                        name,
+                                        organization_id
+                                    )
+                                    VALUES (?, ?, ?)
+                                    """,
+                                    secondCargoId,
+                                    "Second Workspace Cargo",
+                                    secondContext.organizationId()
+                            )
+                    );
+
+                    assertEquals(1, cargoCount(secondCargoId));
+
+                    assertForeignCargoInaccessible(firstCargoId);
+                });
+
+                assertCrossWorkspaceInsertDenied(
+                        sandboxContext.organizationId()
+                );
+
+                TenantContextHolder.clear();
+
+                TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
+
+                transaction().executeWithoutResult(status -> {
+
+                    assertEquals(
+                            "First Workspace Cargo",
+                            cargoName(firstCargoId)
+                    );
+
+                    assertForeignCargoInaccessible(secondCargoId);
+                });
+
+                assertCrossWorkspaceInsertDenied(
+                        secondContext.organizationId()
+                );
+
+                TenantContextHolder.clear();
+
+                secondWorkspace.close();
+
+                // Terminating one workspace must not
+                // remove or invalidate another workspace.
+
+                TenantContextHolder.establish(sandboxContext, sandboxWorkspace.authorization());
+
+                transaction().executeWithoutResult(status -> {
+
+                    assertEquals(
+                            "First Workspace Cargo",
+                            cargoName(firstCargoId)
+                    );
+                });
+
+                assertSandboxAdmissionDeniedAfterContextClear(
+                        secondContext
+                );
+
+            } finally {
+
+                TenantContextHolder.clear();
+            }
+        }
+    }
+
+    private void assertForeignCargoInaccessible(UUID cargoId) {
+
+        assertEquals(0, cargoCount(cargoId));
+
+        assertEquals(
+                0,
+                operationalJdbc.update("""
+                        UPDATE public.cargo
+                        SET name = 'Unauthorized Modification'
+                        WHERE id = ?
+                        """,
+                        cargoId
+                )
+        );
+
+        assertEquals(
+                0,
+                operationalJdbc.update("""
+                        DELETE FROM public.cargo
+                        WHERE id = ?
+                        """,
+                        cargoId
+                )
+        );
+    }
+
+    private void assertCrossWorkspaceInsertDenied(
+            UUID foreignOrganizationId
+    ) {
+
+        var failure = assertThrows(
+                org.springframework.dao.DataAccessException.class,
+                () -> transaction().executeWithoutResult(status -> {
+
+                    operationalJdbc.update("""
+                            INSERT INTO public.cargo (
+                                id,
+                                name,
+                                organization_id
+                            )
+                            VALUES (?, ?, ?)
+                            """,
+                            UUID.randomUUID(),
+                            "Unauthorized Cargo",
+                            foreignOrganizationId
+                    );
+                })
+        );
+
+        assertAdmissionSqlState("42501", failure);
+    }
+
+    private void assertSandboxAdmissionDeniedAfterContextClear(
+            TenantContext context
+    ) {
+
+        TenantContextHolder.clear();
+
+        assertSandboxAdmissionDenied(context);
     }
 
     // ========================================================

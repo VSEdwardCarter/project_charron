@@ -1,5 +1,6 @@
 package com.charron.api.config;
 
+import com.charron.api.security.sandbox.infrastructure.SandboxTransactionAuthorizer;
 import com.charron.api.security.tenant.domain.ExecutionMode;
 import com.charron.api.security.tenant.infrastructure.ExecutionModeJdbcTemplate;
 import com.charron.api.security.tenant.infrastructure.ExecutionModeTransactionManager;
@@ -112,12 +113,14 @@ public class CharronDataSourceConfig {
     )
     public TenantAwareTransactionManager sandboxTransactionManager(
             @Qualifier("sandboxDataSource")
-            HikariDataSource dataSource
+            HikariDataSource dataSource,
+            SandboxTransactionAuthorizer sandboxAuthorizer
     ) {
 
         return new TenantAwareTransactionManager(
                 dataSource,
-                ExecutionMode.SANDBOX
+                ExecutionMode.SANDBOX,
+                sandboxAuthorizer
         );
     }
 

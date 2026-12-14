@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataAccessException;
+import java.sql.SQLException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -101,6 +103,10 @@ class ManifestFreshnessSnapshotConsistencyTest {
 
         transaction.executeWithoutResult(status -> {
 
+            jdbcTemplate.execute(
+                    "SET LOCAL lock_timeout = '500ms'"
+            );
+
             int updated = jdbcTemplate.update(
                     """
                     UPDATE movements
@@ -161,6 +167,16 @@ class ManifestFreshnessSnapshotConsistencyTest {
         );
     }
 
+    private String visibleDestination(
+            MovementManifest manifest
+    ) {
+
+        return movementRepository.findById(
+                organizationId,
+                manifest.movementId()
+        ).orElseThrow().destination();
+    }
+
     @Test
     void repeatableReadPreservesOriginalSnapshot() {
 
@@ -174,26 +190,15 @@ class ManifestFreshnessSnapshotConsistencyTest {
 
         reader.executeWithoutResult(status -> {
 
-            assertCurrent(manifest);
+            assertEquals("Dallas, TX", visibleDestination(manifest));
 
             updateDestinationIndependently(
                     manifest.movementId(),
                     "Houston, TX"
             );
 
-            assertCurrent(manifest);
-            assertCurrent(manifest);
-
-            Movement visibleMovement =
-                    movementRepository.findById(
-                            organizationId,
-                            manifest.movementId()
-                    ).orElseThrow();
-
-            assertEquals(
-                    "Dallas, TX",
-                    visibleMovement.destination()
-            );
+            assertEquals("Dallas, TX", visibleDestination(manifest));
+            assertEquals("Dallas, TX", visibleDestination(manifest));
         });
 
         assertDestinationStale(manifest);
@@ -212,26 +217,17 @@ class ManifestFreshnessSnapshotConsistencyTest {
 
         reader.executeWithoutResult(status -> {
 
-            assertCurrent(manifest);
+            assertEquals("Dallas, TX", visibleDestination(manifest));
 
             updateDestinationIndependently(
                     manifest.movementId(),
                     "Houston, TX"
             );
 
-            assertDestinationStale(manifest);
-
-            Movement visibleMovement =
-                    movementRepository.findById(
-                            organizationId,
-                            manifest.movementId()
-                    ).orElseThrow();
-
-            assertEquals(
-                    "Houston, TX",
-                    visibleMovement.destination()
-            );
+            assertEquals("Houston, TX", visibleDestination(manifest));
         });
+
+        assertDestinationStale(manifest);
     }
 
     @Test
@@ -264,20 +260,42 @@ class ManifestFreshnessSnapshotConsistencyTest {
         TransactionTemplate reader =
                 readTransaction(
                         TransactionDefinition
-                                .ISOLATION_REPEATABLE_READ
+                                .ISOLATION_READ_COMMITTED
                 );
+
+        reader.setReadOnly(false);
 
         reader.executeWithoutResult(status -> {
 
             assertCurrent(manifest);
 
-            updateDestinationIndependently(
-                    manifest.movementId(),
-                    "Houston, TX"
+            DataAccessException exception = assertThrows(
+                    DataAccessException.class,
+                    () -> updateDestinationIndependently(
+                            manifest.movementId(),
+                            "Houston, TX"
+                    )
             );
 
+            SQLException sqlException = assertInstanceOf(
+                    SQLException.class,
+                    exception.getMostSpecificCause()
+            );
+
+            assertEquals("55P03", sqlException.getSQLState());
+
             assertCurrent(manifest);
+
+            assertEquals(
+                    "Dallas, TX",
+                    visibleDestination(manifest)
+            );
         });
+
+        updateDestinationIndependently(
+                manifest.movementId(),
+                "Houston, TX"
+        );
 
         assertDestinationStale(manifest);
 

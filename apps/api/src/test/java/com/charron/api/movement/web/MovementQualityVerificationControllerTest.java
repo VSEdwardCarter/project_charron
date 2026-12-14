@@ -1,6 +1,10 @@
 package com.charron.api.movement.web;
 
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.TenantContext;
+import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -39,10 +43,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class MovementQualityVerificationControllerTest {
 
     private final UUID organizationId = UUID.randomUUID();
-    private final OrganizationAuthorizationService authorizationService =
-            mock(OrganizationAuthorizationService.class);
+    private final OperationalAuthorizationService authorizationService =
+            mock(OperationalAuthorizationService.class);
     @AfterEach
     void clearSecurityContext() {
+        TenantContextHolder.clear();
         SecurityContextHolder.clearContext();
     }
 
@@ -76,6 +81,25 @@ class MovementQualityVerificationControllerTest {
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(
                         new CharronNativePrincipal(reviewerId), null, List.of()));
+
+        TenantContextHolder.establish(
+                new TenantContext(
+                        reviewerId,
+                        organizationId,
+                        UUID.randomUUID(),
+                        OrganizationRole.OWNER,
+                        java.util.EnumSet.allOf(
+                                OrganizationPermission.class
+                        )
+                )
+        );
+
+        when(authorizationService.requirePermission(
+                any(CharronNativePrincipal.class),
+                eq(organizationId),
+                isNull(),
+                any(OrganizationPermission.class)
+        )).thenReturn(organizationId);
 
         mockMvc = MockMvcBuilders
                 .standaloneSetup(

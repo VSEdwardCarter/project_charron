@@ -1,6 +1,8 @@
 package com.charron.api.movement.web;
 
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+
+import static com.charron.api.security.organization.domain.OrganizationPermission.READ_OPERATIONAL_DATA;
 import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import com.charron.api.movement.application.DispatchAssessment;
 import com.charron.api.movement.application.DispatchAssessmentService;
@@ -18,8 +20,8 @@ import static org.mockito.Mockito.*;
 class DispatchAssessmentControllerTest {
 
     private final UUID organizationId = UUID.randomUUID();
-    private final OrganizationAuthorizationService authorizationService =
-            mock(OrganizationAuthorizationService.class);
+    private final OperationalAuthorizationService authorizationService =
+            mock(OperationalAuthorizationService.class);
     private final CharronNativePrincipal principal = new CharronNativePrincipal(UUID.randomUUID());
 
 
@@ -35,6 +37,13 @@ class DispatchAssessmentControllerTest {
         controller = new DispatchAssessmentController(service, authorizationService);
         exceptionHandler = new MovementExceptionHandler();
         movementId = UUID.randomUUID();
+
+        when(authorizationService.requirePermission(
+                principal,
+                organizationId,
+                null,
+                READ_OPERATIONAL_DATA
+        )).thenReturn(organizationId);
     }
 
 
@@ -48,7 +57,7 @@ class DispatchAssessmentControllerTest {
         when(service.assess(organizationId, movementId))
                 .thenReturn(assessment);
 
-        DispatchAssessment response = controller.assess(organizationId, principal, movementId);
+        DispatchAssessment response = controller.assess(organizationId, null, principal, movementId);
 
         assertEquals(movementId, response.movementId());
         assertTrue(response.findings().isEmpty());
@@ -74,7 +83,7 @@ class DispatchAssessmentControllerTest {
                 .thenReturn(assessment);
 
         DispatchAssessment response =
-                controller.assess(organizationId, principal, movementId);
+                controller.assess(organizationId, null, principal, movementId);
 
         assertEquals(movementId, response.movementId());
         assertTrue(response.hasBlockingFindings());
@@ -96,8 +105,79 @@ class DispatchAssessmentControllerTest {
 
         assertThrows(
                 MovementNotFoundException.class,
-                () -> controller.assess(organizationId, principal, movementId)
+                () -> controller.assess(organizationId, null, principal, movementId)
         );
+    }
+
+    @Test
+    void usesAuthoritativeSandboxOrganization() {
+
+        UUID sessionId = UUID.randomUUID();
+        UUID syntheticOrganizationId = UUID.randomUUID();
+
+        when(authorizationService.requirePermission(
+                principal,
+                null,
+                sessionId,
+                READ_OPERATIONAL_DATA
+        )).thenReturn(syntheticOrganizationId);
+
+        DispatchAssessment assessment =
+                new DispatchAssessment(
+                        movementId,
+                        List.of()
+                );
+
+        when(service.assess(
+                syntheticOrganizationId,
+                movementId
+        )).thenReturn(assessment);
+
+        assertEquals(
+                assessment,
+                controller.assess(
+                        null,
+                        sessionId,
+                        principal,
+                        movementId
+                )
+        );
+
+        verify(service).assess(
+                syntheticOrganizationId,
+                movementId
+        );
+
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void rejectsUnauthorizedSandboxAssessment() {
+
+        UUID sessionId = UUID.randomUUID();
+
+        when(authorizationService.requirePermission(
+                principal,
+                null,
+                sessionId,
+                READ_OPERATIONAL_DATA
+        )).thenThrow(
+                new org.springframework.security.access.AccessDeniedException(
+                        "Sandbox access denied"
+                )
+        );
+
+        assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> controller.assess(
+                        null,
+                        sessionId,
+                        principal,
+                        movementId
+                )
+        );
+
+        verifyNoInteractions(service);
     }
 
     @Test

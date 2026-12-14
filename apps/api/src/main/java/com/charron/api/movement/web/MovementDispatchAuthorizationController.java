@@ -7,7 +7,8 @@ import com.charron.api.movement.application.MovementDispatchAuthorizationService
 import com.charron.api.movement.application.MovementNotFoundException;
 import com.charron.api.movement.domain.MovementDispatchAuthorization;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
@@ -21,39 +22,46 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping(
+@RequestMapping({
         "/api/organizations/{organizationId}/movements/{movementId}"
+                + "/dispatch-authorization",
+        "/api/sandbox/workspaces/{sessionId}/operations/movements/{movementId}"
                 + "/dispatch-authorization"
-)
+})
 public class MovementDispatchAuthorizationController {
 
     private final MovementDispatchAuthorizationService authorizationService;
-    private final OrganizationAuthorizationService organizationAuthorizationService;
+    private final OperationalAuthorizationService operationalAuthorizationService;
 
     public MovementDispatchAuthorizationController(
             MovementDispatchAuthorizationService authorizationService,
-            OrganizationAuthorizationService organizationAuthorizationService
+            OperationalAuthorizationService operationalAuthorizationService
     ) {
 
         this.authorizationService =
                 Objects.requireNonNull(authorizationService);
 
-        this.organizationAuthorizationService =
-                Objects.requireNonNull(organizationAuthorizationService);
+        this.operationalAuthorizationService =
+                Objects.requireNonNull(operationalAuthorizationService);
     }
 
     @GetMapping("/context")
     public AuthorizationContextResponse getContext(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
 
-        organizationAuthorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                operationalAuthorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         DispatchAuthorizationContext context =
                 authorizationService.getReviewContext(
@@ -66,16 +74,21 @@ public class MovementDispatchAuthorizationController {
 
     @GetMapping("/history")
     public List<MovementDispatchAuthorization> getHistory(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
 
-        organizationAuthorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                operationalAuthorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return authorizationService.getHistory(
                 organizationId,
@@ -86,17 +99,22 @@ public class MovementDispatchAuthorizationController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MovementDispatchAuthorization authorize(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @RequestBody AuthorizationRequest request
     ) {
 
-        organizationAuthorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_MOVEMENTS
-        );
+        UUID organizationId =
+                operationalAuthorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_MOVEMENTS
+                );
 
         if (request.expectedManifestId() == null) {
 
@@ -119,7 +137,7 @@ public class MovementDispatchAuthorizationController {
                 organizationId,
                 movementId,
                 request.expectedManifestId(),
-                principal.getUserId(),
+                TenantContextHolder.requireContext().userId(),
                 request.expectedOperationalRevision(),
                 request.remarks()
         );

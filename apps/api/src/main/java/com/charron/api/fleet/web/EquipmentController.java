@@ -7,7 +7,7 @@ import com.charron.api.fleet.application.EquipmentRegistrationService;
 import com.charron.api.fleet.application.EquipmentRepository;
 import com.charron.api.fleet.domain.*;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,19 +23,22 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping("/api/organizations/{organizationId}/equipment")
+@RequestMapping({
+        "/api/organizations/{organizationId}/equipment",
+        "/api/sandbox/workspaces/{sessionId}/operations/equipment"
+})
 public class EquipmentController {
 
     private final EquipmentRepository equipmentRepository;
     private final EquipmentConfigurationRepository configurationRepository;
     private final EquipmentRegistrationService registrationService;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public EquipmentController(
             EquipmentRepository equipmentRepository,
             EquipmentConfigurationRepository configurationRepository,
             EquipmentRegistrationService registrationService,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
         this.equipmentRepository = equipmentRepository;
         this.configurationRepository = configurationRepository;
@@ -46,15 +49,27 @@ public class EquipmentController {
     @GetMapping
     @Transactional(readOnly = true)
     public List<EquipmentResponse> findAll(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return equipmentRepository.findAllIdentities(organizationId)
                 .stream()
@@ -65,16 +80,28 @@ public class EquipmentController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public EquipmentResponse register(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @RequestBody EquipmentRegistrationRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         Equipment equipment = registrationService.register(
                 organizationId,
@@ -89,16 +116,28 @@ public class EquipmentController {
     @GetMapping("/{id}/specifications")
     @Transactional(readOnly = true)
     public ResponseEntity<EquipmentSpecificationsResponse> findSpecifications(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireEquipment(organizationId, id);
 
@@ -113,17 +152,29 @@ public class EquipmentController {
     @PutMapping("/{id}/specifications")
     @Transactional
     public EquipmentSpecificationsResponse saveSpecifications(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @RequestBody EquipmentSpecificationsRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireEquipment(organizationId, id);
 
@@ -185,16 +236,28 @@ public class EquipmentController {
     @GetMapping("/{id}/capabilities")
     @Transactional(readOnly = true)
     public ResponseEntity<Set<EquipmentCapability>> findCapabilities(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireEquipment(organizationId, id);
 
@@ -210,17 +273,29 @@ public class EquipmentController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public void addCapability(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @RequestBody EquipmentCapabilityRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireEquipment(organizationId, id);
 
@@ -250,17 +325,29 @@ public class EquipmentController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
     public void removeCapability(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @PathVariable EquipmentCapability capability
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireEquipment(organizationId, id);
 
@@ -281,16 +368,28 @@ public class EquipmentController {
     @GetMapping("/{id}/configurations")
     @Transactional(readOnly = true)
     public ResponseEntity<List<EquipmentConfigurationResponse>> findConfigurations(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireEquipment(organizationId, id);
 
@@ -309,17 +408,29 @@ public class EquipmentController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public EquipmentConfigurationResponse createConfiguration(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @RequestBody EquipmentConfigurationRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireEquipment(organizationId, id);
 
@@ -351,18 +462,30 @@ public class EquipmentController {
     @PutMapping("/{id}/configurations/{configurationId}")
     @Transactional
     public EquipmentConfigurationResponse updateConfiguration(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @PathVariable UUID configurationId,
             @RequestBody EquipmentConfigurationRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         EquipmentConfiguration configuration =
                 requireConfiguration(
@@ -406,17 +529,29 @@ public class EquipmentController {
     @GetMapping("/{id}/configurations/{configurationId}/capabilities")
     @Transactional(readOnly = true)
     public ResponseEntity<Set<EquipmentCapability>> findConfigurationCapabilities(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @PathVariable UUID configurationId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireConfiguration(
                 organizationId,
@@ -436,18 +571,30 @@ public class EquipmentController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public void addConfigurationCapability(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @PathVariable UUID configurationId,
             @RequestBody EquipmentCapabilityRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireConfiguration(
                 organizationId,
@@ -481,18 +628,30 @@ public class EquipmentController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
     public void removeConfigurationCapability(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @PathVariable UUID configurationId,
             @PathVariable EquipmentCapability capability
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireConfiguration(
                 organizationId,
@@ -517,18 +676,30 @@ public class EquipmentController {
     @PutMapping("/{id}/configurations/{configurationId}/weight-adjustment")
     @Transactional
     public EquipmentConfigurationResponse updateConfigurationWeightAdjustment(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @PathVariable UUID configurationId,
             @RequestBody ConfigurationWeightAdjustmentRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         EquipmentConfiguration configuration =
                 requireConfiguration(
@@ -573,17 +744,29 @@ public class EquipmentController {
     @GetMapping("/{id}/configurations/{configurationId}/operating-weights")
     @Transactional(readOnly = true)
     public OperatingWeightsResponse getConfigurationOperatingWeights(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @PathVariable UUID configurationId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         Equipment equipment = requireEquipment(
                 organizationId,

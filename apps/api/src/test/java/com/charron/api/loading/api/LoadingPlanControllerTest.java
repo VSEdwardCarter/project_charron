@@ -5,7 +5,11 @@ import com.charron.api.loading.application.LoadingPlanConflictException;
 import com.charron.api.loading.application.LoadingPlanNotFoundException;
 import com.charron.api.loading.application.LoadingPlanService;
 import com.charron.api.loading.domain.LoadingPlan;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.TenantContext;
+import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -18,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
@@ -31,11 +36,12 @@ class LoadingPlanControllerTest {
     private final UUID organizationId = UUID.randomUUID();
     private final CharronNativePrincipal principal =
             new CharronNativePrincipal(UUID.randomUUID());
-    private final OrganizationAuthorizationService authorizationService =
-            mock(OrganizationAuthorizationService.class);
+    private final OperationalAuthorizationService authorizationService =
+            new OperationalAuthorizationService();
 
     @AfterEach
     void clearSecurityContext() {
+        TenantContextHolder.clear();
         SecurityContextHolder.clearContext();
     }
 
@@ -47,6 +53,19 @@ class LoadingPlanControllerTest {
     void setUp() {
         service = mock(LoadingPlanService.class);
 
+
+        TenantContextHolder.establish(
+                new TenantContext(
+                        principal.getUserId(),
+                        organizationId,
+                        UUID.randomUUID(),
+                        OrganizationRole.OPERATOR,
+                        Set.of(
+                                OrganizationPermission.READ_OPERATIONAL_DATA,
+                                OrganizationPermission.MANAGE_LOADING_PLANS
+                        )
+                )
+        );
 
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(

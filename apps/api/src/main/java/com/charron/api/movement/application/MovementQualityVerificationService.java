@@ -154,15 +154,18 @@ public class MovementQualityVerificationService {
         );
     }
 
-    @Transactional(
-            readOnly = true,
-            isolation = Isolation.REPEATABLE_READ
-    )
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public QualityVerificationContext getReviewContext(
             UUID organizationId,
             UUID movementId,
             UUID manifestId
     ) {
+
+        movementRepository
+                .findByIdForUpdate(organizationId, movementId)
+                .orElseThrow(
+                        () -> new MovementNotFoundException(movementId)
+                );
 
         requireManifest(organizationId, movementId, manifestId);
 
@@ -186,15 +189,18 @@ public class MovementQualityVerificationService {
         );
     }
 
-    @Transactional(
-            readOnly = true,
-            isolation = Isolation.REPEATABLE_READ
-    )
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public VerificationStatus getVerificationStatus(
             UUID organizationId,
             UUID movementId,
             UUID manifestId
     ) {
+
+        movementRepository
+                .findByIdForUpdate(organizationId, movementId)
+                .orElseThrow(
+                        () -> new MovementNotFoundException(movementId)
+                );
 
         requireManifest(organizationId, movementId, manifestId);
 

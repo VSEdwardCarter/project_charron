@@ -5,11 +5,14 @@ import com.charron.api.security.authentication.domain.PasswordCredential;
 import com.charron.api.security.identity.application.UserRepository;
 import com.charron.api.security.identity.domain.User;
 import com.charron.api.security.identity.domain.UserStatus;
+import com.charron.api.support.OrganizationTestFixture;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -17,7 +20,6 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -35,7 +37,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "security-test", "google"})
-@Transactional
 class CombinedHttpSecurityIntegrationTest {
 
     private static final String TEST_PASSWORD =
@@ -43,6 +44,9 @@ class CombinedHttpSecurityIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private UserRepository userRepository;
@@ -84,6 +88,15 @@ class CombinedHttpSecurityIntegrationTest {
                         now,
                         now
                 )
+        );
+    }
+
+    @AfterEach
+    void tearDown() {
+
+        OrganizationTestFixture.deleteUserFixture(
+                jdbcTemplate,
+                userId
         );
     }
 

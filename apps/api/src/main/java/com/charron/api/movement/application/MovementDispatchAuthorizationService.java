@@ -112,10 +112,7 @@ public class MovementDispatchAuthorizationService {
         return authorization;
     }
 
-    @Transactional(
-            readOnly = true,
-            isolation = Isolation.REPEATABLE_READ
-    )
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public List<MovementDispatchAuthorization> getHistory(
             UUID organizationId,
             UUID movementId
@@ -124,11 +121,7 @@ public class MovementDispatchAuthorizationService {
         Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId, "Movement ID is required");
 
-        movementRepository
-                .findById(organizationId, movementId)
-                .orElseThrow(
-                        () -> new MovementNotFoundException(movementId)
-                );
+        lockMovement(organizationId, movementId);
 
         return authorizationRepository.findByMovementId(
                 organizationId,
@@ -136,10 +129,7 @@ public class MovementDispatchAuthorizationService {
         );
     }
 
-    @Transactional(
-            readOnly = true,
-            isolation = Isolation.REPEATABLE_READ
-    )
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public DispatchAuthorizationContext getReviewContext(
             UUID organizationId,
             UUID movementId
@@ -148,11 +138,7 @@ public class MovementDispatchAuthorizationService {
         Objects.requireNonNull(organizationId);
         Objects.requireNonNull(movementId, "Movement ID is required");
 
-        movementRepository
-                .findById(organizationId, movementId)
-                .orElseThrow(
-                        () -> new MovementNotFoundException(movementId)
-                );
+        lockMovement(organizationId, movementId);
 
         long operationalRevision = getOperationalRevision(
                 organizationId,

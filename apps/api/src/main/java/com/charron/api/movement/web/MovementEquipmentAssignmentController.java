@@ -3,7 +3,7 @@ package com.charron.api.movement.web;
 import com.charron.api.movement.application.MovementEquipmentAssignmentService;
 import com.charron.api.movement.domain.MovementEquipmentAssignment;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.ResponseEntity;
@@ -17,17 +17,18 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping(
-        "/api/organizations/{organizationId}/movements/{movementId}/equipment"
-)
+@RequestMapping({
+        "/api/organizations/{organizationId}/movements/{movementId}/equipment",
+        "/api/sandbox/workspaces/{sessionId}/operations/movements/{movementId}/equipment"
+})
 public class MovementEquipmentAssignmentController {
 
     private final MovementEquipmentAssignmentService service;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public MovementEquipmentAssignmentController(
             MovementEquipmentAssignmentService service,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
 
         this.service = Objects.requireNonNull(service);
@@ -37,17 +38,29 @@ public class MovementEquipmentAssignmentController {
 
     @PostMapping
     public ResponseEntity<MovementEquipmentAssignmentResponse> assign(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @RequestBody MovementEquipmentAssignmentRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_MOVEMENTS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_MOVEMENTS
+                );
 
         if (request.equipmentId() == null || request.role() == null) {
 
@@ -63,8 +76,15 @@ public class MovementEquipmentAssignmentController {
                 request.role()
         );
 
+        String operationalBase =
+                requestedSandboxSessionId == null
+                        ? "/api/organizations/" + organizationId
+                        : "/api/sandbox/workspaces/"
+                                + requestedSandboxSessionId
+                                + "/operations";
+
         URI location = URI.create(
-                "/api/organizations/" + organizationId
+                operationalBase
                         + "/movements/" + movementId
                         + "/equipment/" + assignment.id()
         );
@@ -79,16 +99,28 @@ public class MovementEquipmentAssignmentController {
 
     @GetMapping
     public ResponseEntity<List<MovementEquipmentAssignmentResponse>> findAll(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         List<MovementEquipmentAssignmentResponse> assignments =
                 service.findByMovementId(

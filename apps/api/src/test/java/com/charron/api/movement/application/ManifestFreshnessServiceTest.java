@@ -99,7 +99,7 @@ class ManifestFreshnessServiceTest {
         when(manifestRepository.findById(organizationId, manifest.id()))
                 .thenReturn(Optional.of(manifest));
 
-        when(movementRepository.findById(organizationId, movement.id()))
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
                 .thenReturn(Optional.of(movement));
 
         when(assignmentRepository.findByMovementId(organizationId, movement.id()))
@@ -319,7 +319,7 @@ class ManifestFreshnessServiceTest {
     @Test
     void returnsUnverifiableWhenMovementUnavailable() {
 
-        when(movementRepository.findById(organizationId, movement.id()))
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
                 .thenReturn(Optional.empty());
 
         ManifestFreshnessAssessment assessment =
@@ -450,15 +450,31 @@ class ManifestFreshnessServiceTest {
     }
 
     @Test
-    void doesNotAcquireMovementWriteLock() {
+    void acquiresMovementLockBeforeReconstructingSnapshot() {
 
         service.assessFreshness(organizationId, manifest.id());
 
-        verify(movementRepository)
-                .findById(organizationId, movement.id());
+        var order = inOrder(
+                manifestRepository,
+                movementRepository,
+                assignmentRepository,
+                loadingPlanService
+        );
+
+        order.verify(manifestRepository)
+                .findById(organizationId, manifest.id());
+
+        order.verify(movementRepository)
+                .findByIdForUpdate(organizationId, movement.id());
+
+        order.verify(assignmentRepository)
+                .findByMovementId(organizationId, movement.id());
+
+        order.verify(loadingPlanService)
+                .getByMovementId(organizationId, movement.id());
 
         verify(movementRepository, never())
-                .findByIdForUpdate(eq(organizationId), any(UUID.class));
+                .findById(organizationId, movement.id());
     }
 
     @Test
@@ -481,7 +497,7 @@ class ManifestFreshnessServiceTest {
 
         assertTrue(first.isCurrent());
 
-        when(movementRepository.findById(organizationId, movement.id()))
+        when(movementRepository.findByIdForUpdate(organizationId, movement.id()))
                 .thenReturn(Optional.empty());
 
         ManifestFreshnessAssessment second =
@@ -493,6 +509,6 @@ class ManifestFreshnessServiceTest {
         );
 
         verify(movementRepository, times(2))
-                .findById(organizationId, movement.id());
+                .findByIdForUpdate(organizationId, movement.id());
     }
 }

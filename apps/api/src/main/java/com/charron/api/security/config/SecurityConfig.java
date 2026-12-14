@@ -1,6 +1,11 @@
 package com.charron.api.security.config;
 
+import com.charron.api.security.authentication.application.AuthenticationSessionService;
 import com.charron.api.security.authentication.infrastructure.ActiveAccountFilter;
+import com.charron.api.security.authentication.infrastructure.AuthenticationSessionFilter;
+import com.charron.api.security.authentication.infrastructure.AuthenticationSessionListener;
+import com.charron.api.security.authentication.infrastructure.AuthenticationSessionLogoutHandler;
+import com.charron.api.security.authentication.infrastructure.AuthenticationSessionTermination;
 import com.charron.api.security.authentication.infrastructure.CharronAuthenticationFailureHandler;
 import com.charron.api.security.authentication.infrastructure.CharronAuthenticationSuccessHandler;
 import com.charron.api.security.authentication.infrastructure.CharronLogoutSuccessHandler;
@@ -12,10 +17,13 @@ import com.charron.api.security.identity.infrastructure.IndividualRegistrationRa
 import com.charron.api.security.identity.infrastructure.IndividualRegistrationRateLimitFilter;
 import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 import com.charron.api.security.tenant.infrastructure.TenantContextFilter;
+import com.charron.api.security.sandbox.application.SandboxLifecycleService;
 
 import jakarta.servlet.DispatcherType;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.ServletListenerRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -45,6 +53,17 @@ public class SecurityConfig {
     };
 
     @Bean
+    public ServletListenerRegistrationBean<AuthenticationSessionListener>
+    authenticationSessionListener(
+            AuthenticationSessionTermination termination
+    ) {
+
+        return new ServletListenerRegistrationBean<>(
+                new AuthenticationSessionListener(termination)
+        );
+    }
+
+    @Bean
     @Order(1)
     @Profile("dev & !test & !prod & !beta")
     public SecurityFilterChain developmentDocumentationFilterChain(
@@ -72,14 +91,34 @@ public class SecurityConfig {
             IndividualRegistrationRateLimiter registrationRateLimiter,
             CharronOidcUserService oidcUserService,
             CharronAuthenticationSuccessHandler successHandler,
+            AuthenticationSessionService authenticationSessionService,
+            AuthenticationSessionTermination authenticationSessionTermination,
             CharronAuthenticationFailureHandler failureHandler,
             CharronLogoutSuccessHandler logoutSuccessHandler,
             OrganizationAuthorizationService organizationAuthorizationService,
+
+            ObjectProvider<SandboxLifecycleService>
+                    sandboxLifecycleServiceProvider,
+
+            @Value("${charron.sandbox.datasource.enabled:false}")
+            boolean sandboxDatasourceEnabled,
+
+            @Value("${charron.sandbox.lifecycle.enabled:false}")
+            boolean sandboxLifecycleEnabled,
 
             @Value("${charron.auth.registration-enabled:false}")
             boolean registrationEnabled
 
     ) throws Exception {
+
+        boolean sandboxEnabled =
+                sandboxDatasourceEnabled
+                        && sandboxLifecycleEnabled;
+
+        SandboxLifecycleService sandboxLifecycleService =
+                sandboxEnabled
+                        ? sandboxLifecycleServiceProvider.getObject()
+                        : null;
 
         boolean googleEnabled =
                 environment.acceptsProfiles(
@@ -164,6 +203,43 @@ public class SecurityConfig {
                             .requestMatchers("/api/organizations/*/**")
                             .authenticated();
 
+                    if (sandboxEnabled) {
+
+                        authorize
+                                .requestMatchers(
+                                        HttpMethod.POST,
+                                        "/api/sandbox/workspaces"
+                                )
+                                .authenticated();
+
+                        authorize
+                                .requestMatchers(
+                                        HttpMethod.GET,
+                                        "/api/sandbox/workspaces/*"
+                                )
+                                .authenticated();
+
+                        authorize
+                                .requestMatchers(
+                                        HttpMethod.DELETE,
+                                        "/api/sandbox/workspaces/*"
+                                )
+                                .authenticated();
+
+                        authorize
+                                .requestMatchers(
+                                        "/api/sandbox/workspaces/*/operations",
+                                        "/api/sandbox/workspaces/*/operations/**"
+                                )
+                                .authenticated();
+
+                    } else {
+
+                        authorize
+                                .requestMatchers("/api/sandbox/**")
+                                .denyAll();
+                    }
+
                     authorize.anyRequest().denyAll();
                 })
 
@@ -192,6 +268,12 @@ public class SecurityConfig {
                 )
 
                 .logout(logout -> logout
+
+                        .addLogoutHandler(
+                                new AuthenticationSessionLogoutHandler(
+                                        authenticationSessionTermination
+                                )
+                        )
 
                         .invalidateHttpSession(true)
 
@@ -245,8 +327,18 @@ public class SecurityConfig {
         // ==========================================
 
         http.addFilterBefore(
-                new ActiveAccountFilter(userRepository),
+                new AuthenticationSessionFilter(
+                        authenticationSessionService
+                ),
                 AuthorizationFilter.class
+        );
+
+        http.addFilterBefore(
+                new ActiveAccountFilter(
+                        userRepository,
+                        authenticationSessionTermination
+                ),
+                AuthenticationSessionFilter.class
         );
 
         // ==========================================
@@ -255,7 +347,8 @@ public class SecurityConfig {
 
         http.addFilterAfter(
                 new TenantContextFilter(
-                        organizationAuthorizationService
+                        organizationAuthorizationService,
+                        sandboxLifecycleService
                 ),
                 AuthorizationFilter.class
         );

@@ -2,16 +2,26 @@ package com.charron.api.cargo.web;
 
 import com.charron.api.cargo.application.CargoRepository;
 import com.charron.api.cargo.domain.Cargo;
+import com.charron.api.security.authentication.domain.AuthenticationSessionIdentity;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 import com.charron.api.security.organization.domain.OrganizationPermission;
+import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.sandbox.domain.SandboxAuthorizationContext;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.ExecutionMode;
+import com.charron.api.security.tenant.domain.TenantContext;
+
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,11 +36,29 @@ class CargoControllerTest {
     private static final UUID USER_ID =
             UUID.randomUUID();
 
+    private static final UUID MEMBERSHIP_ID =
+            UUID.randomUUID();
+
+    private static final UUID SANDBOX_SESSION_ID =
+            UUID.randomUUID();
+
+    private static final UUID AUTHENTICATION_BINDING =
+            UUID.randomUUID();
+
+    private static final UUID SYNTHETIC_USER_ID =
+            UUID.randomUUID();
+
+    private static final UUID SYNTHETIC_ORGANIZATION_ID =
+            UUID.randomUUID();
+
+    private static final UUID SYNTHETIC_MEMBERSHIP_ID =
+            UUID.randomUUID();
+
     private final CargoRepository repository =
             mock(CargoRepository.class);
 
-    private final OrganizationAuthorizationService authorizationService =
-            mock(OrganizationAuthorizationService.class);
+    private final OperationalAuthorizationService authorizationService =
+            new OperationalAuthorizationService();
 
     private final CharronPrincipal principal =
             mock(CharronPrincipal.class);
@@ -43,8 +71,27 @@ class CargoControllerTest {
 
     @BeforeEach
     void setUp() {
-        when(principal.getUserId()).thenReturn(USER_ID);
+
+        when(principal.getUserId())
+                .thenReturn(USER_ID);
+
+        establishOrganization(
+                Set.of(
+                        OrganizationPermission.MANAGE_CARGO,
+                        OrganizationPermission.READ_OPERATIONAL_DATA
+                )
+        );
     }
+
+    @AfterEach
+    void tearDown() {
+
+        TenantContextHolder.clear();
+    }
+
+    // ========================================================
+    // Persistent organization operations
+    // ========================================================
 
     @Test
     void registersCargoWithCompleteMeasurements() {
@@ -61,6 +108,7 @@ class CargoControllerTest {
 
         CargoResponse response = controller.register(
                 ORGANIZATION_ID,
+                null,
                 principal,
                 request
         );
@@ -72,23 +120,10 @@ class CargoControllerTest {
         assertEquals(800L, response.widthMm());
         assertEquals(1000L, response.heightMm());
 
-        var ordered = inOrder(
-                authorizationService,
-                repository
+        verify(repository).insert(
+                eq(ORGANIZATION_ID),
+                any(Cargo.class)
         );
-
-        ordered.verify(authorizationService)
-                .requirePermission(
-                        USER_ID,
-                        ORGANIZATION_ID,
-                        OrganizationPermission.MANAGE_CARGO
-                );
-
-        ordered.verify(repository)
-                .insert(
-                        eq(ORGANIZATION_ID),
-                        any(Cargo.class)
-                );
     }
 
     @Test
@@ -106,6 +141,7 @@ class CargoControllerTest {
 
         CargoResponse response = controller.register(
                 ORGANIZATION_ID,
+                null,
                 principal,
                 request
         );
@@ -138,12 +174,16 @@ class CargoControllerTest {
                 ResponseStatusException.class,
                 () -> controller.register(
                         ORGANIZATION_ID,
+                        null,
                         principal,
                         request
                 )
         );
 
-        assertEquals(400, exception.getStatusCode().value());
+        assertEquals(
+                400,
+                exception.getStatusCode().value()
+        );
 
         verifyNoInteractions(repository);
     }
@@ -165,12 +205,16 @@ class CargoControllerTest {
                 ResponseStatusException.class,
                 () -> controller.register(
                         ORGANIZATION_ID,
+                        null,
                         principal,
                         request
                 )
         );
 
-        assertEquals(400, exception.getStatusCode().value());
+        assertEquals(
+                400,
+                exception.getStatusCode().value()
+        );
 
         verifyNoInteractions(repository);
     }
@@ -186,17 +230,18 @@ class CargoControllerTest {
         List<CargoResponse> response =
                 controller.findAll(
                         ORGANIZATION_ID,
+                        null,
                         principal
                 );
 
         assertEquals(1, response.size());
-        assertEquals(cargo.getId(), response.getFirst().id());
 
-        verify(authorizationService).requirePermission(
-                USER_ID,
-                ORGANIZATION_ID,
-                OrganizationPermission.READ_OPERATIONAL_DATA
+        assertEquals(
+                cargo.getId(),
+                response.getFirst().id()
         );
+
+        verify(repository).findAll(ORGANIZATION_ID);
     }
 
     @Test
@@ -211,16 +256,16 @@ class CargoControllerTest {
 
         CargoResponse response = controller.findById(
                 ORGANIZATION_ID,
+                null,
                 cargo.getId(),
                 principal
         );
 
         assertEquals(cargo.getId(), response.id());
 
-        verify(authorizationService).requirePermission(
-                USER_ID,
+        verify(repository).findById(
                 ORGANIZATION_ID,
-                OrganizationPermission.READ_OPERATIONAL_DATA
+                cargo.getId()
         );
     }
 
@@ -238,38 +283,38 @@ class CargoControllerTest {
                 ResponseStatusException.class,
                 () -> controller.findById(
                         ORGANIZATION_ID,
+                        null,
                         unknownId,
                         principal
                 )
         );
 
-        assertEquals(404, exception.getStatusCode().value());
+        assertEquals(
+                404,
+                exception.getStatusCode().value()
+        );
     }
+
+    // ========================================================
+    // Persistent authorization enforcement
+    // ========================================================
 
     @Test
     void deniesRegistrationWithoutWritePermission() {
 
-        denyPermission(
-                ORGANIZATION_ID,
-                OrganizationPermission.MANAGE_CARGO
-        );
-
-        var request = new CargoRegistrationRequest(
-                "Unauthorized Cargo",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
+        establishOrganization(
+                Set.of(
+                        OrganizationPermission.READ_OPERATIONAL_DATA
+                )
         );
 
         assertThrows(
                 AccessDeniedException.class,
                 () -> controller.register(
                         ORGANIZATION_ID,
+                        null,
                         principal,
-                        request
+                        registrationRequest()
                 )
         );
 
@@ -281,15 +326,11 @@ class CargoControllerTest {
 
         UUID otherOrganizationId = UUID.randomUUID();
 
-        denyPermission(
-                otherOrganizationId,
-                OrganizationPermission.READ_OPERATIONAL_DATA
-        );
-
         assertThrows(
                 AccessDeniedException.class,
                 () -> controller.findAll(
                         otherOrganizationId,
+                        null,
                         principal
                 )
         );
@@ -300,15 +341,13 @@ class CargoControllerTest {
     @Test
     void deniesRetrievalWithoutReadPermission() {
 
-        denyPermission(
-                ORGANIZATION_ID,
-                OrganizationPermission.READ_OPERATIONAL_DATA
-        );
+        establishOrganization(Set.of());
 
         assertThrows(
                 AccessDeniedException.class,
                 () -> controller.findById(
                         ORGANIZATION_ID,
+                        null,
                         UUID.randomUUID(),
                         principal
                 )
@@ -324,13 +363,237 @@ class CargoControllerTest {
                 AccessDeniedException.class,
                 () -> controller.findAll(
                         ORGANIZATION_ID,
+                        null,
                         null
                 )
         );
 
-        verifyNoInteractions(
-                repository,
-                authorizationService
+        verifyNoInteractions(repository);
+    }
+
+    // ========================================================
+    // Sandbox operational routing
+    // ========================================================
+
+    @Test
+    void registersCargoUsingSyntheticOrganization() {
+
+        establishSandbox(
+                Set.of(
+                        OrganizationPermission.MANAGE_CARGO
+                )
+        );
+
+        CargoResponse response = controller.register(
+                null,
+                SANDBOX_SESSION_ID,
+                principal,
+                registrationRequest()
+        );
+
+        assertNotNull(response.id());
+
+        assertEquals(
+                "Test Cargo",
+                response.name()
+        );
+
+        verify(repository).insert(
+                eq(SYNTHETIC_ORGANIZATION_ID),
+                any(Cargo.class)
+        );
+
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void listsCargoUsingSyntheticOrganization() {
+
+        establishSandbox(
+                Set.of(
+                        OrganizationPermission.READ_OPERATIONAL_DATA
+                )
+        );
+
+        Cargo cargo = createCargo();
+
+        when(repository.findAll(
+                SYNTHETIC_ORGANIZATION_ID
+        )).thenReturn(List.of(cargo));
+
+        var response = controller.findAll(
+                null,
+                SANDBOX_SESSION_ID,
+                principal
+        );
+
+        assertEquals(1, response.size());
+
+        assertEquals(
+                cargo.getId(),
+                response.getFirst().id()
+        );
+
+        verify(repository).findAll(
+                SYNTHETIC_ORGANIZATION_ID
+        );
+
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void retrievesCargoUsingSyntheticOrganization() {
+
+        establishSandbox(
+                Set.of(
+                        OrganizationPermission.READ_OPERATIONAL_DATA
+                )
+        );
+
+        Cargo cargo = createCargo();
+
+        when(repository.findById(
+                SYNTHETIC_ORGANIZATION_ID,
+                cargo.getId()
+        )).thenReturn(Optional.of(cargo));
+
+        CargoResponse response = controller.findById(
+                null,
+                SANDBOX_SESSION_ID,
+                cargo.getId(),
+                principal
+        );
+
+        assertEquals(
+                cargo.getId(),
+                response.id()
+        );
+
+        verify(repository).findById(
+                SYNTHETIC_ORGANIZATION_ID,
+                cargo.getId()
+        );
+
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void deniesSandboxAccessUsingForeignSessionIdentifier() {
+
+        establishSandbox(
+                Set.of(
+                        OrganizationPermission.READ_OPERATIONAL_DATA
+                )
+        );
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> controller.findAll(
+                        null,
+                        UUID.randomUUID(),
+                        principal
+                )
+        );
+
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void deniesSandboxRegistrationWithoutWritePermission() {
+
+        establishSandbox(
+                Set.of(
+                        OrganizationPermission.READ_OPERATIONAL_DATA
+                )
+        );
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> controller.register(
+                        null,
+                        SANDBOX_SESSION_ID,
+                        principal,
+                        registrationRequest()
+                )
+        );
+
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void deniesOrganizationRouteUsingSandboxContext() {
+
+        establishSandbox(
+                Set.of(
+                        OrganizationPermission.READ_OPERATIONAL_DATA
+                )
+        );
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> controller.findAll(
+                        SYNTHETIC_ORGANIZATION_ID,
+                        null,
+                        principal
+                )
+        );
+
+        verifyNoInteractions(repository);
+    }
+
+    // ========================================================
+    // Test context helpers
+    // ========================================================
+
+    private void establishOrganization(
+            Set<OrganizationPermission> permissions
+    ) {
+
+        TenantContextHolder.clear();
+
+        TenantContextHolder.establish(
+                new TenantContext(
+                        USER_ID,
+                        ORGANIZATION_ID,
+                        MEMBERSHIP_ID,
+                        OrganizationRole.OPERATOR,
+                        permissions,
+                        ExecutionMode.ORGANIZATION
+                )
+        );
+    }
+
+    private void establishSandbox(
+            Set<OrganizationPermission> permissions
+    ) {
+
+        TenantContextHolder.clear();
+
+        TenantContext context =
+                new TenantContext(
+                        SYNTHETIC_USER_ID,
+                        SYNTHETIC_ORGANIZATION_ID,
+                        SYNTHETIC_MEMBERSHIP_ID,
+                        OrganizationRole.OPERATOR,
+                        permissions,
+                        ExecutionMode.SANDBOX
+                );
+
+        SandboxAuthorizationContext authorization =
+                new SandboxAuthorizationContext(
+                        new AuthenticationSessionIdentity(
+                                USER_ID,
+                                AUTHENTICATION_BINDING
+                        ),
+                        SANDBOX_SESSION_ID,
+                        SYNTHETIC_USER_ID,
+                        SYNTHETIC_ORGANIZATION_ID,
+                        SYNTHETIC_MEMBERSHIP_ID
+                );
+
+        TenantContextHolder.establish(
+                context,
+                authorization
         );
     }
 
@@ -344,20 +607,16 @@ class CargoControllerTest {
         );
     }
 
-    private void denyPermission(
-            UUID organizationId,
-            OrganizationPermission permission
-    ) {
+    private CargoRegistrationRequest registrationRequest() {
 
-        doThrow(
-                new AccessDeniedException(
-                        "Organization access denied"
-                )
-        ).when(authorizationService)
-                .requirePermission(
-                        USER_ID,
-                        organizationId,
-                        permission
-                );
+        return new CargoRegistrationRequest(
+                "Test Cargo",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
     }
 }

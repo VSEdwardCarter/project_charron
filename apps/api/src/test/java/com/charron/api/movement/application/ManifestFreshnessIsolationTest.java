@@ -71,7 +71,7 @@ class ManifestFreshnessIsolationTest {
 
         transaction.setIsolationLevel(isolation);
 
-        transaction.setReadOnly(true);
+        transaction.setReadOnly(false);
 
         return transaction;
     }
@@ -128,6 +128,8 @@ class ManifestFreshnessIsolationTest {
                         TransactionDefinition.ISOLATION_REPEATABLE_READ
                 );
 
+        transaction.setReadOnly(true);
+
         transaction.executeWithoutResult(status -> {
 
             assertEquals(
@@ -175,7 +177,7 @@ class ManifestFreshnessIsolationTest {
     }
 
     @Test
-    void freshnessAssessmentParticipatesInRepeatableReadTransaction() {
+    void freshnessAssessmentParticipatesInExistingReadWriteRepeatableReadTransaction() {
 
         MovementManifest manifest = createManifest();
 
@@ -206,7 +208,7 @@ class ManifestFreshnessIsolationTest {
     }
 
     @Test
-    void existingReadCommittedTransactionIsNotAutomaticallyUpgraded() {
+    void freshnessAssessmentParticipatesInReadCommittedTransaction() {
 
         MovementManifest manifest = createManifest();
 

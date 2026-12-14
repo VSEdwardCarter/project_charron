@@ -81,7 +81,7 @@ class DispatchAssessmentServiceTest {
 
         Movement movement = movement(MovementStatus.PLANNED);
 
-        when(movementRepository.findById(organizationId, movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.of(movement));
 
         when(equipmentRepository.findByMovementId(organizationId, movementId))
@@ -195,7 +195,7 @@ class DispatchAssessmentServiceTest {
 
     @Test
     void missingMovementThrowsNotFound() {
-        when(movementRepository.findById(organizationId, movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
@@ -206,7 +206,7 @@ class DispatchAssessmentServiceTest {
 
     @Test
     void movementNotPlannedIsBlocked() {
-        when(movementRepository.findById(organizationId, movementId))
+        when(movementRepository.findByIdForUpdate(organizationId, movementId))
                 .thenReturn(Optional.of(
                         movement(MovementStatus.DISPATCHED)
                 ));

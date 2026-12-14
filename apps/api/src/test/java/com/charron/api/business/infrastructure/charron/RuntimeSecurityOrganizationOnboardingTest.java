@@ -13,6 +13,7 @@ import com.charron.api.security.organization.domain.OrganizationRole;
 import com.charron.api.security.organization.domain.OrganizationStatus;
 import com.charron.api.security.organization.application.OrganizationAuthorizationService;
 
+import com.charron.api.support.OrganizationTestFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,6 +72,9 @@ class RuntimeSecurityOrganizationOnboardingTest {
     private final List<UUID> authorizationFixtures =
             new ArrayList<>();
 
+    private final List<UUID> userFixtures =
+            new ArrayList<>();
+
     @BeforeEach
     void verifyTestEnvironment() {
 
@@ -117,12 +121,40 @@ class RuntimeSecurityOrganizationOnboardingTest {
                         String.class
                 )
         );
+
+        createActiveUserFixture();
+        createActiveUserFixture();
+    }
+
+    private void createActiveUserFixture() {
+
+        UUID userId = UUID.randomUUID();
+
+        userFixtures.add(userId);
+
+        adminJdbcTemplate.update("""
+                INSERT INTO public.users (
+                    id,
+                    email,
+                    display_name,
+                    status,
+                    created_at,
+                    updated_at
+                )
+                VALUES (?, ?, 'Organization Onboarding Test',
+                        'ACTIVE',
+                        CURRENT_TIMESTAMP,
+                        CURRENT_TIMESTAMP)
+                """,
+                userId,
+                userId + "@example.test"
+        );
     }
 
     @AfterTransaction
     void cleanUpTransactionalFixtures() {
 
-        deleteAuthorizationFixtures();
+        deleteFixtures();
     }
 
     @AfterEach
@@ -131,8 +163,27 @@ class RuntimeSecurityOrganizationOnboardingTest {
         if (!org.springframework.test.context.transaction
                 .TestTransaction.isActive()) {
 
-            deleteAuthorizationFixtures();
+            deleteFixtures();
         }
+    }
+
+    private void deleteFixtures() {
+
+        if (adminJdbcTemplate == null) {
+            return;
+        }
+
+        deleteAuthorizationFixtures();
+
+        for (UUID userId : userFixtures) {
+
+            OrganizationTestFixture.deleteUserFixture(
+                    adminJdbcTemplate,
+                    userId
+            );
+        }
+
+        userFixtures.clear();
     }
 
     private void deleteAuthorizationFixtures() {
@@ -387,16 +438,7 @@ class RuntimeSecurityOrganizationOnboardingTest {
     @Test
     void existingRegistrationDoesNotGrantMembership() {
 
-        List<UUID> users = jdbcTemplate.queryForList(
-                """
-                SELECT id
-                FROM public.users
-                WHERE status = 'ACTIVE'
-                ORDER BY id
-                LIMIT 2
-                """,
-                UUID.class
-        );
+        List<UUID> users = List.copyOf(userFixtures);
 
         assertEquals(
                 2,
@@ -563,23 +605,9 @@ class RuntimeSecurityOrganizationOnboardingTest {
 
     private UUID activeUserId() {
 
-        List<UUID> users = jdbcTemplate.queryForList(
-                """
-                SELECT id
-                FROM public.users
-                WHERE status = 'ACTIVE'
-                ORDER BY id
-                LIMIT 1
-                """,
-                UUID.class
-        );
+        assertEquals(2, userFixtures.size());
 
-        assertFalse(
-                users.isEmpty(),
-                "An active test user is required"
-        );
-
-        return users.getFirst();
+        return userFixtures.getFirst();
     }
 
     private Organization organization() {
@@ -862,15 +890,7 @@ class RuntimeSecurityOrganizationOnboardingTest {
     @Test
     void authorizationCannotBeUsedByAnotherIndividual() {
 
-        List<UUID> users = jdbcTemplate.queryForList("""
-            SELECT id
-            FROM public.users
-            WHERE status = 'ACTIVE'
-            ORDER BY id
-            LIMIT 2
-            """,
-                UUID.class
-        );
+        List<UUID> users = List.copyOf(userFixtures);
 
         assertEquals(2, users.size());
 

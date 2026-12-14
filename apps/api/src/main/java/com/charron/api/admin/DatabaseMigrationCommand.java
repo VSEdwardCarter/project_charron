@@ -40,12 +40,17 @@ public final class DatabaseMigrationCommand {
         String sandboxUrl =
                 "jdbc:postgresql://127.0.0.1:5438/charron_sandbox";
 
+        String sandboxTestUrl =
+                "jdbc:postgresql://127.0.0.1:5435/charron_test_sandbox";
+
         String[] locations = switch (databaseMode) {
 
             case "persistent" -> {
 
                 if (jdbcUrl.equals(sandboxUrl)
-                        || username.startsWith("charron_sandbox_")) {
+                        || jdbcUrl.equals(sandboxTestUrl)
+                        || username.startsWith("charron_sandbox_")
+                        || username.startsWith("charron_test_sandbox_")) {
 
                     throw new IllegalStateException(
                             "Sandbox database requires sandbox migration mode."
@@ -60,8 +65,19 @@ public final class DatabaseMigrationCommand {
 
             case "sandbox" -> {
 
-                if (!jdbcUrl.equals(sandboxUrl)
-                        || !username.equals("charron_sandbox_migration")) {
+                boolean developmentSandbox =
+                        jdbcUrl.equals(sandboxUrl)
+                                && username.equals(
+                                        "charron_sandbox_migration"
+                                );
+
+                boolean testSandbox =
+                        jdbcUrl.equals(sandboxTestUrl)
+                                && username.equals(
+                                        "charron_test_sandbox_migration"
+                                );
+
+                if (!developmentSandbox && !testSandbox) {
 
                     throw new IllegalStateException(
                             "Invalid sandbox migration database or account."

@@ -117,11 +117,8 @@ GRANT SELECT, INSERT ON TABLE
 -- Tenant context functions
 -- ============================================================
 
-GRANT EXECUTE ON FUNCTION
-    public.current_organization_id(),
-    public.current_user_id(),
-    public.current_membership_id()
-    TO :"runtime_user";
+-- Protected tenant context privileges are configured
+-- by sandbox-authorization-post-migration.sql.
 
 -- ============================================================
 -- Operational function dependencies
@@ -148,11 +145,12 @@ REVOKE ALL ON FUNCTION
 -- Identity, credential, organization administration, external
 -- source and Flyway tables intentionally receive no grants.
 
--- Authorize operational sandbox transactions.
+-- Legacy workspace admission is internal only.
+-- Operational admission requires protected authorization.
 
-GRANT EXECUTE ON FUNCTION
+REVOKE ALL ON FUNCTION
     public.authorize_sandbox_transaction(UUID, UUID, UUID)
-    TO :"runtime_user";
+    FROM PUBLIC, :"runtime_user";
 
 COMMIT;
 

@@ -62,10 +62,7 @@ public class DispatchAssessmentService {
         this.verificationRepository = Objects.requireNonNull(verificationRepository);
     }
 
-    @Transactional(
-            readOnly = true,
-            isolation = Isolation.REPEATABLE_READ
-    )
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public DispatchAssessment assess(
             UUID organizationId,
             UUID movementId
@@ -75,7 +72,7 @@ public class DispatchAssessmentService {
         Objects.requireNonNull(movementId, "Movement ID is required");
 
         Movement movement = movementRepository
-                .findById(organizationId, movementId)
+                .findByIdForUpdate(organizationId, movementId)
                 .orElseThrow(
                         () -> new MovementNotFoundException(movementId)
                 );

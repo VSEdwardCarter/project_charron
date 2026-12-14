@@ -1,10 +1,15 @@
 package com.charron.api.movement.web;
 
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
+import com.charron.api.security.tenant.domain.TenantContext;
+import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.authentication.infrastructure.CharronNativePrincipal;
 import com.charron.api.movement.application.DuplicateMovementReferenceException;
 import com.charron.api.movement.application.MovementService;
 import com.charron.api.movement.domain.Movement;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -14,6 +19,7 @@ import org.springframework.http.ProblemDetail;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -23,8 +29,8 @@ import static org.mockito.Mockito.*;
 class MovementControllerTest {
 
     private final UUID organizationId = UUID.randomUUID();
-    private final OrganizationAuthorizationService authorizationService =
-            mock(OrganizationAuthorizationService.class);
+    private final OperationalAuthorizationService authorizationService =
+            new OperationalAuthorizationService();
     private final CharronNativePrincipal principal = new CharronNativePrincipal(UUID.randomUUID());
 
 
@@ -38,8 +44,28 @@ class MovementControllerTest {
     private static final Instant ARRIVAL =
             Instant.parse("2026-12-02T08:00:00Z");
 
+    @AfterEach
+    void clearTenantContext() {
+
+        TenantContextHolder.clear();
+    }
+
     @BeforeEach
     void setUp() {
+
+        TenantContextHolder.establish(
+                new TenantContext(
+                        principal.getUserId(),
+                        organizationId,
+                        UUID.randomUUID(),
+                        OrganizationRole.OPERATOR,
+                        Set.of(
+                                OrganizationPermission.READ_OPERATIONAL_DATA,
+                                OrganizationPermission.MANAGE_MOVEMENTS
+                        )
+                )
+        );
+
         service = mock(MovementService.class);
         controller = new MovementController(service, authorizationService);
         exceptionHandler = new MovementExceptionHandler();
@@ -77,7 +103,7 @@ class MovementControllerTest {
                 );
 
         ResponseEntity<MovementResponse> response =
-                controller.create(organizationId, principal, request);
+                controller.create(organizationId, null, principal, request);
 
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertEquals(
@@ -95,7 +121,7 @@ class MovementControllerTest {
 
         when(service.findAll(organizationId)).thenReturn(List.of(movement));
 
-        List<MovementResponse> response = controller.findAll(organizationId, principal);
+        List<MovementResponse> response = controller.findAll(organizationId, null, principal);
 
         assertEquals(1, response.size());
         assertEquals(movement.id(), response.getFirst().id());
@@ -109,7 +135,7 @@ class MovementControllerTest {
                 .thenReturn(Optional.of(movement));
 
         ResponseEntity<MovementResponse> response =
-                controller.findById(organizationId, principal, movement.id());
+                controller.findById(organizationId, null, principal, movement.id());
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertNotNull(response.getBody());
@@ -123,7 +149,7 @@ class MovementControllerTest {
         when(service.findById(organizationId, id)).thenReturn(Optional.empty());
 
         ResponseEntity<MovementResponse> response =
-                controller.findById(organizationId, principal, id);
+                controller.findById(organizationId, null, principal, id);
 
         assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
     }

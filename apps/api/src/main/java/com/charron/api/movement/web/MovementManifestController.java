@@ -3,7 +3,8 @@ package com.charron.api.movement.web;
 import com.charron.api.movement.application.*;
 import com.charron.api.movement.domain.*;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
@@ -20,23 +21,24 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping(
-        "/api/organizations/{organizationId}/movements/{movementId}/manifests"
-)
+@RequestMapping({
+        "/api/organizations/{organizationId}/movements/{movementId}/manifests",
+        "/api/sandbox/workspaces/{sessionId}/operations/movements/{movementId}/manifests"
+})
 public class MovementManifestController {
 
     private final MovementManifestService manifestService;
     private final MovementManifestRepository manifestRepository;
     private final MovementRepository movementRepository;
     private final ManifestLifecycleService lifecycleService;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public MovementManifestController(
             MovementManifestService manifestService,
             MovementManifestRepository manifestRepository,
             MovementRepository movementRepository,
             ManifestLifecycleService lifecycleService,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
 
         this.manifestService =
@@ -58,16 +60,21 @@ public class MovementManifestController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MovementManifest generate(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                ISSUE_MANIFESTS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        ISSUE_MANIFESTS
+                );
 
         return manifestService.generateAndPersist(
                 organizationId,
@@ -78,16 +85,21 @@ public class MovementManifestController {
     @GetMapping
     @Transactional(readOnly = true)
     public List<MovementManifest> list(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireMovement(organizationId, movementId);
 
@@ -100,17 +112,22 @@ public class MovementManifestController {
     @GetMapping("/{manifestId}")
     @Transactional(readOnly = true)
     public MovementManifest get(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return requireManifest(
                 organizationId,
@@ -122,17 +139,22 @@ public class MovementManifestController {
     @GetMapping("/{manifestId}/lifecycle")
     @Transactional(readOnly = true)
     public LifecycleResponse getLifecycle(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireManifest(organizationId, movementId, manifestId);
 
@@ -145,19 +167,24 @@ public class MovementManifestController {
     }
 
     @GetMapping("/{manifestId}/freshness")
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManifestFreshnessAssessment getFreshness(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireManifest(organizationId, movementId, manifestId);
 
@@ -170,18 +197,23 @@ public class MovementManifestController {
     @PostMapping("/{manifestId}/review")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public LifecycleResponse review(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId,
             @RequestBody TransitionRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                ISSUE_MANIFESTS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        ISSUE_MANIFESTS
+                );
 
         requireManifest(organizationId, movementId, manifestId);
 
@@ -189,7 +221,7 @@ public class MovementManifestController {
                 lifecycleService.review(
                         organizationId,
                         manifestId,
-                        principal.getUserId(),
+                        TenantContextHolder.requireContext().userId(),
                         request.remarks()
                 )
         );
@@ -198,18 +230,23 @@ public class MovementManifestController {
     @PostMapping("/{manifestId}/issue")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public LifecycleResponse issue(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId,
             @RequestBody TransitionRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                ISSUE_MANIFESTS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        ISSUE_MANIFESTS
+                );
 
         requireManifest(organizationId, movementId, manifestId);
 
@@ -217,7 +254,7 @@ public class MovementManifestController {
                 lifecycleService.issue(
                         organizationId,
                         manifestId,
-                        principal.getUserId(),
+                        TenantContextHolder.requireContext().userId(),
                         request.remarks()
                 )
         );

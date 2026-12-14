@@ -1,6 +1,7 @@
 package com.charron.api.security.tenant.infrastructure;
 
 import com.charron.api.security.organization.domain.OrganizationRole;
+import com.charron.api.security.sandbox.infrastructure.SandboxTransactionAuthorizer;
 import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.security.tenant.domain.ExecutionMode;
 import com.charron.api.security.tenant.domain.TenantContext;
@@ -48,7 +49,8 @@ class ExecutionModeJdbcTemplateTest {
 
         sandboxManager = new TenantAwareTransactionManager(
                 sandboxDataSource,
-                ExecutionMode.SANDBOX
+                ExecutionMode.SANDBOX,
+                mock(SandboxTransactionAuthorizer.class)
         );
 
         operationalJdbc = new ExecutionModeJdbcTemplate(

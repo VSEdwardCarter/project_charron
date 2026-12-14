@@ -9,7 +9,8 @@ import com.charron.api.movement.application.QualityVerificationContext;
 import com.charron.api.movement.application.QualityVerificationRevisionConflictException;
 import com.charron.api.movement.domain.MovementQualityVerification;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
+import com.charron.api.security.tenant.application.TenantContextHolder;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
@@ -23,18 +24,20 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping(
+@RequestMapping({
         "/api/organizations/{organizationId}/movements/{movementId}"
+                + "/manifests/{manifestId}/quality-verifications",
+        "/api/sandbox/workspaces/{sessionId}/operations/movements/{movementId}"
                 + "/manifests/{manifestId}/quality-verifications"
-)
+})
 public class MovementQualityVerificationController {
 
     private final MovementQualityVerificationService verificationService;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public MovementQualityVerificationController(
             MovementQualityVerificationService verificationService,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
 
         this.verificationService =
@@ -46,17 +49,22 @@ public class MovementQualityVerificationController {
 
     @GetMapping
     public List<MovementQualityVerification> list(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return verificationService.getHistory(
                 organizationId,
@@ -67,17 +75,22 @@ public class MovementQualityVerificationController {
 
     @GetMapping("/status")
     public VerificationStatusResponse getStatus(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return new VerificationStatusResponse(
                 verificationService.getVerificationStatus(
@@ -90,17 +103,22 @@ public class MovementQualityVerificationController {
 
     @GetMapping("/context")
     public QualityVerificationContext getContext(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return verificationService.getReviewContext(
                 organizationId,
@@ -112,18 +130,23 @@ public class MovementQualityVerificationController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MovementQualityVerification complete(
-            @PathVariable UUID organizationId,
+            @PathVariable(name = "organizationId", required = false)
+            UUID requestedOrganizationId,
+            @PathVariable(name = "sessionId", required = false)
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID movementId,
             @PathVariable UUID manifestId,
             @RequestBody VerificationRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                ISSUE_MANIFESTS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        ISSUE_MANIFESTS
+                );
 
         if (request.expectedOperationalRevision() == null
                 || request.expectedOperationalRevision() < 0) {
@@ -151,7 +174,7 @@ public class MovementQualityVerificationController {
                 organizationId,
                 movementId,
                 manifestId,
-                principal.getUserId(),
+                TenantContextHolder.requireContext().userId(),
                 request.expectedOperationalRevision(),
                 request.equipmentAssignmentVerified(),
                 request.equipmentInspectionCompleted(),

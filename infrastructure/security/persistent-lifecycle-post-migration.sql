@@ -19,7 +19,9 @@ REVOKE ALL PRIVILEGES
 -- Neither account receives direct session registry access.
 
 REVOKE ALL PRIVILEGES
-    ON TABLE public.sandbox_sessions
+    ON TABLE
+        public.sandbox_sessions,
+        public.authentication_sessions
     FROM PUBLIC, :"runtime_user", :"lifecycle_user";
 
 -- Reset sandbox function permissions before applying
@@ -36,6 +38,27 @@ REVOKE ALL ON FUNCTION
     public.terminate_sandboxes_for_authentication_session(UUID),
     public.find_pending_sandbox_sessions(INTEGER)
     FROM PUBLIC, :"runtime_user", :"lifecycle_user";
+
+-- ============================================================
+-- Authentication session privileges
+-- ============================================================
+
+REVOKE ALL ON FUNCTION
+    public.enforce_authentication_session_lifecycle(),
+    public.create_authentication_session(UUID),
+    public.validate_authentication_session(UUID, UUID),
+    public.touch_authentication_session(UUID, UUID),
+    public.invalidate_authentication_session(UUID, UUID, VARCHAR),
+    public.lock_valid_authentication_session(UUID, UUID),
+    public.propagate_authentication_invalidation()
+    FROM PUBLIC, :"runtime_user", :"lifecycle_user";
+
+GRANT EXECUTE ON FUNCTION
+    public.create_authentication_session(UUID),
+    public.validate_authentication_session(UUID, UUID),
+    public.touch_authentication_session(UUID, UUID),
+    public.invalidate_authentication_session(UUID, UUID, VARCHAR)
+    TO :"runtime_user";
 
 -- ============================================================
 -- Ordinary authenticated runtime operations
@@ -58,6 +81,26 @@ GRANT EXECUTE ON FUNCTION
     public.expire_sandbox_sessions(),
     public.terminate_sandboxes_for_authentication_session(UUID),
     public.find_pending_sandbox_sessions(INTEGER)
+    TO :"lifecycle_user";
+
+-- ============================================================
+-- Trusted sandbox transaction entitlement
+-- ============================================================
+
+REVOKE ALL ON FUNCTION
+    public.lock_sandbox_transaction_entitlement(
+        UUID,
+        UUID,
+        UUID
+    )
+    FROM PUBLIC, :"runtime_user", :"lifecycle_user";
+
+GRANT EXECUTE ON FUNCTION
+    public.lock_sandbox_transaction_entitlement(
+        UUID,
+        UUID,
+        UUID
+    )
     TO :"lifecycle_user";
 
 COMMIT;

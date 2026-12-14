@@ -5,7 +5,7 @@ import com.charron.api.fleet.application.EquipmentRepository;
 import com.charron.api.fleet.domain.CargoSpaceSpecifications;
 import com.charron.api.fleet.domain.CargoSpaceType;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,19 +19,20 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping(
-        "/api/organizations/{organizationId}/equipment/{equipmentId}/cargo-spaces"
-)
+@RequestMapping({
+        "/api/organizations/{organizationId}/equipment/{equipmentId}/cargo-spaces",
+        "/api/sandbox/workspaces/{sessionId}/operations/equipment/{equipmentId}/cargo-spaces"
+})
 public class EquipmentCargoSpaceController {
 
     private final EquipmentCargoSpaceRepository repository;
     private final EquipmentRepository equipmentRepository;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public EquipmentCargoSpaceController(
             EquipmentCargoSpaceRepository repository,
             EquipmentRepository equipmentRepository,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
         this.repository = Objects.requireNonNull(repository);
         this.equipmentRepository = Objects.requireNonNull(equipmentRepository);
@@ -41,16 +42,28 @@ public class EquipmentCargoSpaceController {
     @GetMapping
     @Transactional(readOnly = true)
     public List<CargoSpaceResponse> findByEquipment(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID equipmentId
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         requireEquipment(
                 organizationId,
@@ -70,17 +83,29 @@ public class EquipmentCargoSpaceController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public CargoSpaceResponse create(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID equipmentId,
             @RequestBody CreateCargoSpaceRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_EQUIPMENT
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_EQUIPMENT
+                );
 
         requireEquipment(
                 organizationId,

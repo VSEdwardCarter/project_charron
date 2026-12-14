@@ -4,7 +4,7 @@ import com.charron.api.movement.application.MovementService;
 import com.charron.api.movement.domain.Movement;
 import com.charron.api.movement.domain.MovementStatus;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
-import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.tenant.application.OperationalAuthorizationService;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.ResponseEntity;
@@ -18,15 +18,18 @@ import java.util.UUID;
 import static com.charron.api.security.organization.domain.OrganizationPermission.*;
 
 @RestController
-@RequestMapping("/api/organizations/{organizationId}/movements")
+@RequestMapping({
+        "/api/organizations/{organizationId}/movements",
+        "/api/sandbox/workspaces/{sessionId}/operations/movements"
+})
 public class MovementController {
 
     private final MovementService service;
-    private final OrganizationAuthorizationService authorizationService;
+    private final OperationalAuthorizationService authorizationService;
 
     public MovementController(
             MovementService service,
-            OrganizationAuthorizationService authorizationService
+            OperationalAuthorizationService authorizationService
     ) {
 
         this.service = Objects.requireNonNull(service);
@@ -36,16 +39,28 @@ public class MovementController {
 
     @PostMapping
     public ResponseEntity<MovementResponse> create(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @RequestBody MovementCreationRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_MOVEMENTS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_MOVEMENTS
+                );
 
         Movement movement = service.create(
                 organizationId,
@@ -56,8 +71,15 @@ public class MovementController {
                 request.plannedArrival()
         );
 
+        String operationalBase =
+                requestedSandboxSessionId == null
+                        ? "/api/organizations/" + organizationId
+                        : "/api/sandbox/workspaces/"
+                                + requestedSandboxSessionId
+                                + "/operations";
+
         URI location = URI.create(
-                "/api/organizations/" + organizationId
+                operationalBase
                         + "/movements/" + movement.id()
         );
 
@@ -67,15 +89,27 @@ public class MovementController {
 
     @GetMapping
     public List<MovementResponse> findAll(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return service.findAll(organizationId)
                 .stream()
@@ -85,16 +119,28 @@ public class MovementController {
 
     @GetMapping("/{id}")
     public ResponseEntity<MovementResponse> findById(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                READ_OPERATIONAL_DATA
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        READ_OPERATIONAL_DATA
+                );
 
         return service.findById(organizationId, id)
                 .map(MovementResponse::from)
@@ -106,17 +152,29 @@ public class MovementController {
 
     @PostMapping("/{id}/dispatch")
     public MovementResponse dispatch(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id,
             @RequestBody DispatchExecutionRequest request
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_MOVEMENTS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_MOVEMENTS
+                );
 
         Movement movement = service.dispatch(
                 organizationId,
@@ -130,13 +188,24 @@ public class MovementController {
 
     @PostMapping("/{id}/start")
     public MovementResponse start(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id
     ) {
 
         return transition(
-                organizationId,
+                requestedOrganizationId,
+                requestedSandboxSessionId,
                 principal,
                 id,
                 MovementStatus.IN_TRANSIT
@@ -145,13 +214,24 @@ public class MovementController {
 
     @PostMapping("/{id}/complete")
     public MovementResponse complete(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id
     ) {
 
         return transition(
-                organizationId,
+                requestedOrganizationId,
+                requestedSandboxSessionId,
                 principal,
                 id,
                 MovementStatus.COMPLETED
@@ -160,13 +240,24 @@ public class MovementController {
 
     @PostMapping("/{id}/cancel")
     public MovementResponse cancel(
-            @PathVariable UUID organizationId,
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
             @AuthenticationPrincipal CharronPrincipal principal,
             @PathVariable UUID id
     ) {
 
         return transition(
-                organizationId,
+                requestedOrganizationId,
+                requestedSandboxSessionId,
                 principal,
                 id,
                 MovementStatus.CANCELLED
@@ -174,17 +265,20 @@ public class MovementController {
     }
 
     private MovementResponse transition(
-            UUID organizationId,
+            UUID requestedOrganizationId,
+            UUID requestedSandboxSessionId,
             CharronPrincipal principal,
             UUID id,
             MovementStatus targetStatus
     ) {
 
-        authorizationService.requirePermission(
-                principal,
-                organizationId,
-                MANAGE_MOVEMENTS
-        );
+        UUID organizationId =
+                authorizationService.requirePermission(
+                        principal,
+                        requestedOrganizationId,
+                        requestedSandboxSessionId,
+                        MANAGE_MOVEMENTS
+                );
 
         Movement movement = service.transition(
                 organizationId,

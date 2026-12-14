@@ -1,6 +1,9 @@
 package com.charron.api.support;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Objects;
@@ -10,21 +13,56 @@ public final class OrganizationTestFixture {
 
     private static final List<String> OPERATIONAL_CLEANUP_ORDER =
             List.of(
+                    "movement_dispatch_authorizations",
+                    "movement_quality_verifications",
+                    "manifest_lifecycle_events",
+                    "movement_manifests",
                     "loading_plan_arrangements",
                     "loading_plan_cargo",
                     "loading_plans",
                     "movement_equipment_assignments",
-                    "equipment_configuration_capabilities",
-                    "equipment_modifications",
-                    "equipment_configurations",
-                    "equipment_capabilities",
-                    "equipment_cargo_spaces",
-                    "equipment_specifications",
-                    "equipment_vin_decodes",
                     "movements",
-                    "cargo",
-                    "equipment"
+                    "equipment_modification_events",
+                    "equipment_modifications",
+                    "equipment_configuration_capabilities",
+                    "equipment_configurations",
+                    "equipment_cargo_spaces",
+                    "equipment_vin_decodes",
+                    "equipment_specifications",
+                    "equipment_capabilities",
+                    "equipment",
+                    "cargo"
             );
+
+    private static final List<DeletionTrigger> DELETION_TRIGGERS =
+            List.of(
+                    new DeletionTrigger(
+                            "movement_dispatch_authorizations",
+                            "trg_prevent_dispatch_authorization_mutation"
+                    ),
+                    new DeletionTrigger(
+                            "movement_quality_verifications",
+                            "trg_prevent_quality_verification_delete"
+                    ),
+                    new DeletionTrigger(
+                            "manifest_lifecycle_events",
+                            "trg_prevent_manifest_lifecycle_event_delete"
+                    ),
+                    new DeletionTrigger(
+                            "movement_manifests",
+                            "trg_prevent_movement_manifest_delete"
+                    ),
+                    new DeletionTrigger(
+                            "equipment_modification_events",
+                            "trg_prevent_modification_event_delete"
+                    )
+            );
+
+    private record DeletionTrigger(
+            String table,
+            String trigger
+    ) {
+    }
 
     private OrganizationTestFixture() {
     }
@@ -100,42 +138,120 @@ public final class OrganizationTestFixture {
             );
         }
 
-        for (String table : OPERATIONAL_CLEANUP_ORDER) {
+        var dataSource = Objects.requireNonNull(
+                jdbcTemplate.getDataSource()
+        );
 
-            jdbcTemplate.update(
-                    "DELETE FROM " + table
-                            + " WHERE organization_id = ?",
+        TransactionTemplate cleanupTransaction =
+                new TransactionTemplate(
+                        new DataSourceTransactionManager(dataSource)
+                );
+
+        cleanupTransaction.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRED
+        );
+
+        cleanupTransaction.setTimeout(30);
+
+        cleanupTransaction.executeWithoutResult(status -> {
+
+            requireTestDatabase(jdbcTemplate);
+
+            // Acquire table locks in a consistent order.
+            // Trigger changes and fixture deletion are atomic.
+
+            for (DeletionTrigger trigger : DELETION_TRIGGERS) {
+
+                String enabled = jdbcTemplate.queryForObject(
+                        """
+                        SELECT t.tgenabled::text
+                        FROM pg_trigger t
+                        JOIN pg_class c ON c.oid = t.tgrelid
+                        JOIN pg_namespace n ON n.oid = c.relnamespace
+                        WHERE n.nspname = 'public'
+                          AND c.relname = ?
+                          AND t.tgname = ?
+                          AND NOT t.tgisinternal
+                        """,
+                        String.class,
+                        trigger.table(),
+                        trigger.trigger()
+                );
+
+                if (!"O".equals(enabled)) {
+
+                    throw new IllegalStateException(
+                            "Unexpected fixture trigger state: "
+                                    + trigger.trigger()
+                    );
+                }
+
+                jdbcTemplate.execute(
+                        "ALTER TABLE public." + trigger.table()
+                                + " DISABLE TRIGGER "
+                                + trigger.trigger()
+                );
+            }
+
+            for (String table : OPERATIONAL_CLEANUP_ORDER) {
+
+                jdbcTemplate.update(
+                        "DELETE FROM public." + table
+                                + " WHERE organization_id = ?",
+                        organizationId
+                );
+            }
+
+            jdbcTemplate.update("""
+                    DELETE FROM organization_memberships
+                    WHERE organization_id = ?
+                    """,
                     organizationId
             );
-        }
 
-        jdbcTemplate.update("""
-                DELETE FROM organization_memberships
-                WHERE organization_id = ?
-                """,
-                organizationId
-        );
+            jdbcTemplate.update("""
+                    DELETE FROM organization_registrations
+                    WHERE organization_id = ?
+                    """,
+                    organizationId
+            );
 
-        jdbcTemplate.update("""
-                DELETE FROM organization_registrations
-                WHERE organization_id = ?
-                """,
-                organizationId
-        );
+            jdbcTemplate.update("""
+                    DELETE FROM organization_profiles
+                    WHERE organization_id = ?
+                    """,
+                    organizationId
+            );
 
-        jdbcTemplate.update("""
-                DELETE FROM organization_profiles
-                WHERE organization_id = ?
-                """,
-                organizationId
-        );
+            delete(jdbcTemplate, organizationId);
 
-        delete(jdbcTemplate, organizationId);
+            for (DeletionTrigger trigger : DELETION_TRIGGERS) {
+
+                jdbcTemplate.execute(
+                        "ALTER TABLE public." + trigger.table()
+                                + " ENABLE TRIGGER "
+                                + trigger.trigger()
+                );
+            }
+        });
     }
 
     public static void deleteUserFixture(
             JdbcTemplate jdbcTemplate,
             UUID userId
+    ) {
+
+        deleteUserFixture(
+                jdbcTemplate,
+                userId,
+                userId + "@example.test"
+        );
+    }
+
+    public static void deleteUserFixture(
+            JdbcTemplate jdbcTemplate,
+            UUID userId,
+            String expectedEmail
     ) {
 
         requireTestDatabase(jdbcTemplate);
@@ -160,10 +276,9 @@ public final class OrganizationTestFixture {
             return;
         }
 
-        if (!Objects.equals(
-                email,
-                userId + "@example.test"
-        )) {
+        if (expectedEmail == null
+                || !expectedEmail.endsWith("@example.test")
+                || !Objects.equals(email, expectedEmail)) {
 
             throw new IllegalStateException(
                     "Refusing to delete non-fixture user"
@@ -172,6 +287,13 @@ public final class OrganizationTestFixture {
 
         jdbcTemplate.update("""
                 DELETE FROM organization_memberships
+                WHERE user_id = ?
+                """,
+                userId
+        );
+
+        jdbcTemplate.update("""
+                DELETE FROM authentication_sessions
                 WHERE user_id = ?
                 """,
                 userId

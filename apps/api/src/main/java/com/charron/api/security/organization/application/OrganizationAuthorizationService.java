@@ -6,6 +6,7 @@ import com.charron.api.security.identity.domain.User;
 import com.charron.api.security.organization.domain.Organization;
 import com.charron.api.security.organization.domain.OrganizationMembership;
 import com.charron.api.security.organization.domain.OrganizationPermission;
+import com.charron.api.security.organization.domain.OrganizationRole;
 import com.charron.api.security.tenant.domain.TenantContext;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -114,7 +115,15 @@ public class OrganizationAuthorizationService {
             OrganizationPermission permission
     ) {
 
-        return switch (membership.role()) {
+        return hasPermission(membership.role(), permission);
+    }
+
+    private static boolean hasPermission(
+            OrganizationRole role,
+            OrganizationPermission permission
+    ) {
+
+        return switch (role) {
 
             case OWNER -> switch (permission) {
 
@@ -246,23 +255,33 @@ public class OrganizationAuthorizationService {
                                 )
                         );
 
+        return new TenantContext(
+                membership.userId(),
+                membership.organizationId(),
+                membership.id(),
+                membership.role(),
+                permissionsForRole(membership.role())
+        );
+    }
+
+    public static EnumSet<OrganizationPermission> permissionsForRole(
+            OrganizationRole role
+    ) {
+
+        Objects.requireNonNull(role);
+
         EnumSet<OrganizationPermission> permissions =
                 EnumSet.noneOf(OrganizationPermission.class);
 
         for (OrganizationPermission permission :
                 OrganizationPermission.values()) {
 
-            if (hasPermission(membership, permission)) {
+            if (hasPermission(role, permission)) {
+
                 permissions.add(permission);
             }
         }
 
-        return new TenantContext(
-                membership.userId(),
-                membership.organizationId(),
-                membership.id(),
-                membership.role(),
-                permissions
-        );
+        return permissions;
     }
 }

@@ -1,6 +1,9 @@
 package com.charron.api.security.authentication.infrastructure;
 
+import com.charron.api.security.authentication.application.AuthenticationSessionService;
 import com.charron.api.security.authentication.application.ExternalIdentityRepository;
+import com.charron.api.security.authentication.domain.AuthenticationInvalidationReason;
+import com.charron.api.security.authentication.domain.AuthenticationSessionIdentity;
 import com.charron.api.security.authentication.domain.ExternalIdentity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +48,10 @@ class CharronAuthenticationSuccessHandlerTest {
 
     private ExternalIdentityRepository repository;
 
+    private AuthenticationSessionService authenticationSessionService;
+
+    private AuthenticationSessionIdentity authenticationSessionIdentity;
+
     private CharronAuthenticationSuccessHandler handler;
 
     private MockHttpServletRequest request;
@@ -63,9 +70,22 @@ class CharronAuthenticationSuccessHandlerTest {
         repository =
                 mock(ExternalIdentityRepository.class);
 
+        authenticationSessionService =
+                mock(AuthenticationSessionService.class);
+
+        authenticationSessionIdentity =
+                new AuthenticationSessionIdentity(
+                        USER_ID,
+                        UUID.randomUUID()
+                );
+
+        when(authenticationSessionService.register(USER_ID))
+                .thenReturn(authenticationSessionIdentity);
+
         handler =
                 new CharronAuthenticationSuccessHandler(
-                        repository
+                        repository,
+                        authenticationSessionService
                 );
 
         request = new MockHttpServletRequest();
@@ -385,7 +405,8 @@ class CharronAuthenticationSuccessHandlerTest {
         assertThrows(
                 NullPointerException.class,
                 () -> new CharronAuthenticationSuccessHandler(
-                        null
+                        null,
+                        authenticationSessionService
                 )
         );
     }
@@ -588,6 +609,280 @@ class CharronAuthenticationSuccessHandlerTest {
         assertRejected();
 
         verifyNoInteractions(repository);
+    }
+
+    // ========================================================
+    // Persistent authentication session integration
+    // ========================================================
+
+    @Test
+    void bindsPersistentSessionAfterNativeAuthentication()
+            throws Exception {
+
+        handler.onAuthenticationSuccess(
+                request,
+                response,
+                createNativeAuthentication()
+        );
+
+        assertEquals(200, response.getStatus());
+
+        assertEquals(
+                authenticationSessionIdentity,
+                AuthenticationSessionBinding.resolve(session)
+                        .orElseThrow()
+        );
+
+        verify(authenticationSessionService)
+                .register(USER_ID);
+    }
+
+    @Test
+    void bindsPersistentSessionAfterOAuthAuthentication()
+            throws Exception {
+
+        registerIdentity(USER_ID);
+
+        when(repository.recordSuccessfulAuthentication(
+                eq(IDENTITY_ID),
+                any(Instant.class)
+        )).thenReturn(true);
+
+        handler.onAuthenticationSuccess(
+                request,
+                response,
+                authentication
+        );
+
+        assertEquals(200, response.getStatus());
+
+        assertEquals(
+                authenticationSessionIdentity,
+                AuthenticationSessionBinding.resolve(session)
+                        .orElseThrow()
+        );
+
+        var order = inOrder(
+                repository,
+                authenticationSessionService
+        );
+
+        order.verify(repository)
+                .recordSuccessfulAuthentication(
+                        eq(IDENTITY_ID),
+                        any(Instant.class)
+                );
+
+        order.verify(authenticationSessionService)
+                .register(USER_ID);
+    }
+
+    @Test
+    void replacesPreviousAuthenticationBinding()
+            throws Exception {
+
+        var previousIdentity =
+                new AuthenticationSessionIdentity(
+                        USER_ID,
+                        UUID.randomUUID()
+                );
+
+        AuthenticationSessionBinding.bind(
+                session,
+                previousIdentity
+        );
+
+        when(authenticationSessionService.invalidate(
+                previousIdentity,
+                AuthenticationInvalidationReason
+                        .AUTHENTICATION_REPLACED
+        )).thenReturn(true);
+
+        handler.onAuthenticationSuccess(
+                request,
+                response,
+                createNativeAuthentication()
+        );
+
+        assertEquals(200, response.getStatus());
+
+        assertEquals(
+                authenticationSessionIdentity,
+                AuthenticationSessionBinding.resolve(session)
+                        .orElseThrow()
+        );
+
+        var order = inOrder(authenticationSessionService);
+
+        order.verify(authenticationSessionService)
+                .invalidate(
+                        previousIdentity,
+                        AuthenticationInvalidationReason
+                                .AUTHENTICATION_REPLACED
+                );
+
+        order.verify(authenticationSessionService)
+                .register(USER_ID);
+    }
+
+    @Test
+    void rejectsFailedPreviousAuthenticationInvalidation()
+            throws Exception {
+
+        var previousIdentity =
+                new AuthenticationSessionIdentity(
+                        USER_ID,
+                        UUID.randomUUID()
+                );
+
+        AuthenticationSessionBinding.bind(
+                session,
+                previousIdentity
+        );
+
+        when(authenticationSessionService.invalidate(
+                previousIdentity,
+                AuthenticationInvalidationReason
+                        .AUTHENTICATION_REPLACED
+        )).thenReturn(false);
+
+        handler.onAuthenticationSuccess(
+                request,
+                response,
+                createNativeAuthentication()
+        );
+
+        assertRejected();
+
+        verify(authenticationSessionService, never())
+                .register(any(UUID.class));
+    }
+
+    @Test
+    void rejectsNativeAuthenticationRegistrationFailure()
+            throws Exception {
+
+        when(authenticationSessionService.register(USER_ID))
+                .thenThrow(
+                        new IllegalStateException(
+                                "Authentication persistence unavailable"
+                        )
+                );
+
+        handler.onAuthenticationSuccess(
+                request,
+                response,
+                createNativeAuthentication()
+        );
+
+        assertRejected();
+    }
+
+    @Test
+    void rejectsOAuthAuthenticationRegistrationFailure()
+            throws Exception {
+
+        registerIdentity(USER_ID);
+
+        when(repository.recordSuccessfulAuthentication(
+                eq(IDENTITY_ID),
+                any(Instant.class)
+        )).thenReturn(true);
+
+        when(authenticationSessionService.register(USER_ID))
+                .thenThrow(
+                        new IllegalStateException(
+                                "Authentication persistence unavailable"
+                        )
+                );
+
+        handler.onAuthenticationSuccess(
+                request,
+                response,
+                authentication
+        );
+
+        assertRejected();
+    }
+
+    @Test
+    void doesNotRegisterSessionForRejectedExternalIdentity()
+            throws Exception {
+
+        when(repository.findByIssuerAndSubject(
+                ISSUER,
+                SUBJECT
+        )).thenReturn(Optional.empty());
+
+        handler.onAuthenticationSuccess(
+                request,
+                response,
+                authentication
+        );
+
+        assertRejected();
+
+        verifyNoInteractions(authenticationSessionService);
+    }
+
+    @Test
+    void invalidatesRegistrationWhenHttpSessionBindingFails()
+            throws Exception {
+
+        MockHttpSession failingSession =
+                spy(new MockHttpSession());
+
+        doThrow(new IllegalStateException("Session binding failed"))
+                .when(failingSession)
+                .setAttribute(
+                        anyString(),
+                        eq(authenticationSessionIdentity)
+                );
+
+        request.setSession(failingSession);
+
+        when(authenticationSessionService.invalidate(
+                authenticationSessionIdentity,
+                AuthenticationInvalidationReason.ADMINISTRATIVE
+        )).thenReturn(true);
+
+        handler.onAuthenticationSuccess(
+                request,
+                response,
+                createNativeAuthentication()
+        );
+
+        assertEquals(302, response.getStatus());
+
+        assertEquals(
+                "/login?error",
+                response.getRedirectedUrl()
+        );
+
+        assertTrue(failingSession.isInvalid());
+
+        assertNull(
+                SecurityContextHolder.getContext()
+                        .getAuthentication()
+        );
+
+        verify(authenticationSessionService)
+                .invalidate(
+                        authenticationSessionIdentity,
+                        AuthenticationInvalidationReason.ADMINISTRATIVE
+                );
+    }
+
+    @Test
+    void rejectsMissingAuthenticationSessionService() {
+
+        assertThrows(
+                NullPointerException.class,
+                () -> new CharronAuthenticationSuccessHandler(
+                        repository,
+                        null
+                )
+        );
     }
 
     private Authentication createNativeAuthentication() {

@@ -1,0 +1,1412 @@
+package com.charron.api.security.sandbox.infrastructure;
+
+import com.charron.api.support.SandboxWorkspaceTestFixture;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RuntimeSandboxProtectedAuthorizationTest {
+
+    private static final String DATABASE =
+            "charron_test_sandbox";
+
+    private static final String DATABASE_URL =
+            "jdbc:postgresql://127.0.0.1:5435/"
+                    + DATABASE
+                    + "?connectTimeout=5&socketTimeout=30";
+
+    private static final String RUNTIME_USER =
+            "charron_test_sandbox_runtime";
+
+    private static final String ISSUER_USER =
+            "charron_test_sandbox_issuer";
+
+    private static final String LIFECYCLE_USER =
+            "charron_test_sandbox_lifecycle";
+
+    private DriverManagerDataSource runtimeDataSource;
+
+    private JdbcTemplate issuerJdbc;
+    private JdbcTemplate lifecycleJdbc;
+    private JdbcTemplate adminJdbc;
+
+    private SandboxWorkspaceTestFixture workspace;
+
+    private record TransactionIdentity(
+            String transactionId,
+            int backendPid
+    ) {
+    }
+
+    // ========================================================
+    // Test infrastructure
+    // ========================================================
+
+    @BeforeEach
+    void setUp() {
+
+        runtimeDataSource = dataSource(
+                RUNTIME_USER,
+                "charron_test_sandbox_runtime_only"
+        );
+
+        issuerJdbc = new JdbcTemplate(
+                dataSource(
+                        ISSUER_USER,
+                        "charron_test_sandbox_issuer_only"
+                )
+        );
+
+        lifecycleJdbc = new JdbcTemplate(
+                dataSource(
+                        LIFECYCLE_USER,
+                        "charron_test_sandbox_lifecycle_only"
+                )
+        );
+
+        adminJdbc = new JdbcTemplate(
+                dataSource(
+                        "charron_test",
+                        "charron_test_only"
+                )
+        );
+
+        assertConnection(
+                new JdbcTemplate(runtimeDataSource),
+                RUNTIME_USER
+        );
+
+        assertConnection(issuerJdbc, ISSUER_USER);
+        assertConnection(lifecycleJdbc, LIFECYCLE_USER);
+        assertConnection(adminJdbc, "charron_test");
+
+        assertEquals(
+                "57",
+                adminJdbc.queryForObject("""
+                        SELECT version
+                        FROM public.flyway_schema_history
+                        WHERE success
+                          AND version IS NOT NULL
+                        ORDER BY installed_rank DESC
+                        LIMIT 1
+                        """,
+                        String.class
+                )
+        );
+
+        workspace = SandboxWorkspaceTestFixture.provision();
+    }
+
+    @AfterEach
+    void tearDown() {
+
+        try {
+
+            if (workspace != null) {
+                workspace.close();
+            }
+
+        } finally {
+
+            if (workspace != null && lifecycleJdbc != null) {
+
+                cleanupAuthorizations();
+
+                assertEquals(
+                        0,
+                        authorizationCountForWorkspace()
+                );
+            }
+        }
+    }
+
+    // ========================================================
+    // Authorization issuance and admission
+    // ========================================================
+
+    @Test
+    void admitsTrustedTransaction() throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(identity));
+
+            assertEquals(
+                    1,
+                    authorizationCount(identity)
+            );
+
+            assertTrue(admit(connection));
+
+            connection.commit();
+        }
+    }
+
+    @Test
+    void rejectsTransactionWithoutAuthorization()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            transactionIdentity(connection);
+
+            assertFalse(admit(connection));
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void supportsReadOnlyTransactionAuthorization()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(true)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(identity));
+            assertTrue(admit(connection));
+
+            try (
+                    PreparedStatement statement =
+                            connection.prepareStatement("""
+                                    SELECT current_setting(
+                                        'transaction_read_only'
+                                    )
+                                    """);
+
+                    ResultSet result = statement.executeQuery()
+            ) {
+
+                assertTrue(result.next());
+                assertEquals("on", result.getString(1));
+            }
+
+            connection.rollback();
+        }
+    }
+
+    // ========================================================
+    // Authorization immutability
+    // ========================================================
+
+    @Test
+    void rejectsDuplicateAuthorization() throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(identity));
+
+            assertFalse(issue(identity));
+
+            assertEquals(
+                    1,
+                    authorizationCount(identity)
+            );
+
+            assertTrue(admit(connection));
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void rejectsAuthorizationReplacement()
+            throws SQLException {
+
+        try (
+                var secondWorkspace =
+                        SandboxWorkspaceTestFixture.provision();
+
+                Connection connection =
+                        runtimeConnection(false)
+        ) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(identity));
+
+            assertFalse(
+                    issue(
+                            identity,
+                            secondWorkspace.sessionId(),
+                            secondWorkspace.organizationId(),
+                            secondWorkspace.userId(),
+                            secondWorkspace.membershipId()
+                    )
+            );
+
+            assertEquals(
+                    workspace.organizationId(),
+                    adminJdbc.queryForObject("""
+                            SELECT organization_id
+                            FROM public.sandbox_transaction_authorizations
+                            WHERE transaction_id = CAST(? AS XID8)
+                            """,
+                            UUID.class,
+                            identity.transactionId()
+                    )
+            );
+
+            assertTrue(admit(connection));
+
+            connection.rollback();
+        }
+    }
+
+    // ========================================================
+    // Invalid transaction and workspace identities
+    // ========================================================
+
+    @Test
+    void rejectsIncorrectBackendIdentity()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity actual =
+                    transactionIdentity(connection);
+
+            TransactionIdentity incorrect =
+                    new TransactionIdentity(
+                            actual.transactionId(),
+                            Integer.MAX_VALUE
+                    );
+
+            assertFalse(issue(incorrect));
+
+            assertEquals(
+                    0,
+                    authorizationCount(actual)
+            );
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void rejectsIncorrectWorkspaceIdentity()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertFalse(
+                    issue(
+                            identity,
+                            workspace.sessionId(),
+                            UUID.randomUUID(),
+                            workspace.userId(),
+                            workspace.membershipId()
+                    )
+            );
+
+            assertFalse(admit(connection));
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void rejectsCompletedTransactionAuthorization()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            connection.commit();
+
+            assertFalse(issue(identity));
+        }
+    }
+
+    @Test
+    void rejectsTerminatedWorkspaceDuringAdmission()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(identity));
+
+            // Authorization exists, but operational admission
+            // has not yet acquired the shared workspace lock.
+
+            workspace.close();
+
+            assertFalse(admit(connection));
+
+            connection.rollback();
+        }
+    }
+
+    // ========================================================
+    // Transaction authorization reuse prevention
+    // ========================================================
+
+    @Test
+    void authorizationCannotBeReusedAfterCommit()
+            throws SQLException {
+
+        verifyAuthorizationReuseRejected(false);
+    }
+
+    @Test
+    void authorizationCannotBeReusedAfterRollback()
+            throws SQLException {
+
+        verifyAuthorizationReuseRejected(true);
+    }
+
+    private void verifyAuthorizationReuseRejected(
+            boolean rollback
+    ) throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity first =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(first));
+            assertTrue(admit(connection));
+
+            if (rollback) {
+                connection.rollback();
+            } else {
+                connection.commit();
+            }
+
+            TransactionIdentity second =
+                    transactionIdentity(connection);
+
+            assertEquals(
+                    first.backendPid(),
+                    second.backendPid()
+            );
+
+            assertNotEquals(
+                    first.transactionId(),
+                    second.transactionId()
+            );
+
+            // The original record still exists, but must
+            // not authorize a different transaction.
+
+            assertEquals(
+                    1,
+                    authorizationCount(first)
+            );
+
+            assertFalse(admit(connection));
+
+            connection.rollback();
+        }
+    }
+
+    // ========================================================
+    // Authorization retention and cleanup
+    // ========================================================
+
+    @Test
+    void cleanupPreservesActiveTransactionAuthorization()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(identity));
+            assertTrue(admit(connection));
+
+            cleanupAuthorizations();
+
+            assertEquals(
+                    1,
+                    authorizationCount(identity)
+            );
+
+            assertTrue(admit(connection));
+
+            connection.commit();
+
+            cleanupAuthorizations();
+
+            assertEquals(
+                    0,
+                    authorizationCount(identity)
+            );
+        }
+    }
+
+    @Test
+    void cleanupRemovesRolledBackTransactionAuthorization()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(identity));
+
+            connection.rollback();
+
+            assertEquals(
+                    1,
+                    authorizationCount(identity)
+            );
+
+            cleanupAuthorizations();
+
+            assertEquals(
+                    0,
+                    authorizationCount(identity)
+            );
+        }
+    }
+
+    // ========================================================
+    // Restricted role enforcement
+    // ========================================================
+
+    @Test
+    void runtimeCannotIssueAuthorization()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            SQLException failure = assertThrows(
+                    SQLException.class,
+                    () -> {
+
+                        try (
+                                PreparedStatement statement =
+                                        connection.prepareStatement("""
+                                                SELECT public.issue_sandbox_transaction_authorization(
+                                                    CAST(? AS XID8),
+                                                    ?,
+                                                    ?,
+                                                    ?,
+                                                    ?,
+                                                    ?
+                                                )
+                                                """)
+                        ) {
+
+                            statement.setString(
+                                    1,
+                                    identity.transactionId()
+                            );
+
+                            statement.setInt(
+                                    2,
+                                    identity.backendPid()
+                            );
+
+                            statement.setObject(
+                                    3,
+                                    workspace.sessionId()
+                            );
+
+                            statement.setObject(
+                                    4,
+                                    workspace.organizationId()
+                            );
+
+                            statement.setObject(
+                                    5,
+                                    workspace.userId()
+                            );
+
+                            statement.setObject(
+                                    6,
+                                    workspace.membershipId()
+                            );
+
+                            statement.executeQuery();
+                        }
+                    }
+            );
+
+            assertEquals("42501", failure.getSQLState());
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void runtimeCannotReadProtectedRegistry()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            SQLException failure = assertThrows(
+                    SQLException.class,
+                    () -> {
+
+                        try (var statement =
+                                     connection.createStatement()) {
+
+                            statement.executeQuery("""
+                                    SELECT *
+                                    FROM public.sandbox_transaction_authorizations
+                                    """);
+                        }
+                    }
+            );
+
+            assertEquals("42501", failure.getSQLState());
+
+            connection.rollback();
+        }
+    }
+
+    // ========================================================
+    // Protected row-level security enforcement
+    // ========================================================
+
+    @Test
+    void forgedContextCannotAuthorizeTransaction()
+            throws SQLException {
+
+        UUID cargoId = createCommittedCargo(workspace);
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            transactionIdentity(connection);
+
+            forgeContext(connection, workspace);
+
+            assertFalse(admit(connection));
+
+            assertProtectedContext(connection, null);
+
+            assertEquals(0, cargoCount(connection, cargoId));
+
+            assertEquals(
+                    0,
+                    updateCargo(connection, cargoId)
+            );
+
+            assertEquals(
+                    0,
+                    deleteCargo(connection, cargoId)
+            );
+
+            assertPermissionDenied(() ->
+                    insertCargo(
+                            connection,
+                            UUID.randomUUID(),
+                            workspace.organizationId()
+                    )
+            );
+
+            connection.rollback();
+        }
+
+        assertCargoExists(cargoId);
+    }
+
+    @Test
+    void protectedIdentityOverridesForgedContext()
+            throws SQLException {
+
+        try (
+                var secondWorkspace =
+                        SandboxWorkspaceTestFixture.provision();
+
+                Connection connection =
+                        runtimeConnection(false)
+        ) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(identity));
+            assertTrue(admit(connection));
+
+            assertProtectedContext(connection, workspace);
+
+            forgeContext(connection, secondWorkspace);
+
+            assertProtectedContext(connection, workspace);
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void forgedContextCannotExposeForeignWorkspace()
+            throws SQLException {
+
+        UUID ownCargo = createCommittedCargo(workspace);
+
+        try (
+                var secondWorkspace =
+                        SandboxWorkspaceTestFixture.provision();
+
+                Connection connection =
+                        runtimeConnection(false)
+        ) {
+
+            UUID foreignCargo =
+                    createCommittedCargo(secondWorkspace);
+
+            assertTrue(
+                    issue(transactionIdentity(connection))
+            );
+
+            assertTrue(admit(connection));
+
+            forgeContext(connection, secondWorkspace);
+
+            assertEquals(
+                    1,
+                    cargoCount(connection, ownCargo)
+            );
+
+            assertEquals(
+                    0,
+                    cargoCount(connection, foreignCargo)
+            );
+
+            assertEquals(
+                    0,
+                    updateCargo(connection, foreignCargo)
+            );
+
+            assertEquals(
+                    0,
+                    deleteCargo(connection, foreignCargo)
+            );
+
+            assertPermissionDenied(() ->
+                    insertCargo(
+                            connection,
+                            UUID.randomUUID(),
+                            secondWorkspace.organizationId()
+                    )
+            );
+
+            connection.rollback();
+
+            assertCargoExists(ownCargo);
+            assertCargoExists(foreignCargo);
+        }
+    }
+
+    @Test
+    void authorizedTransactionCanModifyOwnWorkspace()
+            throws SQLException {
+
+        UUID cargoId = createCommittedCargo(workspace);
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            assertTrue(
+                    issue(transactionIdentity(connection))
+            );
+
+            assertTrue(admit(connection));
+
+            // Valid authorization must not depend on GUCs.
+
+            assertEquals(
+                    1,
+                    updateCargo(connection, cargoId)
+            );
+
+            assertEquals(
+                    1,
+                    deleteCargo(connection, cargoId)
+            );
+
+            assertEquals(
+                    0,
+                    cargoCount(connection, cargoId)
+            );
+
+            connection.rollback();
+        }
+
+        assertCargoExists(cargoId);
+    }
+
+    @Test
+    void forgedCleanupContextCannotGrantAccess()
+            throws SQLException {
+
+        UUID cargoId = createCommittedCargo(workspace);
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            transactionIdentity(connection);
+
+            forgeContext(connection, workspace);
+
+            setContextVariable(
+                    connection,
+                    "charron.sandbox_cleanup",
+                    workspace.organizationId().toString()
+            );
+
+            assertProtectedContext(connection, null);
+
+            assertEquals(
+                    0,
+                    cargoCount(connection, cargoId)
+            );
+
+            assertEquals(
+                    0,
+                    deleteCargo(connection, cargoId)
+            );
+
+            connection.rollback();
+        }
+
+        assertCargoExists(cargoId);
+    }
+
+    @Test
+    void runtimeCannotExecuteLegacyAdmission()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            assertPermissionDenied(() -> {
+
+                try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                     SELECT public.authorize_sandbox_transaction(
+                                         ?, ?, ?
+                                     )
+                                     """)) {
+
+                    statement.setObject(
+                            1,
+                            workspace.organizationId()
+                    );
+
+                    statement.setObject(
+                            2,
+                            workspace.userId()
+                    );
+
+                    statement.setObject(
+                            3,
+                            workspace.membershipId()
+                    );
+
+                    statement.executeQuery();
+                }
+            });
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void runtimeCannotExecuteCleanupAuthorization()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            assertPermissionDenied(() -> {
+
+                try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                     SELECT public.sandbox_cleanup_permitted(?)
+                                     """)) {
+
+                    statement.setObject(
+                            1,
+                            workspace.organizationId()
+                    );
+
+                    statement.executeQuery();
+                }
+            });
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void protectedContextSurvivesSavepointRollback()
+            throws SQLException {
+
+        try (
+                var secondWorkspace =
+                        SandboxWorkspaceTestFixture.provision();
+
+                Connection connection =
+                        runtimeConnection(false)
+        ) {
+
+            TransactionIdentity original =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(original));
+            assertTrue(admit(connection));
+
+            assertProtectedContext(connection, workspace);
+
+            var savepoint = connection.setSavepoint();
+
+            forgeContext(connection, secondWorkspace);
+
+            assertProtectedContext(connection, workspace);
+
+            connection.rollback(savepoint);
+
+            assertEquals(
+                    original,
+                    transactionIdentity(connection)
+            );
+
+            assertProtectedContext(connection, workspace);
+
+            connection.releaseSavepoint(savepoint);
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void protectedRlsRejectsAuthorizationReuseAfterCommit()
+            throws SQLException {
+
+        verifyProtectedRlsReuseRejected(false);
+    }
+
+    @Test
+    void protectedRlsRejectsAuthorizationReuseAfterRollback()
+            throws SQLException {
+
+        verifyProtectedRlsReuseRejected(true);
+    }
+
+    private void verifyProtectedRlsReuseRejected(
+            boolean rollback
+    ) throws SQLException {
+
+        UUID cargoId = createCommittedCargo(workspace);
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity original =
+                    transactionIdentity(connection);
+
+            assertTrue(issue(original));
+            assertTrue(admit(connection));
+
+            assertEquals(
+                    1,
+                    cargoCount(connection, cargoId)
+            );
+
+            if (rollback) {
+                connection.rollback();
+            } else {
+                connection.commit();
+            }
+
+            TransactionIdentity next =
+                    transactionIdentity(connection);
+
+            assertEquals(
+                    original.backendPid(),
+                    next.backendPid()
+            );
+
+            assertNotEquals(
+                    original.transactionId(),
+                    next.transactionId()
+            );
+
+            forgeContext(connection, workspace);
+
+            assertProtectedContext(connection, null);
+
+            assertEquals(
+                    0,
+                    cargoCount(connection, cargoId)
+            );
+
+            assertFalse(admit(connection));
+
+            connection.rollback();
+        }
+    }
+
+    // ========================================================
+    // Protected RLS test helpers
+    // ========================================================
+
+    private UUID createCommittedCargo(
+            SandboxWorkspaceTestFixture target
+    ) throws SQLException {
+
+        UUID cargoId = UUID.randomUUID();
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(
+                    issue(
+                            identity,
+                            target.sessionId(),
+                            target.organizationId(),
+                            target.userId(),
+                            target.membershipId()
+                    )
+            );
+
+            assertTrue(admit(connection));
+
+            assertEquals(
+                    1,
+                    insertCargo(
+                            connection,
+                            cargoId,
+                            target.organizationId()
+                    )
+            );
+
+            connection.commit();
+        }
+
+        assertCargoExists(cargoId);
+
+        return cargoId;
+    }
+
+    private void forgeContext(
+            Connection connection,
+            SandboxWorkspaceTestFixture target
+    ) throws SQLException {
+
+        setContextVariable(
+                connection,
+                "charron.organization_id",
+                target.organizationId().toString()
+        );
+
+        setContextVariable(
+                connection,
+                "charron.user_id",
+                target.userId().toString()
+        );
+
+        setContextVariable(
+                connection,
+                "charron.membership_id",
+                target.membershipId().toString()
+        );
+    }
+
+    private void setContextVariable(
+            Connection connection,
+            String name,
+            String value
+    ) throws SQLException {
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement(
+                             "SELECT set_config(?, ?, true)"
+                     )) {
+
+            statement.setString(1, name);
+            statement.setString(2, value);
+
+            statement.execute();
+        }
+    }
+
+    private void assertProtectedContext(
+            Connection connection,
+            SandboxWorkspaceTestFixture expected
+    ) throws SQLException {
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement("""
+                                SELECT
+                                    public.current_organization_id(),
+                                    public.current_user_id(),
+                                    public.current_membership_id()
+                                """);
+
+                ResultSet result = statement.executeQuery()
+        ) {
+
+            assertTrue(result.next());
+
+            assertEquals(
+                    expected == null
+                            ? null
+                            : expected.organizationId(),
+                    result.getObject(1, UUID.class)
+            );
+
+            assertEquals(
+                    expected == null
+                            ? null
+                            : expected.userId(),
+                    result.getObject(2, UUID.class)
+            );
+
+            assertEquals(
+                    expected == null
+                            ? null
+                            : expected.membershipId(),
+                    result.getObject(3, UUID.class)
+            );
+
+            assertFalse(result.next());
+        }
+    }
+
+    private int insertCargo(
+            Connection connection,
+            UUID cargoId,
+            UUID organizationId
+    ) throws SQLException {
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement("""
+                             INSERT INTO public.cargo (
+                                 id,
+                                 name,
+                                 organization_id
+                             )
+                             VALUES (?, ?, ?)
+                             """)) {
+
+            statement.setObject(1, cargoId);
+            statement.setString(2, "Protected RLS Test Cargo");
+            statement.setObject(3, organizationId);
+
+            return statement.executeUpdate();
+        }
+    }
+
+    private int cargoCount(
+            Connection connection,
+            UUID cargoId
+    ) throws SQLException {
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement("""
+                             SELECT COUNT(*)::INTEGER
+                             FROM public.cargo
+                             WHERE id = ?
+                             """)) {
+
+            statement.setObject(1, cargoId);
+
+            try (ResultSet result = statement.executeQuery()) {
+
+                assertTrue(result.next());
+
+                return result.getInt(1);
+            }
+        }
+    }
+
+    private int updateCargo(
+            Connection connection,
+            UUID cargoId
+    ) throws SQLException {
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement("""
+                             UPDATE public.cargo
+                             SET name = 'Modified RLS Test Cargo'
+                             WHERE id = ?
+                             """)) {
+
+            statement.setObject(1, cargoId);
+
+            return statement.executeUpdate();
+        }
+    }
+
+    private int deleteCargo(
+            Connection connection,
+            UUID cargoId
+    ) throws SQLException {
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement("""
+                             DELETE FROM public.cargo
+                             WHERE id = ?
+                             """)) {
+
+            statement.setObject(1, cargoId);
+
+            return statement.executeUpdate();
+        }
+    }
+
+    private void assertCargoExists(UUID cargoId) {
+
+        assertEquals(
+                1,
+                adminJdbc.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.cargo
+                        WHERE id = ?
+                        """,
+                        Integer.class,
+                        cargoId
+                )
+        );
+    }
+
+    private void assertPermissionDenied(
+            org.junit.jupiter.api.function.Executable operation
+    ) {
+
+        SQLException failure = assertThrows(
+                SQLException.class,
+                operation
+        );
+
+        assertEquals("42501", failure.getSQLState());
+    }
+
+    // ========================================================
+    // Authorization helpers
+    // ========================================================
+
+    private boolean issue(TransactionIdentity identity) {
+
+        return issue(
+                identity,
+                workspace.sessionId(),
+                workspace.organizationId(),
+                workspace.userId(),
+                workspace.membershipId()
+        );
+    }
+
+    private boolean issue(
+            TransactionIdentity identity,
+            UUID sessionId,
+            UUID organizationId,
+            UUID userId,
+            UUID membershipId
+    ) {
+
+        return Boolean.TRUE.equals(
+                issuerJdbc.queryForObject("""
+                        SELECT public.issue_sandbox_transaction_authorization(
+                            CAST(? AS XID8),
+                            CAST(? AS INTEGER),
+                            CAST(? AS UUID),
+                            CAST(? AS UUID),
+                            CAST(? AS UUID),
+                            CAST(? AS UUID)
+                        )
+                        """,
+                        Boolean.class,
+                        identity.transactionId(),
+                        identity.backendPid(),
+                        sessionId,
+                        organizationId,
+                        userId,
+                        membershipId
+                )
+        );
+    }
+
+    private boolean admit(Connection connection)
+            throws SQLException {
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement("""
+                                SELECT public.admit_sandbox_transaction()
+                                """);
+
+                ResultSet result = statement.executeQuery()
+        ) {
+
+            assertTrue(result.next());
+
+            boolean admitted = result.getBoolean(1);
+
+            assertFalse(result.wasNull());
+
+            return admitted;
+        }
+    }
+
+    private TransactionIdentity transactionIdentity(
+            Connection connection
+    ) throws SQLException {
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement("""
+                                SELECT
+                                    pg_current_xact_id()::TEXT,
+                                    pg_backend_pid()
+                                """);
+
+                ResultSet result = statement.executeQuery()
+        ) {
+
+            assertTrue(result.next());
+
+            return new TransactionIdentity(
+                    result.getString(1),
+                    result.getInt(2)
+            );
+        }
+    }
+
+    private int authorizationCount(
+            TransactionIdentity identity
+    ) {
+
+        return adminJdbc.queryForObject("""
+                SELECT COUNT(*)::INTEGER
+                FROM public.sandbox_transaction_authorizations
+                WHERE transaction_id = CAST(? AS XID8)
+                  AND backend_pid = ?
+                """,
+                Integer.class,
+                identity.transactionId(),
+                identity.backendPid()
+        );
+    }
+
+    private int authorizationCountForWorkspace() {
+
+        return adminJdbc.queryForObject("""
+                SELECT COUNT(*)::INTEGER
+                FROM public.sandbox_transaction_authorizations
+                WHERE session_id = ?
+                """,
+                Integer.class,
+                workspace.sessionId()
+        );
+    }
+
+    private int cleanupAuthorizations() {
+
+        Integer deleted = lifecycleJdbc.queryForObject("""
+                SELECT public.cleanup_sandbox_transaction_authorizations(
+                    1000
+                )
+                """,
+                Integer.class
+        );
+
+        assertNotNull(deleted);
+
+        return deleted;
+    }
+
+    // ========================================================
+    // Database connection helpers
+    // ========================================================
+
+    private Connection runtimeConnection(boolean readOnly)
+            throws SQLException {
+
+        Connection connection =
+                runtimeDataSource.getConnection();
+
+        try {
+
+            connection.setReadOnly(readOnly);
+
+            connection.setTransactionIsolation(
+                    Connection.TRANSACTION_READ_COMMITTED
+            );
+
+            connection.setAutoCommit(false);
+
+            return connection;
+
+        } catch (SQLException failure) {
+
+            connection.close();
+
+            throw failure;
+        }
+    }
+
+    private DriverManagerDataSource dataSource(
+            String username,
+            String password
+    ) {
+
+        DriverManagerDataSource dataSource =
+                new DriverManagerDataSource();
+
+        dataSource.setUrl(DATABASE_URL);
+        dataSource.setUsername(username);
+        dataSource.setPassword(password);
+
+        return dataSource;
+    }
+
+    private void assertConnection(
+            JdbcTemplate jdbc,
+            String expectedUser
+    ) {
+
+        assertEquals(
+                DATABASE,
+                jdbc.queryForObject(
+                        "SELECT current_database()",
+                        String.class
+                )
+        );
+
+        assertEquals(
+                expectedUser,
+                jdbc.queryForObject(
+                        "SELECT current_user",
+                        String.class
+                )
+        );
+    }
+}

@@ -1,5 +1,6 @@
 package com.charron.api.security.authentication.infrastructure;
 
+import com.charron.api.security.authentication.domain.AuthenticationInvalidationReason;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.security.identity.application.UserRepository;
 import com.charron.api.security.identity.domain.User;
@@ -25,12 +26,19 @@ public final class ActiveAccountFilter
 
     private final UserRepository userRepository;
 
+    private final AuthenticationSessionTermination termination;
+
     private final SecurityContextLogoutHandler logoutHandler =
             new SecurityContextLogoutHandler();
 
     public ActiveAccountFilter(
-            UserRepository userRepository
+            UserRepository userRepository,
+            AuthenticationSessionTermination termination
     ) {
+
+        this.termination = Objects.requireNonNull(
+                termination
+        );
 
         this.userRepository = Objects.requireNonNull(
                 userRepository
@@ -84,6 +92,11 @@ public final class ActiveAccountFilter
         }
 
         if (!active) {
+
+            termination.terminate(
+                    request.getSession(false),
+                    AuthenticationInvalidationReason.ACCOUNT_REVOKED
+            );
 
             logoutHandler.logout(
                     request,

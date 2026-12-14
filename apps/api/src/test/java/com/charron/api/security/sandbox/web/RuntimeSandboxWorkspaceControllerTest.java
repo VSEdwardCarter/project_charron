@@ -1,0 +1,333 @@
+package com.charron.api.security.sandbox.web;
+
+import com.charron.api.security.authentication.domain.AuthenticationSessionIdentity;
+import com.charron.api.security.authentication.domain.CharronPrincipal;
+import com.charron.api.security.authentication.infrastructure.AuthenticationSessionBinding;
+import com.charron.api.security.sandbox.application.SandboxLifecycleService;
+import com.charron.api.security.sandbox.domain.SandboxSession;
+import com.charron.api.security.sandbox.domain.SandboxSessionStatus;
+import com.charron.api.security.tenant.application.TenantContextHolder;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class RuntimeSandboxWorkspaceControllerTest {
+
+    private SandboxLifecycleService lifecycleService;
+
+    private SandboxWorkspaceController controller;
+
+    private Authentication authentication;
+
+    private MockHttpServletRequest request;
+
+    private UUID userId;
+    private UUID binding;
+    private UUID sessionId;
+
+    @BeforeEach
+    void setUp() {
+
+        lifecycleService =
+                mock(SandboxLifecycleService.class);
+
+        controller =
+                new SandboxWorkspaceController(lifecycleService);
+
+        userId = UUID.randomUUID();
+        binding = UUID.randomUUID();
+        sessionId = UUID.randomUUID();
+
+        CharronPrincipal principal =
+                mock(CharronPrincipal.class);
+
+        when(principal.getUserId())
+                .thenReturn(userId);
+
+        authentication =
+                UsernamePasswordAuthenticationToken.authenticated(
+                        principal,
+                        null,
+                        List.of()
+                );
+
+        request = new MockHttpServletRequest();
+
+        AuthenticationSessionBinding.bind(
+                request.getSession(),
+                new AuthenticationSessionIdentity(
+                        userId,
+                        binding
+                )
+        );
+    }
+
+    @AfterEach
+    void tearDown() {
+
+        TenantContextHolder.clear();
+    }
+
+    @Test
+    void createsWorkspaceUsingServerSideIdentity() {
+
+        SandboxSession session = activeWorkspace();
+
+        when(lifecycleService.createWorkspace(
+                userId,
+                binding
+        )).thenReturn(session);
+
+        var response =
+                controller.createWorkspace(
+                        authentication,
+                        request
+                );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+
+        assertNotNull(response.getBody());
+
+        assertEquals(
+                sessionId,
+                response.getBody().sessionId()
+        );
+
+        assertEquals(
+                SandboxSessionStatus.ACTIVE,
+                response.getBody().status()
+        );
+
+        assertEquals(
+                "no-store",
+                response.getHeaders().getCacheControl()
+        );
+
+        verify(lifecycleService).createWorkspace(
+                userId,
+                binding
+        );
+    }
+
+    @Test
+    void resolvesOwnedWorkspace() {
+
+        SandboxSession session = activeWorkspace();
+
+        when(lifecycleService.resolveWorkspace(
+                userId,
+                binding,
+                sessionId
+        )).thenReturn(Optional.of(session));
+
+        var response =
+                controller.resolveWorkspace(
+                        sessionId.toString(),
+                        authentication,
+                        request
+                );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+
+        assertNotNull(response.getBody());
+
+        assertEquals(
+                sessionId,
+                response.getBody().sessionId()
+        );
+
+        verify(lifecycleService).resolveWorkspace(
+                userId,
+                binding,
+                sessionId
+        );
+    }
+
+    @Test
+    void rejectsUnavailableWorkspace() {
+
+        when(lifecycleService.resolveWorkspace(
+                userId,
+                binding,
+                sessionId
+        )).thenReturn(Optional.empty());
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> controller.resolveWorkspace(
+                        sessionId.toString(),
+                        authentication,
+                        request
+                )
+        );
+    }
+
+    @Test
+    void terminationReturnsAcceptedWithoutPhysicalCleanup() {
+
+        var response =
+                controller.terminateWorkspace(
+                        sessionId.toString(),
+                        authentication,
+                        request
+                );
+
+        assertEquals(
+                HttpStatus.ACCEPTED,
+                response.getStatusCode()
+        );
+
+        assertEquals(
+                "no-store",
+                response.getHeaders().getCacheControl()
+        );
+
+        verify(lifecycleService).requestTermination(
+                userId,
+                binding,
+                sessionId
+        );
+
+        verifyNoMoreInteractions(lifecycleService);
+    }
+
+    @Test
+    void rejectsMissingAuthenticationBinding() {
+
+        AuthenticationSessionBinding.clear(
+                request.getSession()
+        );
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> controller.createWorkspace(
+                        authentication,
+                        request
+                )
+        );
+
+        verifyNoInteractions(lifecycleService);
+    }
+
+    @Test
+    void rejectsMismatchedAuthenticationIdentity() {
+
+        AuthenticationSessionBinding.bind(
+                request.getSession(),
+                new AuthenticationSessionIdentity(
+                        UUID.randomUUID(),
+                        binding
+                )
+        );
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> controller.createWorkspace(
+                        authentication,
+                        request
+                )
+        );
+
+        verifyNoInteractions(lifecycleService);
+    }
+
+    @Test
+    void rejectsUnauthenticatedRequest() {
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> controller.createWorkspace(
+                        null,
+                        request
+                )
+        );
+
+        verifyNoInteractions(lifecycleService);
+    }
+
+    @Test
+    void rejectsMalformedWorkspaceIdentifier() {
+
+        ResponseStatusException failure =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> controller.resolveWorkspace(
+                                "invalid",
+                                authentication,
+                                request
+                        )
+                );
+
+        assertEquals(
+                HttpStatus.BAD_REQUEST,
+                failure.getStatusCode()
+        );
+
+        verifyNoInteractions(lifecycleService);
+    }
+
+    @Test
+    void rejectsNonActiveWorkspaceResponse() {
+
+        SandboxSession session =
+                mock(SandboxSession.class);
+
+        when(session.status())
+                .thenReturn(SandboxSessionStatus.TERMINATING);
+
+        when(lifecycleService.createWorkspace(
+                userId,
+                binding
+        )).thenReturn(session);
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> controller.createWorkspace(
+                        authentication,
+                        request
+                )
+        );
+    }
+
+    // ========================================================
+    // Test workspace representation
+    // ========================================================
+
+    private SandboxSession activeWorkspace() {
+
+        SandboxSession session =
+                mock(SandboxSession.class);
+
+        Instant now = Instant.now();
+
+        when(session.id()).thenReturn(sessionId);
+
+        when(session.status())
+                .thenReturn(SandboxSessionStatus.ACTIVE);
+
+        when(session.createdAt()).thenReturn(now);
+
+        when(session.activatedAt()).thenReturn(now);
+
+        when(session.expiresAt())
+                .thenReturn(now.plusSeconds(600));
+
+        return session;
+    }
+}

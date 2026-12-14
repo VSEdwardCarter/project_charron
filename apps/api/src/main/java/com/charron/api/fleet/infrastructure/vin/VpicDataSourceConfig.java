@@ -34,6 +34,10 @@ public class VpicDataSourceConfig {
         dataSource.setMaximumPoolSize(3);
         dataSource.setMinimumIdle(0);
 
+        dataSource.setReadOnly(true);
+        dataSource.setConnectionTimeout(5000);
+        dataSource.setValidationTimeout(2000);
+
         return dataSource;
     }
 
