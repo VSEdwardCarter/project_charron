@@ -135,7 +135,8 @@ class RuntimeSecurityPrivilegeTest {
                 "loading_plan_cargo",
                 "loading_plans",
                 "movement_equipment_assignments",
-                "movements"
+                "movements",
+                "operational_locations"
         };
 
         for (String table : tables) {
@@ -248,6 +249,18 @@ class RuntimeSecurityPrivilegeTest {
                     "Unexpected UPDATE privilege: " + column
             );
         }
+    }
+
+    @Test
+    void runtimeGeographicReferenceAccessIsReadOnly() {
+
+        String table = "geographic_reference_locations";
+
+        assertPrivilege(table, "SELECT", true);
+        assertPrivilege(table, "INSERT", false);
+        assertPrivilege(table, "UPDATE", false);
+        assertPrivilege(table, "DELETE", false);
+        assertPrivilege(table, "TRUNCATE", false);
     }
 
     @Test

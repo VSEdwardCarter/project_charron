@@ -368,9 +368,9 @@ case "$STAGE" in
             ")"
 
             if [[ "$STAGE" == "sandbox-post" ]]; then
-                EXPECTED_VERSION="57"
+                EXPECTED_VERSION="60"
             else
-                EXPECTED_VERSION="56"
+                EXPECTED_VERSION="58"
             fi
 
             [[ "$VERSION" == "$EXPECTED_VERSION" ]] ||

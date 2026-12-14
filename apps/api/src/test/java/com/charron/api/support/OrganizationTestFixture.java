@@ -31,7 +31,8 @@ public final class OrganizationTestFixture {
                     "equipment_specifications",
                     "equipment_capabilities",
                     "equipment",
-                    "cargo"
+                    "cargo",
+                    "operational_locations"
             );
 
     private static final List<DeletionTrigger> DELETION_TRIGGERS =

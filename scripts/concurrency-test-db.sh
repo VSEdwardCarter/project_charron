@@ -61,8 +61,8 @@ create_database() {
         LIMIT 1;
     ")
 
-    if [[ "$version" != "56" ]]; then
-        echo "Source test database must be migrated to V56."
+    if [[ "$version" != "58" ]]; then
+        echo "Source test database must be migrated to V58."
         exit 1
     fi
 

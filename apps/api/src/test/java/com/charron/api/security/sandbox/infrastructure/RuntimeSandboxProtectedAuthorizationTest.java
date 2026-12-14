@@ -93,7 +93,7 @@ class RuntimeSandboxProtectedAuthorizationTest {
         assertConnection(adminJdbc, "charron_test");
 
         assertEquals(
-                "57",
+                "60",
                 adminJdbc.queryForObject("""
                         SELECT version
                         FROM public.flyway_schema_history
@@ -973,6 +973,426 @@ class RuntimeSandboxProtectedAuthorizationTest {
     // ========================================================
     // Protected RLS test helpers
     // ========================================================
+
+    // ========================================================
+    // Operational location security and lifecycle
+    // ========================================================
+
+    @Test
+    void authorizedWorkspaceCanCreateAndModifyLocation()
+            throws SQLException {
+
+        UUID locationId = createCommittedLocation(workspace);
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            assertTrue(issue(transactionIdentity(connection)));
+            assertTrue(admit(connection));
+
+            assertEquals(
+                    1,
+                    locationCount(connection, locationId)
+            );
+
+            try (PreparedStatement statement =
+                         connection.prepareStatement("""
+                                 UPDATE public.operational_locations
+                                 SET name = 'Updated Test Warehouse'
+                                 WHERE id = ?
+                                 """)) {
+
+                statement.setObject(1, locationId);
+
+                assertEquals(1, statement.executeUpdate());
+            }
+
+            connection.commit();
+        }
+
+        assertEquals(
+                "Updated Test Warehouse",
+                adminJdbc.queryForObject("""
+                        SELECT name
+                        FROM public.operational_locations
+                        WHERE id = ?
+                        """,
+                        String.class,
+                        locationId
+                )
+        );
+    }
+
+    @Test
+    void operationalLocationsRemainIsolatedAcrossWorkspaces()
+            throws SQLException {
+
+        UUID ownLocation = createCommittedLocation(workspace);
+
+        try (
+                var secondWorkspace =
+                        SandboxWorkspaceTestFixture.provision()
+        ) {
+
+            UUID foreignLocation =
+                    createCommittedLocation(secondWorkspace);
+
+            try (Connection connection = runtimeConnection(false)) {
+
+                assertTrue(issue(transactionIdentity(connection)));
+                assertTrue(admit(connection));
+
+                forgeContext(connection, secondWorkspace);
+
+                assertEquals(
+                        1,
+                        locationCount(connection, ownLocation)
+                );
+
+                assertEquals(
+                        0,
+                        locationCount(connection, foreignLocation)
+                );
+
+                try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                     UPDATE public.operational_locations
+                                     SET name = 'Unauthorized Update'
+                                     WHERE id = ?
+                                     """)) {
+
+                    statement.setObject(1, foreignLocation);
+
+                    assertEquals(0, statement.executeUpdate());
+                }
+
+                try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                     DELETE FROM public.operational_locations
+                                     WHERE id = ?
+                                     """)) {
+
+                    statement.setObject(1, foreignLocation);
+
+                    assertEquals(0, statement.executeUpdate());
+                }
+
+                assertPermissionDenied(() ->
+                        insertLocation(
+                                connection,
+                                UUID.randomUUID(),
+                                secondWorkspace.organizationId(),
+                                null
+                        )
+                );
+
+                connection.rollback();
+            }
+
+            assertEquals(
+                    1,
+                    adminLocationCount(foreignLocation)
+            );
+        }
+    }
+
+    @Test
+    void unadmittedRuntimeCannotAccessOperationalLocations()
+            throws SQLException {
+
+        UUID locationId = createCommittedLocation(workspace);
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            transactionIdentity(connection);
+
+            forgeContext(connection, workspace);
+
+            assertEquals(
+                    0,
+                    locationCount(connection, locationId)
+            );
+
+            assertPermissionDenied(() ->
+                    insertLocation(
+                            connection,
+                            UUID.randomUUID(),
+                            workspace.organizationId(),
+                            null
+                    )
+            );
+
+            connection.rollback();
+        }
+
+        assertEquals(1, adminLocationCount(locationId));
+    }
+
+    @Test
+    void sandboxRuntimeCannotModifyGeographicReferences()
+            throws SQLException {
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            assertTrue(issue(transactionIdentity(connection)));
+            assertTrue(admit(connection));
+
+            try (PreparedStatement statement =
+                         connection.prepareStatement("""
+                                 SELECT COUNT(*)
+                                 FROM public.geographic_reference_locations
+                                 """);
+
+                 ResultSet result = statement.executeQuery()) {
+
+                assertTrue(result.next());
+            }
+
+            assertPermissionDenied(() -> {
+
+                try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                     INSERT INTO
+                                         public.geographic_reference_locations (
+                                             id,
+                                             name,
+                                             country_code,
+                                             latitude,
+                                             longitude,
+                                             source_system,
+                                             source_reference
+                                         )
+                                     VALUES (
+                                         ?, 'Unauthorized Reference',
+                                         'US', 39.75, -104.95,
+                                         'TEST', ?
+                                     )
+                                     """)) {
+
+                    statement.setObject(1, UUID.randomUUID());
+
+                    statement.setString(
+                            2,
+                            UUID.randomUUID().toString()
+                    );
+
+                    statement.executeUpdate();
+                }
+            });
+
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void workspaceTerminationRemovesOnlyOwnedLocations()
+            throws SQLException {
+
+        UUID referenceId = UUID.randomUUID();
+
+        adminJdbc.update("""
+                INSERT INTO public.geographic_reference_locations (
+                    id,
+                    name,
+                    country_code,
+                    latitude,
+                    longitude,
+                    source_system,
+                    source_reference
+                )
+                VALUES (
+                    ?, 'Lifecycle Test Reference',
+                    'US', 39.75, -104.95,
+                    'TEST', ?
+                )
+                """,
+                referenceId,
+                referenceId.toString()
+        );
+
+        try (
+                var secondWorkspace =
+                        SandboxWorkspaceTestFixture.provision()
+        ) {
+
+            UUID ownLocation = UUID.randomUUID();
+
+            UUID foreignLocation =
+                    createCommittedLocation(secondWorkspace);
+
+            try (Connection connection = runtimeConnection(false)) {
+
+                assertTrue(issue(transactionIdentity(connection)));
+                assertTrue(admit(connection));
+
+                assertEquals(
+                        1,
+                        insertLocation(
+                                connection,
+                                ownLocation,
+                                workspace.organizationId(),
+                                referenceId
+                        )
+                );
+
+                connection.commit();
+            }
+
+            assertEquals(1, adminLocationCount(ownLocation));
+            assertEquals(1, adminLocationCount(foreignLocation));
+
+            workspace.close();
+
+            assertEquals(0, adminLocationCount(ownLocation));
+            assertEquals(1, adminLocationCount(foreignLocation));
+
+            assertEquals(
+                    1,
+                    adminJdbc.queryForObject("""
+                            SELECT COUNT(*)::INTEGER
+                            FROM public.geographic_reference_locations
+                            WHERE id = ?
+                            """,
+                            Integer.class,
+                            referenceId
+                    )
+            );
+
+        } finally {
+
+            // Ensure the owning workspace is terminated before
+            // removing the shared reference fixture.
+
+            workspace.close();
+
+            adminJdbc.update("""
+                    DELETE FROM public.geographic_reference_locations
+                    WHERE id = ?
+                    """,
+                    referenceId
+            );
+        }
+    }
+
+    // ========================================================
+    // Operational location test helpers
+    // ========================================================
+
+    private UUID createCommittedLocation(
+            SandboxWorkspaceTestFixture target
+    ) throws SQLException {
+
+        UUID locationId = UUID.randomUUID();
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            TransactionIdentity identity =
+                    transactionIdentity(connection);
+
+            assertTrue(
+                    issue(
+                            identity,
+                            target.sessionId(),
+                            target.organizationId(),
+                            target.userId(),
+                            target.membershipId()
+                    )
+            );
+
+            assertTrue(admit(connection));
+
+            assertEquals(
+                    1,
+                    insertLocation(
+                            connection,
+                            locationId,
+                            target.organizationId(),
+                            null
+                    )
+            );
+
+            connection.commit();
+        }
+
+        assertEquals(1, adminLocationCount(locationId));
+
+        return locationId;
+    }
+
+    private int insertLocation(
+            Connection connection,
+            UUID locationId,
+            UUID organizationId,
+            UUID referenceId
+    ) throws SQLException {
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement("""
+                             INSERT INTO public.operational_locations (
+                                 id,
+                                 organization_id,
+                                 geographic_reference_id,
+                                 name,
+                                 location_type,
+                                 country_code,
+                                 latitude,
+                                 longitude,
+                                 coordinate_source
+                             )
+                             VALUES (
+                                 ?, ?, ?,
+                                 'Sandbox Test Warehouse',
+                                 'WAREHOUSE', 'US',
+                                 39.75, -104.95, 'SYNTHETIC'
+                             )
+                             """)) {
+
+            statement.setObject(1, locationId);
+            statement.setObject(2, organizationId);
+
+            if (referenceId == null) {
+                statement.setNull(3, java.sql.Types.OTHER);
+            } else {
+                statement.setObject(3, referenceId);
+            }
+
+            return statement.executeUpdate();
+        }
+    }
+
+    private int locationCount(
+            Connection connection,
+            UUID locationId
+    ) throws SQLException {
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement("""
+                             SELECT COUNT(*)::INTEGER
+                             FROM public.operational_locations
+                             WHERE id = ?
+                             """)) {
+
+            statement.setObject(1, locationId);
+
+            try (ResultSet result = statement.executeQuery()) {
+
+                assertTrue(result.next());
+
+                return result.getInt(1);
+            }
+        }
+    }
+
+    private int adminLocationCount(UUID locationId) {
+
+        return adminJdbc.queryForObject("""
+                SELECT COUNT(*)::INTEGER
+                FROM public.operational_locations
+                WHERE id = ?
+                """,
+                Integer.class,
+                locationId
+        );
+    }
 
     private UUID createCommittedCargo(
             SandboxWorkspaceTestFixture target

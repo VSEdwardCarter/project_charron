@@ -13,7 +13,7 @@ MIGRATION_USER="charron_test_migration"
 RUNTIME_USER="charron_test_runtime"
 LIFECYCLE_USER="charron_test_lifecycle"
 
-EXPECTED_VERSION="56"
+EXPECTED_VERSION="58"
 
 fail() {
     echo "ERROR: $*" >&2

@@ -100,7 +100,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.loading_plan_cargo,
     public.loading_plans,
     public.movement_equipment_assignments,
-    public.movements
+    public.movements,
+    public.operational_locations
+    TO :"runtime_user";
+
+-- Shared geographic reference data is read-only.
+
+GRANT SELECT ON TABLE
+    public.geographic_reference_locations
     TO :"runtime_user";
 
 -- ==================================================

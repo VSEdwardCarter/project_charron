@@ -90,8 +90,8 @@ class RuntimeSandboxCargoHttpIntegrationTest {
 
         sandboxAdmin = adminDatabase("charron_test_sandbox");
 
-        assertMigrationVersion(persistentAdmin, "56");
-        assertMigrationVersion(sandboxAdmin, "57");
+        assertMigrationVersion(persistentAdmin, "58");
+        assertMigrationVersion(sandboxAdmin, "60");
 
         userA = UUID.randomUUID();
         userB = UUID.randomUUID();
