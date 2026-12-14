@@ -10,6 +10,8 @@
   import {
     getSession, getProviders, selectedOrganization, chooseOrganization,
     initializeOperationalContext, clearOperationalContext, logout,
+    createSandboxWorkspace, initializeSandboxContext,
+    terminateSandboxWorkspace, type SandboxWorkspace,
     SESSION_EXPIRED, type Session, type OrganizationAccess,
     type AuthenticationProviders,
   } from './lib/auth/session'
@@ -23,6 +25,127 @@
   let signOutError = $state('')
   let expired = $state(false)
   let onboarding = $state(false)
+
+  let sandbox: SandboxWorkspace | null = $state(null)
+  let openingSandbox = $state(false)
+  let exitingSandbox = $state(false)
+  let sandboxError = $state('')
+
+  let sandboxExpiryTimer:
+          ReturnType<typeof setTimeout> | undefined
+
+  function clearSandboxExpiryTimer(): void {
+    if (sandboxExpiryTimer !== undefined) {
+      clearTimeout(sandboxExpiryTimer)
+      sandboxExpiryTimer = undefined
+    }
+  }
+
+  function scheduleSandboxExpiration(
+          workspace: SandboxWorkspace
+  ): void {
+
+    clearSandboxExpiryTimer()
+
+    sandboxExpiryTimer = setTimeout(() => {
+
+      if (sandbox?.sessionId !== workspace.sessionId) {
+        return
+      }
+
+      clearOperationalContext()
+      sandbox = null
+      activeSection = 'overview'
+
+      sandboxError =
+              'Your demonstration workspace has expired.'
+
+    }, Math.max(
+            0,
+            Date.parse(workspace.expiresAt) - Date.now()
+    ))
+  }
+
+  async function enterSandbox(): Promise<void> {
+
+    if (!session || openingSandbox || exitingSandbox || sandbox) {
+      return
+    }
+
+    openingSandbox = true
+    sandboxError = ''
+
+    try {
+
+      clearOperationalContext()
+
+      const workspace = await createSandboxWorkspace()
+
+      const initializedWorkspace =
+              await initializeSandboxContext(workspace.sessionId)
+
+      if (expired || signingOut) {
+        clearOperationalContext()
+        return
+      }
+
+      organization = null
+      onboarding = false
+      activeSection = 'overview'
+      sandbox = initializedWorkspace
+
+      scheduleSandboxExpiration(initializedWorkspace)
+
+    } catch (failure) {
+
+      clearOperationalContext()
+
+      sandboxError = failure instanceof Error
+              ? failure.message
+              : 'Unable to open the demonstration workspace.'
+
+    } finally {
+
+      openingSandbox = false
+    }
+  }
+
+  async function exitSandbox(): Promise<void> {
+
+    if (!sandbox || exitingSandbox) {
+      return
+    }
+
+    if (!window.confirm(
+            'Exit the sandbox? Your demonstration data will be removed.'
+    )) {
+      return
+    }
+
+    exitingSandbox = true
+    sandboxError = ''
+
+    const workspace = sandbox
+
+    try {
+
+      await terminateSandboxWorkspace(workspace.sessionId)
+
+      clearSandboxExpiryTimer()
+      sandbox = null
+      activeSection = 'overview'
+
+    } catch (failure) {
+
+      sandboxError = failure instanceof Error
+              ? failure.message
+              : 'Unable to exit the demonstration workspace.'
+
+    } finally {
+
+      exitingSandbox = false
+    }
+  }
   let publicPage:
           'landing' | 'login' | 'register' = $state('landing')
 
@@ -41,6 +164,8 @@
     initializationError = ''
 
     clearOperationalContext()
+    clearSandboxExpiryTimer()
+    sandbox = null
 
     try {
 
@@ -86,20 +211,31 @@
   onMount(() => {
     const handleExpiration = () => {
       clearOperationalContext()
+      clearSandboxExpiryTimer()
+      sandbox = null
       expired = true
     }
     window.addEventListener(SESSION_EXPIRED, handleExpiration)
     void initialize()
-    return () => window.removeEventListener(SESSION_EXPIRED, handleExpiration)
+    return () => {
+      clearSandboxExpiryTimer()
+      window.removeEventListener(SESSION_EXPIRED, handleExpiration)
+    }
   })
 
   function selectOrganization(id: string): void {
-    if (session) chooseOrganization(session, id)
+    if (session && !sandbox && !openingSandbox) {
+      chooseOrganization(session, id)
+    }
   }
 
   function startOnboarding(): void {
 
-    if (session?.canCreateOrganization !== true) {
+    if (
+            sandbox ||
+            openingSandbox ||
+            session?.canCreateOrganization !== true
+    ) {
 
       return
     }
@@ -148,8 +284,13 @@
   }
 
   async function signOut(): Promise<void> {
+    if (signingOut || openingSandbox || exitingSandbox) {
+      return
+    }
+
     signingOut = true
     signOutError = ''
+    clearSandboxExpiryTimer()
     try {
       await logout()
       window.location.reload()
@@ -293,7 +434,8 @@
 
   {/if}
 
-{:else if onboarding && session.canCreateOrganization === true}
+{:else if !sandbox && onboarding
+        && session.canCreateOrganization === true}
 
   <OrganizationOnboardingPage
           displayName={session.displayName}
@@ -303,16 +445,21 @@
           onLogout={signOut}
   />
 
-{:else if session.organizations.length === 0}
+{:else if !sandbox && session.organizations.length === 0}
 
   <IndividualWorkspace
           {session}
           onLogout={signOut}
           onCreateOrganization={startOnboarding}
-          onRefreshSession={initialize}
+          onRefreshSession={() => {
+            if (!openingSandbox) void initialize()
+          }}
+          onEnterSandbox={enterSandbox}
+          {openingSandbox}
+          {sandboxError}
   />
 
-{:else if !organization}
+{:else if !organization && !sandbox}
   <main
           class="flex min-h-screen items-center justify-center
            bg-surface-base p-6 text-content-primary"
@@ -408,10 +555,42 @@
   <Header
           {session}
           {organization}
+          {sandbox}
+          {exitingSandbox}
+          onExitSandbox={exitSandbox}
           onSelectOrganization={selectOrganization}
           onCreateOrganization={startOnboarding}
           onLogout={signOut}
   />
+
+  {#if sandbox}
+    <div
+            class="border-b border-amber-500/30
+               bg-amber-500/10 px-6 py-3
+               text-sm text-amber-200"
+    >
+      You are exploring a temporary demonstration workspace.
+      Do not enter sensitive or actual business information.
+    </div>
+
+    {#if sandboxError}
+      <div role="alert" class="px-6 py-3 text-sm text-red-300">
+        {sandboxError}
+      </div>
+    {/if}
+  {/if}
+
+  {#if sandbox && (exitingSandbox || sandboxError)}
+
+    <main class="mx-auto max-w-xl p-8">
+      <p class="text-content-secondary">
+        {exitingSandbox
+            ? 'Closing your demonstration workspace…'
+            : 'Operational access is suspended. Retry Exit sandbox or sign out.'}
+      </p>
+    </main>
+
+  {:else}
 
   <div class="flex min-h-[calc(100vh-4rem)]">
     <Sidebar
@@ -500,5 +679,8 @@
       </div>
     </main>
   </div>
+
+  {/if}
+
 </div>
 {/if}

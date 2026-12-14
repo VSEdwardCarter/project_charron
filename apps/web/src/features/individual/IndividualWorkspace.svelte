@@ -10,13 +10,19 @@
         onLogout: () => void
         onCreateOrganization: () => void
         onRefreshSession: () => void
+        onEnterSandbox: () => void
+        openingSandbox: boolean
+        sandboxError: string
     }
 
     let {
         session,
         onLogout,
         onCreateOrganization,
-        onRefreshSession
+        onRefreshSession,
+        onEnterSandbox,
+        openingSandbox,
+        sandboxError
     }: Props = $props()
 </script>
 
@@ -96,9 +102,33 @@
                     in an isolated demonstration environment.
                 </p>
 
-                <p class="mt-5 text-sm text-content-muted">
-                    Demonstration access is coming soon.
+                <p class="mt-4 text-sm text-content-muted">
+                    This workspace is temporary. Data entered here
+                    will not become part of your business records.
+                    Workspace data is removed when the session ends.
                 </p>
+
+                {#if sandboxError}
+                    <p role="alert" class="mt-4 text-sm text-red-300">
+                        {sandboxError}
+                    </p>
+                {/if}
+
+                <button
+                        type="button"
+                        onclick={onEnterSandbox}
+                        disabled={openingSandbox}
+                        class="mt-5 rounded-lg bg-action-primary
+                           px-4 py-2 text-sm font-medium
+                           text-action-text
+                           hover:bg-action-primary-hover
+                           disabled:cursor-not-allowed
+                           disabled:opacity-50"
+                >
+                    {openingSandbox
+                        ? 'Opening workspace…'
+                        : 'Enter sandbox'}
+                </button>
             </section>
 
             <section

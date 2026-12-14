@@ -1,14 +1,18 @@
 <script lang="ts">
     import type {
         Session,
-        OrganizationAccess
+        OrganizationAccess,
+        SandboxWorkspace
     } from '../../auth/session'
 
     import CharronBrand from '../branding/CharronBrand.svelte'
 
     interface Props {
         session: Session
-        organization: OrganizationAccess
+        organization: OrganizationAccess | null
+        sandbox: SandboxWorkspace | null
+        onExitSandbox: () => void
+        exitingSandbox: boolean
         onSelectOrganization: (id: string) => void
         onLogout: () => void
         onCreateOrganization: () => void
@@ -17,6 +21,9 @@
     let {
         session,
         organization,
+        sandbox,
+        onExitSandbox,
+        exitingSandbox,
         onSelectOrganization,
         onCreateOrganization,
         onLogout
@@ -38,9 +45,39 @@
             </p>
 
             <p class="text-xs text-content-secondary">
-                {organization.role}
+                {sandbox
+                    ? 'Demonstration workspace'
+                    : organization?.role}
             </p>
         </div>
+
+        {#if sandbox}
+
+            <span
+                    class="rounded-md border border-amber-500/40
+                       bg-amber-500/10 px-3 py-1
+                       text-xs font-semibold text-amber-300"
+            >
+                SANDBOX
+            </span>
+
+            <span class="hidden text-xs text-content-muted lg:block">
+                Expires {new Date(sandbox.expiresAt).toLocaleString()}
+            </span>
+
+            <button
+                    type="button"
+                    onclick={onExitSandbox}
+                    disabled={exitingSandbox}
+                    class="rounded-lg border border-amber-500/40
+                       px-3 py-2 text-sm text-amber-300
+                       hover:bg-amber-500/10
+                       disabled:opacity-50"
+            >
+                {exitingSandbox ? 'Exiting…' : 'Exit sandbox'}
+            </button>
+
+        {:else if organization}
 
         <label class="sr-only" for="active-organization">
             Active organization
@@ -73,9 +110,12 @@
             </button>
         {/if}
 
+        {/if}
+
         <button
                 type="button"
                 onclick={onLogout}
+                disabled={exitingSandbox}
                 class="rounded-lg border border-border-strong
                    px-3 py-2 text-sm text-content-primary
                    hover:bg-surface-hover"

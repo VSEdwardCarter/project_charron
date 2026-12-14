@@ -40,10 +40,25 @@ interface CsrfToken {
     parameterName: string
 }
 
-interface OperationalContext {
-    organizationId: string
-    csrf: CsrfToken
+export interface SandboxWorkspace {
+    sessionId: string
+    status: 'ACTIVE'
+    createdAt: string
+    activatedAt: string
+    expiresAt: string
 }
+
+export type OperationalContext =
+    | {
+        mode: 'ORGANIZATION'
+        organizationId: string
+        csrf: CsrfToken
+    }
+    | {
+        mode: 'SANDBOX'
+        workspace: SandboxWorkspace
+        csrf: CsrfToken
+    }
 
 let context: OperationalContext | null = null
 export const SESSION_EXPIRED = 'charron:session-expired'
@@ -230,7 +245,178 @@ export function chooseOrganization(session: Session, organizationId: string): vo
 
 export async function initializeOperationalContext(organizationId: string): Promise<void> {
     const csrf = await getCsrf()
-    context = { organizationId, csrf }
+    context = {
+        mode: 'ORGANIZATION',
+        organizationId,
+        csrf
+    }
+}
+
+// ============================================================
+// Sandbox workspace lifecycle
+// ============================================================
+
+const SANDBOX_PATH = '/api/sandbox/workspaces'
+
+function validateSandboxWorkspace(
+    workspace: SandboxWorkspace
+): SandboxWorkspace {
+
+    if (
+        typeof workspace?.sessionId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+            .test(workspace.sessionId) ||
+        workspace.status !== 'ACTIVE' ||
+        !Number.isFinite(Date.parse(workspace.expiresAt)) ||
+        Date.parse(workspace.expiresAt) <= Date.now()
+    ) {
+        throw new ApiError(
+            'The demonstration workspace is not active.',
+            409,
+            'SANDBOX_NOT_ACTIVE'
+        )
+    }
+
+    return workspace
+}
+
+export async function createSandboxWorkspace():
+    Promise<SandboxWorkspace> {
+
+    const csrf = await getCsrf()
+
+    const response = await authRequest(SANDBOX_PATH, {
+        method: 'POST',
+        headers: {
+            Accept: 'application/json',
+            [csrf.headerName]: csrf.token
+        }
+    })
+
+    checkAuthenticatedResponse(response)
+
+    if (!response.ok) {
+        throw new ApiError(
+            'Unable to open the demonstration workspace.',
+            response.status,
+            'SANDBOX_CREATION_FAILED'
+        )
+    }
+
+    return validateSandboxWorkspace(
+        await response.json() as SandboxWorkspace
+    )
+}
+
+export async function resolveSandboxWorkspace(
+    sessionId: string
+): Promise<SandboxWorkspace> {
+
+    const response = await authRequest(
+        `${SANDBOX_PATH}/${encodeURIComponent(sessionId)}`,
+        {
+            headers: { Accept: 'application/json' }
+        }
+    )
+
+    checkAuthenticatedResponse(response)
+
+    if (!response.ok) {
+        throw new ApiError(
+            'The demonstration workspace is unavailable.',
+            response.status,
+            'SANDBOX_UNAVAILABLE'
+        )
+    }
+
+    const workspace = validateSandboxWorkspace(
+        await response.json() as SandboxWorkspace
+    )
+
+    if (workspace.sessionId !== sessionId) {
+        throw new ApiError(
+            'The demonstration workspace could not be confirmed.',
+            403,
+            'SANDBOX_IDENTITY_MISMATCH'
+        )
+    }
+
+    return workspace
+}
+
+export async function initializeSandboxContext(
+    sessionId: string
+): Promise<SandboxWorkspace> {
+
+    const workspace = await resolveSandboxWorkspace(sessionId)
+    const csrf = await getCsrf()
+
+    context = {
+        mode: 'SANDBOX',
+        workspace,
+        csrf
+    }
+
+    return workspace
+}
+
+export async function terminateSandboxWorkspace(
+    sessionId: string
+): Promise<void> {
+
+    // Stop further operational requests before termination.
+
+    clearOperationalContext()
+
+    const csrf = await getCsrf()
+
+    const response = await authRequest(
+        `${SANDBOX_PATH}/${encodeURIComponent(sessionId)}`,
+        {
+            method: 'DELETE',
+            headers: {
+                [csrf.headerName]: csrf.token
+            }
+        }
+    )
+
+    checkAuthenticatedResponse(response)
+
+    if (response.status !== 202) {
+        throw new ApiError(
+            'Workspace termination could not be confirmed. Please retry.',
+            response.status,
+            'SANDBOX_TERMINATION_FAILED'
+        )
+    }
+}
+
+// ============================================================
+// Operational request context
+// ============================================================
+
+export function operationalBasePath(
+    current: OperationalContext
+): string {
+
+    switch (current.mode) {
+
+        case 'ORGANIZATION':
+            return '/api/organizations/' +
+                encodeURIComponent(current.organizationId)
+
+        case 'SANDBOX':
+            return '/api/sandbox/workspaces/' +
+                encodeURIComponent(current.workspace.sessionId) +
+                '/operations'
+
+        default:
+            throw new ApiError(
+                'Invalid operational context.',
+                403,
+                'INVALID_OPERATIONAL_CONTEXT'
+            )
+    }
 }
 
 export function clearOperationalContext(): void {

@@ -1,5 +1,6 @@
 import {
     operationalContext,
+    operationalBasePath,
     checkOperationalResponse,
     checkAuthenticatedResponse,
     getCsrf
@@ -149,7 +150,7 @@ export class ApiClient {
             : operationalContext()
 
         const scopedPath = context
-            ? `/api/organizations/${encodeURIComponent(context.organizationId)}${path.slice(4)}`
+            ? `${operationalBasePath(context)}${path.slice(4)}`
             : path
 
         const hasBody = body !== undefined
