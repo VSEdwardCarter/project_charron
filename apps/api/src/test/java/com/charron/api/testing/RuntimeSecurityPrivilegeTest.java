@@ -136,7 +136,9 @@ class RuntimeSecurityPrivilegeTest {
                 "loading_plans",
                 "movement_equipment_assignments",
                 "movements",
-                "operational_locations"
+                "operational_locations",
+                "shipments",
+                "shipment_cargo"
         };
 
         for (String table : tables) {

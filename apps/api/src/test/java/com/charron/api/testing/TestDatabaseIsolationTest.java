@@ -62,7 +62,7 @@ class TestDatabaseIsolationTest {
         );
 
         assertEquals(
-                "58",
+                "61",
                 flyway.info()
                         .current()
                         .getVersion()

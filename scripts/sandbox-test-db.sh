@@ -23,8 +23,8 @@ ISSUER_PASSWORD="charron_test_sandbox_issuer_only"
 
 DATABASE_URL="jdbc:postgresql://127.0.0.1:5435/charron_test_sandbox"
 
-EXPECTED_VERSION="60"
-EXPECTED_MIGRATIONS="56"
+EXPECTED_VERSION="62"
+EXPECTED_MIGRATIONS="58"
 
 fail() {
     echo "ERROR: $*" >&2
@@ -164,10 +164,10 @@ BEGIN
           AND c.relkind = 'r'
           AND c.relrowsecurity
           AND c.relforcerowsecurity
-    ) <> 20 THEN
+    ) <> 22 THEN
 
         RAISE EXCEPTION
-            'Expected 20 forced RLS tables';
+            'Expected 22 forced RLS tables';
 
     END IF;
 

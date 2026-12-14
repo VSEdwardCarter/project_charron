@@ -31,6 +31,8 @@ public final class OrganizationTestFixture {
                     "equipment_specifications",
                     "equipment_capabilities",
                     "equipment",
+                    "shipment_cargo",
+                    "shipments",
                     "cargo",
                     "operational_locations"
             );

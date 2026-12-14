@@ -25,12 +25,12 @@ case "$MODE" in
     persistent)
         CONTAINER="charron-postgres"
         DATABASE="charron_dev"
-        EXPECTED_VERSION="58"
+        EXPECTED_VERSION="61"
         ;;
     sandbox)
         CONTAINER="charron-sandbox-postgres"
         DATABASE="charron_sandbox"
-        EXPECTED_VERSION="60"
+        EXPECTED_VERSION="62"
         ;;
     *)
         fail "Unsupported database mode: $MODE"

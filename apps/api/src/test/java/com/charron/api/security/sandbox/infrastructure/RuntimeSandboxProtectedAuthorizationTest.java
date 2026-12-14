@@ -93,7 +93,7 @@ class RuntimeSandboxProtectedAuthorizationTest {
         assertConnection(adminJdbc, "charron_test");
 
         assertEquals(
-                "60",
+                "62",
                 adminJdbc.queryForObject("""
                         SELECT version
                         FROM public.flyway_schema_history
@@ -1276,6 +1276,334 @@ class RuntimeSandboxProtectedAuthorizationTest {
     // ========================================================
     // Operational location test helpers
     // ========================================================
+
+    // ========================================================
+    // Shipment security and lifecycle
+    // ========================================================
+
+    private record ShipmentFixture(
+            UUID shipmentId,
+            UUID lineId,
+            UUID originId,
+            UUID destinationId,
+            UUID cargoId
+    ) {
+    }
+
+    @Test
+    void shipmentsRemainIsolatedAcrossWorkspaces()
+            throws SQLException {
+
+        ShipmentFixture own = createCommittedShipment(workspace);
+
+        try (
+                var secondWorkspace =
+                        SandboxWorkspaceTestFixture.provision()
+        ) {
+
+            ShipmentFixture foreign =
+                    createCommittedShipment(secondWorkspace);
+
+            try (Connection connection = runtimeConnection(false)) {
+
+                assertTrue(issue(transactionIdentity(connection)));
+                assertTrue(admit(connection));
+
+                forgeContext(connection, secondWorkspace);
+
+                assertProtectedContext(connection, workspace);
+
+                assertEquals(
+                        1,
+                        shipmentRecordCount(
+                                connection,
+                                "shipments",
+                                own.shipmentId()
+                        )
+                );
+
+                assertEquals(
+                        0,
+                        shipmentRecordCount(
+                                connection,
+                                "shipments",
+                                foreign.shipmentId()
+                        )
+                );
+
+                assertEquals(
+                        1,
+                        shipmentRecordCount(
+                                connection,
+                                "shipment_cargo",
+                                own.lineId()
+                        )
+                );
+
+                assertEquals(
+                        0,
+                        shipmentRecordCount(
+                                connection,
+                                "shipment_cargo",
+                                foreign.lineId()
+                        )
+                );
+
+                try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                     UPDATE public.shipments
+                                     SET status = 'CANCELLED'
+                                     WHERE id = ?
+                                     """)) {
+
+                    statement.setObject(1, foreign.shipmentId());
+
+                    assertEquals(0, statement.executeUpdate());
+                }
+
+                try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                     DELETE FROM public.shipment_cargo
+                                     WHERE id = ?
+                                     """)) {
+
+                    statement.setObject(1, foreign.lineId());
+
+                    assertEquals(0, statement.executeUpdate());
+                }
+
+                connection.rollback();
+            }
+
+            try (Connection connection = runtimeConnection(false)) {
+
+                transactionIdentity(connection);
+
+                forgeContext(connection, workspace);
+
+                assertEquals(
+                        0,
+                        shipmentRecordCount(
+                                connection,
+                                "shipments",
+                                own.shipmentId()
+                        )
+                );
+
+                assertEquals(
+                        0,
+                        shipmentRecordCount(
+                                connection,
+                                "shipment_cargo",
+                                own.lineId()
+                        )
+                );
+
+                connection.rollback();
+            }
+
+            assertShipmentFixtureCount(own, 1);
+            assertShipmentFixtureCount(foreign, 1);
+        }
+    }
+
+    @Test
+    void workspaceTerminationRemovesOnlyOwnedShipments()
+            throws SQLException {
+
+        ShipmentFixture own = createCommittedShipment(workspace);
+
+        try (
+                var secondWorkspace =
+                        SandboxWorkspaceTestFixture.provision()
+        ) {
+
+            ShipmentFixture foreign =
+                    createCommittedShipment(secondWorkspace);
+
+            assertShipmentFixtureCount(own, 1);
+            assertShipmentFixtureCount(foreign, 1);
+
+            workspace.close();
+
+            assertShipmentFixtureCount(own, 0);
+            assertShipmentFixtureCount(foreign, 1);
+        }
+    }
+
+    private ShipmentFixture createCommittedShipment(
+            SandboxWorkspaceTestFixture target
+    ) throws SQLException {
+
+        UUID originId = createCommittedLocation(target);
+        UUID destinationId = createCommittedLocation(target);
+        UUID cargoId = createCommittedCargo(target);
+
+        UUID shipmentId = UUID.randomUUID();
+        UUID lineId = UUID.randomUUID();
+
+        try (Connection connection = runtimeConnection(false)) {
+
+            assertTrue(
+                    issue(
+                            transactionIdentity(connection),
+                            target.sessionId(),
+                            target.organizationId(),
+                            target.userId(),
+                            target.membershipId()
+                    )
+            );
+
+            assertTrue(admit(connection));
+
+            try (PreparedStatement statement =
+                         connection.prepareStatement("""
+                                 INSERT INTO public.shipments (
+                                     id,
+                                     organization_id,
+                                     reference,
+                                     origin_location_id,
+                                     destination_location_id,
+                                     available_for_pickup_at,
+                                     delivery_window_start,
+                                     delivery_window_end
+                                 )
+                                 VALUES (
+                                     ?, ?, ?, ?, ?,
+                                     CURRENT_TIMESTAMP,
+                                     CURRENT_TIMESTAMP + INTERVAL '1 day',
+                                     CURRENT_TIMESTAMP + INTERVAL '2 days'
+                                 )
+                                 """)) {
+
+                statement.setObject(1, shipmentId);
+                statement.setObject(2, target.organizationId());
+                statement.setString(3, "SANDBOX-" + shipmentId);
+                statement.setObject(4, originId);
+                statement.setObject(5, destinationId);
+
+                assertEquals(1, statement.executeUpdate());
+            }
+
+            try (PreparedStatement statement =
+                         connection.prepareStatement("""
+                                 INSERT INTO public.shipment_cargo (
+                                     id,
+                                     organization_id,
+                                     shipment_id,
+                                     cargo_id,
+                                     quantity
+                                 )
+                                 VALUES (?, ?, ?, ?, 4)
+                                 """)) {
+
+                statement.setObject(1, lineId);
+                statement.setObject(2, target.organizationId());
+                statement.setObject(3, shipmentId);
+                statement.setObject(4, cargoId);
+
+                assertEquals(1, statement.executeUpdate());
+            }
+
+            connection.commit();
+        }
+
+        ShipmentFixture fixture = new ShipmentFixture(
+                shipmentId,
+                lineId,
+                originId,
+                destinationId,
+                cargoId
+        );
+
+        assertShipmentFixtureCount(fixture, 1);
+
+        return fixture;
+    }
+
+    private int shipmentRecordCount(
+            Connection connection,
+            String table,
+            UUID id
+    ) throws SQLException {
+
+        if (!java.util.Set.of(
+                "shipments",
+                "shipment_cargo"
+        ).contains(table)) {
+            throw new IllegalArgumentException(
+                    "Unsupported shipment test table"
+            );
+        }
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement(
+                             "SELECT COUNT(*) FROM public."
+                                     + table + " WHERE id = ?"
+                     )) {
+
+            statement.setObject(1, id);
+
+            try (ResultSet result = statement.executeQuery()) {
+
+                assertTrue(result.next());
+
+                return result.getInt(1);
+            }
+        }
+    }
+
+    private void assertShipmentFixtureCount(
+            ShipmentFixture fixture,
+            int expected
+    ) {
+
+        assertEquals(
+                expected,
+                adminJdbc.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipments
+                        WHERE id = ?
+                        """,
+                        Integer.class,
+                        fixture.shipmentId()
+                )
+        );
+
+        assertEquals(
+                expected,
+                adminJdbc.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipment_cargo
+                        WHERE id = ?
+                        """,
+                        Integer.class,
+                        fixture.lineId()
+                )
+        );
+
+        assertEquals(
+                expected,
+                adminLocationCount(fixture.originId())
+        );
+
+        assertEquals(
+                expected,
+                adminLocationCount(fixture.destinationId())
+        );
+
+        assertEquals(
+                expected,
+                adminJdbc.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.cargo
+                        WHERE id = ?
+                        """,
+                        Integer.class,
+                        fixture.cargoId()
+                )
+        );
+    }
 
     private UUID createCommittedLocation(
             SandboxWorkspaceTestFixture target
