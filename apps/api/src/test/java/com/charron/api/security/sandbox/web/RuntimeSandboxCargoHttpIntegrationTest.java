@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.annotation.DirtiesContext;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -42,6 +43,9 @@ import static org.junit.jupiter.api.Assertions.*;
         "security-test",
         "sandbox-test"
 })
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD
+)
 class RuntimeSandboxCargoHttpIntegrationTest {
 
     private static final String WORKSPACES =
@@ -4083,6 +4087,502 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 syntheticOrganizationId,
                 true
         );
+    }
+
+    // ========================================================
+    // Spatial demand intelligence
+    // ========================================================
+
+    @Test
+    void emptySandboxReturnsEmptySpatialDemand()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        JsonNode snapshot = workflowJson(
+                "GET",
+                spatialDemandPath(sessionId, 7),
+                null,
+                200
+        );
+
+        assertEquals(0L, snapshot.get("totalShipments").asLong());
+        assertEquals(0, snapshot.get("totalLocations").asInt());
+        assertEquals(0, snapshot.get("activeDestinations").asInt());
+
+        assertTrue(snapshot.get("locations").isEmpty());
+        assertTrue(snapshot.get("cells").isEmpty());
+    }
+
+    @Test
+    void populatedSandboxReturnsSpatialDemandAtMultipleResolutions()
+            throws Exception {
+
+        installSyntheticGeographicFixtures();
+
+        UUID sessionId = createWorkspace();
+
+        workflowJson(
+                "POST",
+                syntheticPopulationPath(sessionId),
+                null,
+                201
+        );
+
+        int previousCellCount = 0;
+
+        for (int resolution : new int[]{3, 5, 7, 9}) {
+
+            JsonNode snapshot = workflowJson(
+                    "GET",
+                    spatialDemandPath(sessionId, resolution),
+                    null,
+                    200
+            );
+
+            assertEquals(
+                    resolution,
+                    snapshot.get("resolution").asInt()
+            );
+
+            assertEquals(
+                    5000L,
+                    snapshot.get("totalShipments").asLong()
+            );
+
+            assertEquals(
+                    103,
+                    snapshot.get("totalLocations").asInt()
+            );
+
+            assertEquals(
+                    103,
+                    snapshot.get("locations").size()
+            );
+
+            long locationTotal = 0;
+            int activeDestinations = 0;
+            int distributionCenters = 0;
+
+            for (JsonNode location : snapshot.get("locations")) {
+
+                long count =
+                        location.get("shipmentCount").asLong();
+
+                locationTotal += count;
+
+                if (count > 0) {
+                    activeDestinations++;
+                }
+
+                if ("DISTRIBUTION_CENTER".equals(
+                        location.get("locationType").asText())) {
+
+                    distributionCenters++;
+                }
+            }
+
+            assertEquals(5000L, locationTotal);
+            assertEquals(3, distributionCenters);
+
+            assertEquals(
+                    activeDestinations,
+                    snapshot.get("activeDestinations").asInt()
+            );
+
+            long cellTotal = 0;
+            int cellDestinationTotal = 0;
+
+            for (JsonNode cell : snapshot.get("cells")) {
+
+                assertEquals(
+                        resolution,
+                        cell.get("resolution").asInt()
+                );
+
+                assertTrue(
+                        cell.get("shipmentCount").asLong() > 0
+                );
+
+                assertTrue(
+                        cell.get("boundary").size() >= 3
+                );
+
+                cellTotal +=
+                        cell.get("shipmentCount").asLong();
+
+                cellDestinationTotal +=
+                        cell.get("destinationCount").asInt();
+            }
+
+            assertEquals(5000L, cellTotal);
+
+            assertEquals(
+                    activeDestinations,
+                    cellDestinationTotal
+            );
+
+            int cellCount = snapshot.get("cells").size();
+
+            assertTrue(cellCount > 0);
+
+            assertTrue(
+                    cellCount >= previousCellCount,
+                    "Finer resolution should not reduce occupied cells "
+                            + "for the demonstration dataset"
+            );
+
+            previousCellCount = cellCount;
+        }
+
+        // Persistent mode must not expose sandbox demand.
+
+        JsonNode persistent = workflowJson(
+                "GET",
+                persistentSpatialDemandPath(organizationId, 7),
+                null,
+                200
+        );
+
+        assertEquals(
+                0L,
+                persistent.get("totalShipments").asLong()
+        );
+
+        assertEquals(
+                0,
+                persistent.get("totalLocations").asInt()
+        );
+    }
+
+    @Test
+    void anotherUserCannotReadSandboxSpatialDemand()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        spatialDemandPath(sessionId, 7),
+                        null,
+                        null
+                ),
+                403
+        );
+    }
+
+    @Test
+    void unauthorizedUserCannotReadOrganizationSpatialDemand()
+            throws Exception {
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        persistentSpatialDemandPath(
+                                organizationId,
+                                7
+                        ),
+                        null,
+                        null
+                ),
+                403
+        );
+    }
+
+    @Test
+    void invalidSpatialDemandParametersAreRejected()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        for (int resolution : new int[]{-1, 16}) {
+
+            expectStatus(
+                    workflowRequest(
+                            "GET",
+                            spatialDemandPath(
+                                    sessionId,
+                                    resolution
+                            ),
+                            null
+                    ),
+                    400
+            );
+        }
+
+        String invalidWindow =
+                workspacePath(sessionId)
+                        + "/operations/spatial-demand"
+                        + "?windowStart=2027-04-04T00:00:00Z"
+                        + "&windowEnd=2027-01-04T00:00:00Z"
+                        + "&resolution=7";
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        invalidWindow,
+                        null
+                ),
+                400
+        );
+    }
+
+    @Test
+    void unauthenticatedSpatialDemandAccessIsRejected()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        try (HttpClient anonymous = createHttpClient()) {
+
+            var anonymousFixture =
+                    new AuthenticatedHttpTestFixture(
+                            anonymous,
+                            port
+                    );
+
+            expectStatus(
+                    send(
+                            anonymous,
+                            anonymousFixture,
+                            "GET",
+                            spatialDemandPath(sessionId, 7),
+                            null,
+                            null
+                    ),
+                    401
+            );
+
+            expectStatus(
+                    send(
+                            anonymous,
+                            anonymousFixture,
+                            "GET",
+                            persistentSpatialDemandPath(
+                                    organizationId,
+                                    7
+                            ),
+                            null,
+                            null
+                    ),
+                    401
+            );
+        }
+    }
+
+    @Test
+    void persistentSpatialDemandRemainsIsolatedFromSandbox()
+            throws Exception {
+
+        UUID originId = UUID.randomUUID();
+        UUID destinationId = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                persistentAdmin.update("""
+                        INSERT INTO public.operational_locations (
+                            id,
+                            organization_id,
+                            name,
+                            location_type,
+                            country_code,
+                            latitude,
+                            longitude,
+                            coordinate_source
+                        )
+                        VALUES (
+                            ?, ?, 'Persistent Distribution Center',
+                            'DISTRIBUTION_CENTER', 'US',
+                            39.7392, -104.9903, 'SYNTHETIC'
+                        )
+                        """,
+                        originId,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                1,
+                persistentAdmin.update("""
+                        INSERT INTO public.operational_locations (
+                            id,
+                            organization_id,
+                            name,
+                            location_type,
+                            country_code,
+                            latitude,
+                            longitude,
+                            coordinate_source
+                        )
+                        VALUES (
+                            ?, ?, 'Persistent Customer',
+                            'CUSTOMER_SITE', 'US',
+                            38.8339, -104.8214, 'SYNTHETIC'
+                        )
+                        """,
+                        destinationId,
+                        organizationId
+                )
+        );
+
+        for (int index = 0; index < 3; index++) {
+
+            UUID shipmentId = UUID.randomUUID();
+
+            assertEquals(
+                    1,
+                    persistentAdmin.update("""
+                            INSERT INTO public.shipments (
+                                id,
+                                organization_id,
+                                reference,
+                                origin_location_id,
+                                destination_location_id,
+                                available_for_pickup_at,
+                                delivery_window_start,
+                                delivery_window_end,
+                                status
+                            )
+                            VALUES (
+                                ?, ?, ?, ?, ?,
+                                TIMESTAMPTZ '2027-01-10 08:00:00+00',
+                                TIMESTAMPTZ '2027-01-10 12:00:00+00',
+                                TIMESTAMPTZ '2027-01-10 18:00:00+00',
+                                'PENDING'
+                            )
+                            """,
+                            shipmentId,
+                            organizationId,
+                            "SPATIAL-" + shipmentId,
+                            originId,
+                            destinationId
+                    )
+            );
+        }
+
+        JsonNode persistent = workflowJson(
+                "GET",
+                persistentSpatialDemandPath(
+                        organizationId,
+                        7
+                ),
+                null,
+                200
+        );
+
+        assertEquals(
+                3L,
+                persistent.get("totalShipments").asLong()
+        );
+
+        assertEquals(
+                2,
+                persistent.get("totalLocations").asInt()
+        );
+
+        assertEquals(
+                1,
+                persistent.get("activeDestinations").asInt()
+        );
+
+        assertEquals(
+                1,
+                persistent.get("cells").size()
+        );
+
+        assertEquals(
+                3L,
+                persistent.get("cells")
+                        .get(0)
+                        .get("shipmentCount")
+                        .asLong()
+        );
+
+        boolean destinationFound = false;
+        boolean originFound = false;
+
+        for (JsonNode location : persistent.get("locations")) {
+
+            String id = location.get("locationId").asText();
+
+            if (destinationId.toString().equals(id)) {
+
+                destinationFound = true;
+
+                assertEquals(
+                        3L,
+                        location.get("shipmentCount").asLong()
+                );
+            }
+
+            if (originId.toString().equals(id)) {
+
+                originFound = true;
+
+                assertEquals(
+                        0L,
+                        location.get("shipmentCount").asLong()
+                );
+            }
+        }
+
+        assertTrue(destinationFound);
+        assertTrue(originFound);
+
+        UUID sessionId = createWorkspace();
+
+        JsonNode sandbox = workflowJson(
+                "GET",
+                spatialDemandPath(sessionId, 7),
+                null,
+                200
+        );
+
+        assertEquals(
+                0L,
+                sandbox.get("totalShipments").asLong()
+        );
+
+        assertEquals(
+                0,
+                sandbox.get("totalLocations").asInt()
+        );
+
+        assertTrue(sandbox.get("cells").isEmpty());
+        assertTrue(sandbox.get("locations").isEmpty());
+    }
+
+    private String spatialDemandPath(
+            UUID sessionId,
+            int resolution
+    ) {
+
+        return workspacePath(sessionId)
+                + "/operations/spatial-demand"
+                + spatialDemandQuery(resolution);
+    }
+
+    private String persistentSpatialDemandPath(
+            UUID organizationId,
+            int resolution
+    ) {
+
+        return "/api/organizations/"
+                + organizationId
+                + "/operations/spatial-demand"
+                + spatialDemandQuery(resolution);
+    }
+
+    private String spatialDemandQuery(int resolution) {
+
+        return "?windowStart=2027-01-04T00:00:00Z"
+                + "&windowEnd=2027-04-04T00:00:00Z"
+                + "&resolution=" + resolution;
     }
 
     private long syntheticTableStorageBytes() {
