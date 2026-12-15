@@ -123,7 +123,7 @@ class SpatialDemandServiceTest {
     }
 
     @Test
-    void zeroDemandLocationsRemainVisibleWithoutCreatingCells() {
+    void outboundOnlyLocationsRemainVisibleWithoutCreatingCells() {
 
         DestinationDemand distributionCenter =
                 new DestinationDemand(
@@ -134,15 +134,22 @@ class SpatialDemandServiceTest {
                                 39.7392,
                                 -104.9903
                         ),
-                        0
+                        0,
+                        10
                 );
 
-        DestinationDemand customer = destination(
-                "Customer",
-                38.8339,
-                -104.8214,
-                10
-        );
+        DestinationDemand customer =
+                new DestinationDemand(
+                        UUID.randomUUID(),
+                        "Customer",
+                        LocationType.CUSTOMER_SITE,
+                        new GeographicCoordinates(
+                                38.8339,
+                                -104.8214
+                        ),
+                        10,
+                        0
+                );
 
         provideLocations(
                 List.of(distributionCenter, customer)
@@ -163,6 +170,48 @@ class SpatialDemandServiceTest {
         assertEquals(
                 spatialIndex.cell(customer.coordinates(), 7),
                 snapshot.cells().getFirst().cellId()
+        );
+    }
+
+    @Test
+    void unbalancedOutboundDemandIsRejected() {
+
+        provideLocations(List.of(
+                new DestinationDemand(
+                        UUID.randomUUID(),
+                        "Unbalanced Customer",
+                        LocationType.CUSTOMER_SITE,
+                        new GeographicCoordinates(
+                                39.7392,
+                                -104.9903
+                        ),
+                        10,
+                        9
+                )
+        ));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> analyze(7)
+        );
+    }
+
+    @Test
+    void negativeOutboundDemandIsRejected() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new DestinationDemand(
+                        UUID.randomUUID(),
+                        "Invalid Location",
+                        LocationType.CUSTOMER_SITE,
+                        new GeographicCoordinates(
+                                39.7392,
+                                -104.9903
+                        ),
+                        0,
+                        -1
+                )
         );
     }
 
@@ -442,6 +491,7 @@ class SpatialDemandServiceTest {
                         latitude,
                         longitude
                 ),
+                shipmentCount,
                 shipmentCount
         );
     }

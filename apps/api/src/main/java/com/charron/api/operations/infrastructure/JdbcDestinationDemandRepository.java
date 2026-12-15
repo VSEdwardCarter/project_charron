@@ -63,16 +63,29 @@ public class JdbcDestinationDemandRepository
         }
 
         return jdbcTemplate.query("""
-                WITH pending_demand AS (
+                WITH pending_shipments AS (
                     SELECT
-                        destination_location_id,
-                        COUNT(*) AS shipment_count
+                        origin_location_id,
+                        destination_location_id
                     FROM public.shipments
                     WHERE organization_id = ?
                       AND status = 'PENDING'
                       AND delivery_window_start < ?
                       AND delivery_window_end > ?
+                ),
+                inbound_demand AS (
+                    SELECT
+                        destination_location_id,
+                        COUNT(*) AS shipment_count
+                    FROM pending_shipments
                     GROUP BY destination_location_id
+                ),
+                outbound_demand AS (
+                    SELECT
+                        origin_location_id,
+                        COUNT(*) AS shipment_count
+                    FROM pending_shipments
+                    GROUP BY origin_location_id
                 )
                 SELECT
                     location.id,
@@ -81,12 +94,18 @@ public class JdbcDestinationDemandRepository
                     location.latitude,
                     location.longitude,
                     COALESCE(
-                        demand.shipment_count,
+                        inbound.shipment_count,
                         0
-                    ) AS shipment_count
+                    ) AS shipment_count,
+                    COALESCE(
+                        outbound.shipment_count,
+                        0
+                    ) AS outbound_shipment_count
                 FROM public.operational_locations location
-                LEFT JOIN pending_demand demand
-                    ON demand.destination_location_id = location.id
+                LEFT JOIN inbound_demand inbound
+                    ON inbound.destination_location_id = location.id
+                LEFT JOIN outbound_demand outbound
+                    ON outbound.origin_location_id = location.id
                 WHERE location.organization_id = ?
                 ORDER BY location.name, location.id
                 """,
@@ -101,7 +120,8 @@ public class JdbcDestinationDemandRepository
                                 rs.getDouble("latitude"),
                                 rs.getDouble("longitude")
                         ),
-                        rs.getLong("shipment_count")
+                        rs.getLong("shipment_count"),
+                        rs.getLong("outbound_shipment_count")
                 ),
 
                 organizationId,

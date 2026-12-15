@@ -4161,7 +4161,10 @@ class RuntimeSandboxCargoHttpIntegrationTest {
             );
 
             long locationTotal = 0;
+            long outboundTotal = 0;
+
             int activeDestinations = 0;
+            int activeOrigins = 0;
             int distributionCenters = 0;
 
             for (JsonNode location : snapshot.get("locations")) {
@@ -4171,6 +4174,22 @@ class RuntimeSandboxCargoHttpIntegrationTest {
 
                 locationTotal += count;
 
+                JsonNode outboundNode =
+                        location.get("outboundShipmentCount");
+
+                assertNotNull(outboundNode);
+                assertTrue(outboundNode.isIntegralNumber());
+
+                long outboundCount = outboundNode.asLong();
+
+                assertTrue(outboundCount >= 0);
+
+                outboundTotal += outboundCount;
+
+                if (outboundCount > 0) {
+                    activeOrigins++;
+                }
+
                 if (count > 0) {
                     activeDestinations++;
                 }
@@ -4179,11 +4198,23 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         location.get("locationType").asText())) {
 
                     distributionCenters++;
+
+                    assertTrue(outboundCount > 0);
+                    assertEquals(0L, count);
+
+                } else {
+
+                    assertEquals(0L, outboundCount);
                 }
             }
 
             assertEquals(5000L, locationTotal);
+            assertEquals(5000L, outboundTotal);
+
+            assertEquals(locationTotal, outboundTotal);
+
             assertEquals(3, distributionCenters);
+            assertEquals(3, activeOrigins);
 
             assertEquals(
                     activeDestinations,
@@ -4506,13 +4537,33 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         boolean destinationFound = false;
         boolean originFound = false;
 
+        long inboundTotal = 0;
+        long outboundTotal = 0;
+
         for (JsonNode location : persistent.get("locations")) {
 
             String id = location.get("locationId").asText();
 
+            JsonNode outboundNode =
+                    location.get("outboundShipmentCount");
+
+            assertNotNull(outboundNode);
+            assertTrue(outboundNode.isIntegralNumber());
+
+            long outboundCount = outboundNode.asLong();
+
+            assertTrue(outboundCount >= 0);
+
+            inboundTotal +=
+                    location.get("shipmentCount").asLong();
+
+            outboundTotal += outboundCount;
+
             if (destinationId.toString().equals(id)) {
 
                 destinationFound = true;
+
+                assertEquals(0L, outboundCount);
 
                 assertEquals(
                         3L,
@@ -4524,6 +4575,8 @@ class RuntimeSandboxCargoHttpIntegrationTest {
 
                 originFound = true;
 
+                assertEquals(3L, outboundCount);
+
                 assertEquals(
                         0L,
                         location.get("shipmentCount").asLong()
@@ -4533,6 +4586,11 @@ class RuntimeSandboxCargoHttpIntegrationTest {
 
         assertTrue(destinationFound);
         assertTrue(originFound);
+
+        assertEquals(3L, inboundTotal);
+        assertEquals(3L, outboundTotal);
+
+        assertEquals(inboundTotal, outboundTotal);
 
         UUID sessionId = createWorkspace();
 

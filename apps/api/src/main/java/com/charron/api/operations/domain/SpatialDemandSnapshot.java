@@ -53,6 +53,12 @@ public record SpatialDemandSnapshot(
                 .mapToLong(DestinationDemand::shipmentCount)
                 .reduce(0L, Math::addExact);
 
+        long outboundShipments = locations.stream()
+                .mapToLong(
+                        DestinationDemand::outboundShipmentCount
+                )
+                .reduce(0L, Math::addExact);
+
         long cellShipments = cells.stream()
                 .mapToLong(SpatialDemandCell::shipmentCount)
                 .reduce(0L, Math::addExact);
@@ -71,6 +77,13 @@ public record SpatialDemandSnapshot(
 
             throw new IllegalArgumentException(
                     "Shipment aggregation mismatch"
+            );
+        }
+
+        if (totalShipments != outboundShipments) {
+
+            throw new IllegalArgumentException(
+                    "Outbound shipment aggregation mismatch"
             );
         }
 

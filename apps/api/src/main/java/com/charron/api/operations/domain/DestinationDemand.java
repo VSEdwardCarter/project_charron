@@ -11,7 +11,8 @@ public record DestinationDemand(
         String name,
         LocationType locationType,
         GeographicCoordinates coordinates,
-        long shipmentCount
+        long shipmentCount,
+        long outboundShipmentCount
 ) {
 
     public DestinationDemand {
@@ -47,6 +48,13 @@ public record DestinationDemand(
 
             throw new IllegalArgumentException(
                     "Shipment count cannot be negative"
+            );
+        }
+
+        if (outboundShipmentCount < 0) {
+
+            throw new IllegalArgumentException(
+                    "Outbound shipment count cannot be negative"
             );
         }
     }

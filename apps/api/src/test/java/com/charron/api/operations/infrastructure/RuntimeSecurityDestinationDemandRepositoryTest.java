@@ -258,6 +258,125 @@ class RuntimeSecurityDestinationDemandRepositoryTest {
     }
 
     @Test
+    void inboundAndOutboundDemandRemainBalanced() {
+
+        UUID secondaryDestination = createLocation(
+                organizationA,
+                "Customer C",
+                LocationType.CUSTOMER_SITE,
+                38.8339,
+                -104.8214
+        );
+
+        insertShipment(
+                organizationA,
+                originA,
+                destinationA,
+                WINDOW_START,
+                WINDOW_END,
+                "PENDING"
+        );
+
+        insertShipment(
+                organizationA,
+                originA,
+                secondaryDestination,
+                WINDOW_START,
+                WINDOW_END,
+                "PENDING"
+        );
+
+        insertShipment(
+                organizationA,
+                destinationA,
+                secondaryDestination,
+                WINDOW_START,
+                WINDOW_END,
+                "PENDING"
+        );
+
+        // Cancelled shipment must not contribute.
+
+        insertShipment(
+                organizationA,
+                secondaryDestination,
+                originA,
+                WINDOW_START,
+                WINDOW_END,
+                "CANCELLED"
+        );
+
+        // Adjacent delivery window must not contribute.
+
+        insertShipment(
+                organizationA,
+                secondaryDestination,
+                originA,
+                WINDOW_END,
+                WINDOW_END.plusSeconds(3600),
+                "PENDING"
+        );
+
+        // Another organization's demand must remain isolated.
+
+        insertShipment(
+                organizationB,
+                originB,
+                destinationB,
+                WINDOW_START,
+                WINDOW_END,
+                "PENDING"
+        );
+
+        List<DestinationDemand> results =
+                demand(contextA, organizationA);
+
+        assertEquals(3, results.size());
+
+        DestinationDemand origin =
+                findLocation(results, originA);
+
+        DestinationDemand intermediate =
+                findLocation(results, destinationA);
+
+        DestinationDemand destination =
+                findLocation(results, secondaryDestination);
+
+        assertEquals(0L, origin.shipmentCount());
+        assertEquals(2L, origin.outboundShipmentCount());
+
+        assertEquals(1L, intermediate.shipmentCount());
+        assertEquals(
+                1L,
+                intermediate.outboundShipmentCount()
+        );
+
+        assertEquals(2L, destination.shipmentCount());
+        assertEquals(
+                0L,
+                destination.outboundShipmentCount()
+        );
+
+        assertEquals(
+                3L,
+                results.stream()
+                        .mapToLong(
+                                DestinationDemand::shipmentCount
+                        )
+                        .sum()
+        );
+
+        assertEquals(
+                3L,
+                results.stream()
+                        .mapToLong(
+                                DestinationDemand::outboundShipmentCount
+                        )
+                        .sum()
+        );
+    }
+
+    @Test
     void cancelledShipmentsDoNotContributeToDemand() {
 
         insertShipment(
@@ -405,6 +524,7 @@ class RuntimeSecurityDestinationDemandRepositoryTest {
                         .allMatch(
                                 location ->
                                         location.shipmentCount() == 0L
+                                        && location.outboundShipmentCount() == 0L
                         )
         );
 
