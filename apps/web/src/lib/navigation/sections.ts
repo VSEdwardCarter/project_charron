@@ -4,6 +4,7 @@ export type Section =
     | 'fleet'
     | 'cargo'
     | 'movements'
+    | 'operations'
 
 export interface NavigationItem {
     id: Section
@@ -17,6 +18,7 @@ export const navigation: NavigationItem[] = [
     { id: 'fleet', label: 'Fleet' },
     { id: 'cargo', label: 'Cargo' },
     { id: 'movements', label: 'Movements' },
+    { id: 'operations', label: 'Operations' },
 ]
 
 export const titles: Record<Section, string> = {
@@ -25,6 +27,7 @@ export const titles: Record<Section, string> = {
     fleet: 'Fleet',
     cargo: 'Cargo',
     movements: 'Movements',
+    operations: 'Operations',
 }
 
 export const descriptions: Record<Section, string> = {
@@ -33,4 +36,5 @@ export const descriptions: Record<Section, string> = {
     fleet: 'Manage vehicles, trailers, and equipment.',
     cargo: 'Manage cargo and its specifications.',
     movements: 'Plan and manage cargo movements.',
+    operations: 'Analyze geographic demand and operational opportunities.',
 }

@@ -137,8 +137,13 @@ export class ApiClient {
             method === 'POST' &&
             path === '/api/synthetic-data'
 
+        const spatialDemandRequest =
+            method === 'GET' &&
+            /^\/api\/spatial-demand(?:\?|$)/.test(path)
+
         const operationalRequest =
             syntheticPopulationRequest ||
+            spatialDemandRequest ||
             /^\/api\/(equipment|cargo|movements|loading-plans|loading|vehicles)(?:\/|$|\?)/.test(path)
 
         if (!businessRequest && !operationalRequest) {
@@ -166,8 +171,23 @@ export class ApiClient {
             )
         }
 
+        if (spatialDemandRequest && !context) {
+
+            throw new ApiError(
+                'An operational workspace is required.',
+                403,
+                'OPERATIONAL_CONTEXT_REQUIRED'
+            )
+        }
+
+        const operationalPath =
+            spatialDemandRequest &&
+            context?.mode !== 'SANDBOX'
+                ? `/operations${path.slice(4)}`
+                : path.slice(4)
+
         const scopedPath = context
-            ? `${operationalBasePath(context)}${path.slice(4)}`
+            ? `${operationalBasePath(context)}${operationalPath}`
             : path
 
         const hasBody = body !== undefined

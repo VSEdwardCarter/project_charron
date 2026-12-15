@@ -860,7 +860,8 @@
 
     <main class="min-w-0 flex-1 p-8">
       <div
-              class={activeSection === 'movements'
+              class={activeSection === 'movements' ||
+                     activeSection === 'operations'
                     ? 'mx-auto w-full max-w-none'
                     : 'mx-auto max-w-6xl'}
       >
@@ -990,6 +991,15 @@
                     >
                       Explore cargo
                     </button>
+
+                    <button
+                            type="button"
+                            onclick={() => navigate('operations')}
+                            class="rounded-lg border border-border-strong
+                                   px-4 py-2 text-sm hover:bg-surface-hover"
+                    >
+                      Explore operations
+                    </button>
                   </div>
 
                 {:else}
@@ -1040,6 +1050,30 @@
 
           {:else if activeSection === 'movements'}
             <MovementsPage />
+
+          {:else if activeSection === 'operations'}
+            {#await import('./features/operations/OperationsPage.svelte')}
+              <p role="status" class="text-content-secondary">
+                Loading Operations…
+              </p>
+            {:then module}
+              <module.default sandboxMode={sandbox !== null} />
+            {:catch}
+              <div role="alert" class="space-y-3">
+                <p class="text-sm text-red-300">
+                  Unable to load Operations.
+                </p>
+
+                <button
+                    type="button"
+                    onclick={() => window.location.reload()}
+                    class="rounded-lg border border-border-strong
+                           px-4 py-2 text-sm hover:bg-surface-hover"
+                >
+                  Reload application
+                </button>
+              </div>
+            {/await}
           {/if}
         </div>
       </div>
