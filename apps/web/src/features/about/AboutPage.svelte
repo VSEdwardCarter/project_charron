@@ -16,7 +16,7 @@
                 'Plan cargo movements, establish origins and destinations, schedule transportation, and allocate equipment.'
         },
         {
-            title: 'Loading Planning & Visualization',
+            title: 'Load Planning & Visualization',
             description:
                 'Generate and visualize three-dimensional cargo arrangements using equipment cargo spaces and cargo measurements.'
         },
@@ -39,6 +39,21 @@
             title: 'Operational Accountability',
             description:
                 'Maintain historical manifest records, quality verification records, dispatch authorization records, and controlled operational state transitions.'
+        },
+        {
+            title: 'Geographic Operations & Shipment Intelligence',
+            description:
+                'Explore shipment demand through interactive maps, identify geographic concentrations, evaluate inbound and outbound shipment activity, and discover the busiest operational locations within selected delivery windows.'
+        },
+        {
+            title: 'Secure Organizational Workspaces',
+            description:
+                'Maintain separate organizational environments with authenticated access, role-based permissions, and isolated operational data.'
+        },
+        {
+            title: 'Interactive Demonstration Workspace',
+            description:
+                'Explore CHARRON using a realistic synthetic logistics network containing equipment, cargo, distribution centers, customer locations, and shipment demand within an isolated demonstration environment.'
         }
     ];
 
@@ -86,8 +101,9 @@
 
         <p class="max-w-4xl text-lg leading-relaxed">
             A unified logistics management and resource
-            orchestration platform for planning, coordinating,
-            validating, and executing the movement of cargo.
+            orchestration platform for understanding shipment
+            demand, planning transportation, coordinating resources,
+            validating loads, and executing the movement of cargo.
         </p>
     </section>
 
@@ -98,10 +114,11 @@
         </h2>
 
         <p class="leading-relaxed opacity-85">
-            CHARRON brings equipment, cargo, loading,
-            movement planning, operational readiness,
-            and transportation execution together within
-            a single operational environment.
+            CHARRON brings shipment demand, geographic
+            operations, equipment, cargo, loading, movement
+            planning, operational readiness, and transportation
+            execution together within a single operational
+            environment.
         </p>
 
         <p class="leading-relaxed opacity-85">
@@ -109,9 +126,10 @@
             disconnected processes, CHARRON connects
             operational resources and requirements to help
             organizations understand what needs to move,
-            what resources are available, how cargo can be
-            arranged, and whether a movement satisfies
-            established dispatch requirements.
+            where shipment demand exists, what resources
+            are available, how cargo can be arranged, and
+            whether a movement satisfies established dispatch
+            requirements.
         </p>
 
         <p class="leading-relaxed opacity-85">
@@ -237,10 +255,11 @@
         </ul>
 
         <p class="text-sm opacity-70">
-            These represent planned product capabilities
-            and are not available in the current release.
-            Refer to the Overview roadmap for development
-            status.
+            Advanced decision-support capabilities are
+            planned for future releases. Existing operational
+            capabilities provide the foundation for this
+            continued development. Refer to the Overview
+            roadmap for development status.
         </p>
     </section>
 
@@ -260,9 +279,12 @@
         </p>
 
         <p class="text-sm leading-relaxed">
-            Authentication, role-based permissions, and
-            additional production security capabilities
-            remain under development.
+            Authentication, role-based permissions,
+            organizational data isolation, and isolated
+            demonstration workspaces are implemented.
+            Continued security hardening, scalability testing,
+            and production readiness assessments remain
+            ongoing.
         </p>
 
         <p class="text-sm leading-relaxed">

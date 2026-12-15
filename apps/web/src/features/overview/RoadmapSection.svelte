@@ -5,6 +5,15 @@
         release: string
     }
 
+    const availableCapabilities: RoadmapCapability[] = [
+        {
+            title: 'Geographic Operations & Shipment Intelligence',
+            description:
+                'Explore shipment demand through interactive geographic visualization, identify concentrations of delivery activity, and evaluate inbound and outbound shipment demand across operational locations.',
+            release: '3.x.x'
+        }
+    ]
+
     const plannedCapabilities: RoadmapCapability[] = [
         {
             title: 'Personnel & Credential Management',
@@ -25,6 +34,12 @@
             release: 'Future Release'
         },
         {
+            title: 'Operations Analytics & Decision Support',
+            description:
+                'Evaluate fleet utilization, geographic demand, regional performance, resource allocation, customer concentration, and network expansion opportunities through configurable operational analytics and geographic scope.',
+            release: 'Future Release'
+        },
+        {
             title: 'Resource Substitution Intelligence',
             description:
                 'Identify and rank alternative equipment and personnel when assigned resources become unavailable. Evaluate compatibility, capabilities, location, availability, and operational constraints while explaining substitution recommendations.',
@@ -33,6 +48,12 @@
     ]
 
     const advancedCapabilities: RoadmapCapability[] = [
+        {
+            title: 'Shipment Consolidation & Capacity Planning',
+            description:
+                'Evaluate compatible shipment requirements, cargo composition, equipment suitability, available capacity, and delivery constraints to support efficient and feasible distribution planning.',
+            release: '3.x.x'
+        },
         {
             title: 'Recurring Route & Distribution Scheduling',
             description:
@@ -68,25 +89,26 @@
         </h3>
 
         <p class="mt-2 text-sm text-content-secondary">
-            Planned capabilities supporting the continued evolution
-            of CHARRON into an integrated logistics orchestration platform.
+            Explore recently delivered capabilities and planned
+            enhancements supporting the continued evolution of
+            CHARRON as an integrated logistics orchestration platform.
         </p>
     </div>
 
-    <!-- Planned capabilities -->
+    <!-- Recently delivered capabilities -->
 
     <section>
         <h4 class="text-lg font-medium text-content-primary">
-            Planned Capabilities
+            Available Capabilities
         </h4>
 
         <p class="mt-1 text-sm text-content-muted">
-            Future operational and business intelligence capabilities.
+            Recently delivered operational capabilities.
         </p>
 
         <div class="mt-4 grid gap-4 lg:grid-cols-2">
 
-            {#each plannedCapabilities as capability (capability.title)}
+            {#each availableCapabilities as capability (capability.title)}
 
                 <article class="rounded-xl border border-border-default
                                 bg-surface-base/50 p-5">
@@ -94,14 +116,14 @@
                     <div class="flex flex-wrap items-center
                                 justify-between gap-2">
 
-                        <span class="rounded border border-amber-800
-                                     bg-amber-950/40 px-2 py-1
-                                     text-xs font-medium text-amber-400">
-                            Planned
+                        <span class="rounded border border-green-800
+                                     bg-green-950/40 px-2 py-1
+                                     text-xs font-medium text-green-400">
+                            Available
                         </span>
 
                         <span class="text-xs text-content-muted">
-                            {capability.release}
+                            Version {capability.release}
                         </span>
 
                     </div>
@@ -114,8 +136,8 @@
                         {capability.description}
                     </p>
 
-                    <p class="mt-4 text-xs text-content-muted">
-                        Not yet available
+                    <p class="mt-4 text-xs text-green-400">
+                        Available in Operations
                     </p>
 
                 </article>
@@ -177,8 +199,60 @@
         </div>
     </section>
 
+    <!-- Planned capabilities -->
+
+    <section>
+        <h4 class="text-lg font-medium text-content-primary">
+            Planned Capabilities
+        </h4>
+
+        <p class="mt-1 text-sm text-content-muted">
+            Future operational and business intelligence capabilities.
+        </p>
+
+        <div class="mt-4 grid gap-4 lg:grid-cols-2">
+
+            {#each plannedCapabilities as capability (capability.title)}
+
+                <article class="rounded-xl border border-border-default
+                                bg-surface-base/50 p-5">
+
+                    <div class="flex flex-wrap items-center
+                                justify-between gap-2">
+
+                        <span class="rounded border border-amber-800
+                                     bg-amber-950/40 px-2 py-1
+                                     text-xs font-medium text-amber-400">
+                            Planned
+                        </span>
+
+                        <span class="text-xs text-content-muted">
+                            {capability.release}
+                        </span>
+
+                    </div>
+
+                    <h5 class="mt-4 text-base font-semibold text-content-primary">
+                        {capability.title}
+                    </h5>
+
+                    <p class="mt-2 text-sm leading-relaxed text-content-secondary">
+                        {capability.description}
+                    </p>
+
+                    <p class="mt-4 text-xs text-content-muted">
+                        Not yet available
+                    </p>
+
+                </article>
+
+            {/each}
+
+        </div>
+    </section>
+
     <p class="border-t border-border-default pt-4 text-xs text-content-muted">
-        Roadmap capabilities represent planned product development.
+        Planned capabilities represent future product development.
         Scope and release sequencing are subject to change.
     </p>
 
