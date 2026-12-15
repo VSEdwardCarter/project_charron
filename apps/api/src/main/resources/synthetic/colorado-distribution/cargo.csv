@@ -1,0 +1,51 @@
+id,name,reference,description,weight_grams,length_mm,width_mm,height_mm
+26ddceac-e863-500f-81db-c2e8e2c14f22,Packaged Retail Goods RET-001,RET-001,Synthetic carton of packaged retail goods,8000,600,400,400
+1eae1951-b9b0-50e9-8291-7d1c1e0f395a,Packaged Retail Goods RET-002,RET-002,Synthetic carton of packaged retail goods,19000,600,400,400
+2bb1752f-a06b-5db3-b75d-87059f6177fe,Packaged Retail Goods RET-003,RET-003,Synthetic carton of packaged retail goods,14000,600,400,400
+f5d3d214-1eb8-5802-b6ae-2b90fa629b73,Packaged Retail Goods RET-004,RET-004,Synthetic carton of packaged retail goods,17000,600,400,400
+bec55838-e4c0-5c8b-a91c-c71060c090e0,Packaged Retail Goods RET-005,RET-005,Synthetic carton of packaged retail goods,13000,600,400,400
+40376cab-73b6-5d5f-84d4-e1d6b133a6e3,Packaged Retail Goods RET-006,RET-006,Synthetic carton of packaged retail goods,22000,600,400,400
+47804836-939e-5bcf-a7d0-42d7cca5a154,Packaged Retail Goods RET-007,RET-007,Synthetic carton of packaged retail goods,19000,600,400,400
+48b7203b-71bb-5af8-a950-52f1635c6dcc,Packaged Retail Goods RET-008,RET-008,Synthetic carton of packaged retail goods,16000,600,400,400
+ac905e1c-ffe8-5de5-924f-7a3b923fea8b,Packaged Retail Goods RET-009,RET-009,Synthetic carton of packaged retail goods,15000,600,400,400
+ee0e09c7-148b-5c88-8df0-9f5f104b56c1,Packaged Retail Goods RET-010,RET-010,Synthetic carton of packaged retail goods,8000,600,400,400
+9213b424-4c3c-5a9c-beee-a1d3bd0864c6,Office Supplies OFF-001,OFF-001,Synthetic carton of office supplies,15000,500,400,350
+9ebe200b-b84f-5245-b6fd-e2333ea7a67e,Office Supplies OFF-002,OFF-002,Synthetic carton of office supplies,6000,500,400,350
+953d64e3-2398-5388-b0ab-d4f96466fbaf,Office Supplies OFF-003,OFF-003,Synthetic carton of office supplies,11000,500,400,350
+9bcdad2f-f293-5795-9d84-8148e77e7fe8,Office Supplies OFF-004,OFF-004,Synthetic carton of office supplies,8000,500,400,350
+27569736-087e-5138-973b-429aed0a123c,Office Supplies OFF-005,OFF-005,Synthetic carton of office supplies,9000,500,400,350
+0cbc795d-5c96-5c35-bd74-809e25454c5d,Office Supplies OFF-006,OFF-006,Synthetic carton of office supplies,11000,500,400,350
+1312efe6-c577-5916-befd-4368d979296e,Office Supplies OFF-007,OFF-007,Synthetic carton of office supplies,14000,500,400,350
+4d4e01ee-4fcb-5211-b371-e3df87b73679,Office Supplies OFF-008,OFF-008,Synthetic carton of office supplies,19000,500,400,350
+eab9ee35-895a-5252-9374-4782d0bfaaa0,Office Supplies OFF-009,OFF-009,Synthetic carton of office supplies,12000,500,400,350
+be15358e-2bd4-5575-8eaa-fc093e1b7b20,Office Supplies OFF-010,OFF-010,Synthetic carton of office supplies,7000,500,400,350
+850c8e59-ba99-572a-a556-437651425b51,Industrial Components IND-001,IND-001,Synthetic crate of industrial components,44000,800,600,600
+0b9ebdee-f6d8-52a5-a7bf-354dcd596e4a,Industrial Components IND-002,IND-002,Synthetic crate of industrial components,104000,800,600,600
+6e28d548-094c-5c37-9577-71ce0df3e779,Industrial Components IND-003,IND-003,Synthetic crate of industrial components,60000,800,600,600
+8d909513-11e6-5605-a67a-7b909814a39d,Industrial Components IND-004,IND-004,Synthetic crate of industrial components,108000,800,600,600
+e92b0330-4659-5723-ac02-ec1ad69db9ab,Industrial Components IND-005,IND-005,Synthetic crate of industrial components,68000,800,600,600
+cb2a4517-1ce1-5e97-97ee-3d973af67df5,Industrial Components IND-006,IND-006,Synthetic crate of industrial components,94000,800,600,600
+995119ba-0ec9-58e9-bc4c-e9218ad54e27,Industrial Components IND-007,IND-007,Synthetic crate of industrial components,64000,800,600,600
+0a6774e0-41c1-5823-930f-0901c8ab1e56,Industrial Components IND-008,IND-008,Synthetic crate of industrial components,100000,800,600,600
+5e391292-a595-5fc4-94ef-c37f20b80f88,Industrial Components IND-009,IND-009,Synthetic crate of industrial components,76000,800,600,600
+e761cf2a-9aa8-513d-97d6-004e0140887c,Industrial Components IND-010,IND-010,Synthetic crate of industrial components,44000,800,600,600
+545303ab-feca-5859-b515-787d6eb3a9a8,Consumer Products CON-001,CON-001,Synthetic pallet of consumer products,334000,1200,1000,1100
+8031e48d-067c-5509-9031-293bd8b1c814,Consumer Products CON-002,CON-002,Synthetic pallet of consumer products,262000,1200,1000,1100
+7354389d-0ae5-5aaa-947a-a94903810433,Consumer Products CON-003,CON-003,Synthetic pallet of consumer products,334000,1200,1000,1100
+96923311-fed9-531f-b32d-5bcee91bfc7c,Consumer Products CON-004,CON-004,Synthetic pallet of consumer products,154000,1200,1000,1100
+c3f72c73-3c5c-551f-b0f5-0c7ad36d0ff8,Consumer Products CON-005,CON-005,Synthetic pallet of consumer products,202000,1200,1000,1100
+39414872-f238-5988-9ecc-e848c5a37dca,Consumer Products CON-006,CON-006,Synthetic pallet of consumer products,212000,1200,1000,1100
+cce1ffb1-a1a4-5f85-b8c2-171b4fb71fc0,Consumer Products CON-007,CON-007,Synthetic pallet of consumer products,306000,1200,1000,1100
+63169aa8-a7d0-5474-8fb8-a44583b7193a,Consumer Products CON-008,CON-008,Synthetic pallet of consumer products,213000,1200,1000,1100
+762c9b67-d9f1-5aea-879c-866d3ca8c47f,Consumer Products CON-009,CON-009,Synthetic pallet of consumer products,331000,1200,1000,1100
+7fdf6d87-7f48-5b99-afb3-d283fb42c012,Consumer Products CON-010,CON-010,Synthetic pallet of consumer products,234000,1200,1000,1100
+8924f501-86b7-59d2-80cc-17424062ff2b,Commercial Supplies COM-001,COM-001,Synthetic pallet of commercial supplies,267000,1200,1000,1300
+10516b71-be06-5d4e-be60-6c50a88e708f,Commercial Supplies COM-002,COM-002,Synthetic pallet of commercial supplies,203000,1200,1000,1300
+3d3ad3d2-229d-5ba8-8809-28150f73d772,Commercial Supplies COM-003,COM-003,Synthetic pallet of commercial supplies,388000,1200,1000,1300
+bbd0eeb1-8944-5494-b1c7-ac5d5e7ea1af,Commercial Supplies COM-004,COM-004,Synthetic pallet of commercial supplies,304000,1200,1000,1300
+91bebfb8-1e98-51be-933c-271e6d0b9b59,Commercial Supplies COM-005,COM-005,Synthetic pallet of commercial supplies,355000,1200,1000,1300
+27214f98-32c4-544b-920d-a48dfc9c484d,Commercial Supplies COM-006,COM-006,Synthetic pallet of commercial supplies,429000,1200,1000,1300
+93762448-ac39-5057-beac-ba02b35e46dc,Commercial Supplies COM-007,COM-007,Synthetic pallet of commercial supplies,291000,1200,1000,1300
+0263ab6c-eb79-5f88-ad47-7ca474c0c9d0,Commercial Supplies COM-008,COM-008,Synthetic pallet of commercial supplies,305000,1200,1000,1300
+3c036e92-2a94-5ae7-894c-e2bb58cdf97c,Commercial Supplies COM-009,COM-009,Synthetic pallet of commercial supplies,320000,1200,1000,1300
+af9ca94a-27b0-59d7-b7c6-206dff0a8ff9,Commercial Supplies COM-010,COM-010,Synthetic pallet of commercial supplies,384000,1200,1000,1300

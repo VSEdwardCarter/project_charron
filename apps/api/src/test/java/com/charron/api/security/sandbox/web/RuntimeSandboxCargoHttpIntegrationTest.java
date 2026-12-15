@@ -1,6 +1,7 @@
 package com.charron.api.security.sandbox.web;
 
 import com.charron.api.security.sandbox.application.SandboxMaintenanceService;
+import com.charron.api.security.sandbox.infrastructure.SyntheticDataset;
 import com.charron.api.support.AuthenticatedHttpTestFixture;
 import com.charron.api.support.OrganizationTestFixture;
 
@@ -64,6 +65,9 @@ class RuntimeSandboxCargoHttpIntegrationTest {
     private JdbcTemplate persistentAdmin;
 
     private JdbcTemplate sandboxAdmin;
+
+    private final java.util.List<UUID> syntheticGeographicFixtures =
+            new java.util.ArrayList<>();
 
     private UUID userA;
     private UUID userB;
@@ -150,6 +154,8 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 try {
 
                     cleanupFixtures();
+
+                    removeSyntheticGeographicFixtures();
 
                 } finally {
 
@@ -3299,6 +3305,920 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 persistentCargoId,
                 organizationId
         );
+    }
+
+    // ========================================================
+    // Synthetic logistics population
+    // ========================================================
+
+    @Test
+    void syntheticPopulationIsAuthorizedIsolatedAndRemovable()
+            throws Exception {
+
+        installSyntheticGeographicFixtures();
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String path = syntheticPopulationPath(sessionId);
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                false
+        );
+
+        int sharedReferences = countGeographicReferences();
+
+        // Another authenticated user cannot populate this workspace.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        path,
+                        csrfB,
+                        null
+                ),
+                403
+        );
+
+        // Population requires CSRF protection.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        path,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                false
+        );
+
+        // Populate through the real protected HTTP endpoint.
+
+        long startedAt = System.nanoTime();
+
+        JsonNode populated = workflowJson(
+                "POST",
+                path,
+                null,
+                201
+        );
+
+        long elapsedMilliseconds =
+                (System.nanoTime() - startedAt) / 1_000_000;
+
+        assertEquals(
+                "colorado-distribution-v1",
+                populated.get("dataset").asText()
+        );
+
+        assertEquals(
+                "POPULATED",
+                populated.get("status").asText()
+        );
+
+        assertEquals(
+                13943,
+                populated.get("totalRecords").asInt()
+        );
+
+        assertEquals(
+                103,
+                populated.get("operationalLocations").asInt()
+        );
+
+        assertEquals(
+                20,
+                populated.get("equipment").asInt()
+        );
+
+        assertEquals(
+                50,
+                populated.get("cargoCatalogEntries").asInt()
+        );
+
+        assertEquals(
+                5000,
+                populated.get("shipments").asInt()
+        );
+
+        assertEquals(
+                8735,
+                populated.get("shipmentCargoLines").asInt()
+        );
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                true
+        );
+
+        assertSyntheticPopulationCounts(
+                persistentAdmin,
+                syntheticOrganizationId,
+                false
+        );
+
+        // Existing application endpoints must expose loaded data.
+
+        assertEquals(
+                50,
+                readCargoList(
+                        clientA,
+                        fixtureA,
+                        sandboxCargoPath(sessionId)
+                ).size()
+        );
+
+        assertEquals(
+                20,
+                workflowJson(
+                        "GET",
+                        workspacePath(sessionId)
+                                + "/operations/equipment",
+                        null,
+                        200
+                ).size()
+        );
+
+        // Verify shipment relationships independently.
+
+        assertEquals(
+                8735,
+                sandboxAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipment_cargo sc
+                        JOIN public.shipments s
+                          ON s.id = sc.shipment_id
+                         AND s.organization_id = sc.organization_id
+                        JOIN public.cargo c
+                          ON c.id = sc.cargo_id
+                         AND c.organization_id = sc.organization_id
+                        WHERE sc.organization_id = ?
+                        """,
+                        Integer.class,
+                        syntheticOrganizationId
+                )
+        );
+
+        assertEquals(
+                5000,
+                sandboxAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipments s
+                        JOIN public.operational_locations origin
+                          ON origin.id = s.origin_location_id
+                         AND origin.organization_id = s.organization_id
+                        JOIN public.operational_locations destination
+                          ON destination.id = s.destination_location_id
+                         AND destination.organization_id = s.organization_id
+                        WHERE s.organization_id = ?
+                        """,
+                        Integer.class,
+                        syntheticOrganizationId
+                )
+        );
+
+        // Duplicate population must not modify existing records.
+
+        expectStatus(
+                workflowRequest("POST", path, null),
+                409
+        );
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                true
+        );
+
+        assertEquals(
+                sharedReferences,
+                countGeographicReferences()
+        );
+
+        System.out.println(
+                "Synthetic population: 13943 records in "
+                        + elapsedMilliseconds + " ms"
+        );
+
+        // Terminate through the real sandbox lifecycle.
+
+        expectStatus(
+                workflowRequest(
+                        "DELETE",
+                        workspacePath(sessionId),
+                        null
+                ),
+                202
+        );
+
+        var maintenance =
+                maintenanceService.execute(100, 1000);
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(sessionId, "TERMINATED");
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                false
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        assertEquals(
+                sharedReferences,
+                countGeographicReferences(),
+                "Shared geographic references must survive termination"
+        );
+    }
+
+    @Test
+    void syntheticPopulationRejectsNonemptyWorkspace()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        UUID existingCargoId = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                sandboxCargoPath(sessionId),
+                "Existing User Cargo"
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        syntheticPopulationPath(sessionId),
+                        null
+                ),
+                409
+        );
+
+        assertCargoOwnership(
+                sandboxAdmin,
+                existingCargoId,
+                syntheticOrganizationId
+        );
+
+        for (SyntheticDataset.Table table
+                : SyntheticDataset.Table.values()) {
+
+            int expected =
+                    table == SyntheticDataset.Table.CARGO
+                            ? 1
+                            : 0;
+
+            assertEquals(
+                    expected,
+                    countSyntheticRows(
+                            sandboxAdmin,
+                            table,
+                            syntheticOrganizationId
+                    ),
+                    table.tableName()
+            );
+        }
+    }
+
+    @Test
+    void concurrentSyntheticPopulationSucceedsExactlyOnce()
+            throws Exception {
+
+        installSyntheticGeographicFixtures();
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String path = syntheticPopulationPath(sessionId);
+
+        var executor =
+                java.util.concurrent.Executors
+                        .newFixedThreadPool(2);
+
+        var start =
+                new java.util.concurrent.CountDownLatch(1);
+
+        var ready =
+                new java.util.concurrent.CountDownLatch(2);
+
+        try {
+
+            java.util.concurrent.Callable<Integer> request =
+                    () -> {
+
+                        ready.countDown();
+
+                        if (!start.await(
+                                5,
+                                java.util.concurrent.TimeUnit.SECONDS
+                        )) {
+                            throw new IllegalStateException(
+                                    "Population start timed out"
+                            );
+                        }
+
+                        return workflowRequest(
+                                "POST",
+                                path,
+                                null
+                        ).statusCode();
+                    };
+
+            var first = executor.submit(request);
+            var second = executor.submit(request);
+
+            assertTrue(
+                    ready.await(
+                            5,
+                            java.util.concurrent.TimeUnit.SECONDS
+                    )
+            );
+
+            start.countDown();
+
+            var statuses = java.util.List.of(
+                    first.get(
+                            30,
+                            java.util.concurrent.TimeUnit.SECONDS
+                    ),
+                    second.get(
+                            30,
+                            java.util.concurrent.TimeUnit.SECONDS
+                    )
+            );
+
+            assertEquals(
+                    1L,
+                    statuses.stream()
+                            .filter(status -> status == 201)
+                            .count(),
+                    statuses.toString()
+            );
+
+            assertEquals(
+                    1L,
+                    statuses.stream()
+                            .filter(status -> status == 409)
+                            .count(),
+                    statuses.toString()
+            );
+
+            assertSyntheticPopulationCounts(
+                    sandboxAdmin,
+                    syntheticOrganizationId,
+                    true
+            );
+
+            assertSyntheticPopulationCounts(
+                    persistentAdmin,
+                    syntheticOrganizationId,
+                    false
+            );
+
+        } finally {
+
+            start.countDown();
+
+            executor.shutdownNow();
+
+            assertTrue(
+                    executor.awaitTermination(
+                            30,
+                            java.util.concurrent.TimeUnit.SECONDS
+                    )
+            );
+        }
+    }
+
+    @Test
+    void populatedSyntheticWorkspacesRemainIndependent()
+            throws Exception {
+
+        installSyntheticGeographicFixtures();
+
+        UUID sessionA = createWorkspace();
+
+        UUID organizationA =
+                findSyntheticOrganization(sessionA);
+
+        JsonNode workspaceB = expectJson(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        WORKSPACES,
+                        csrfB,
+                        null
+                ),
+                200
+        );
+
+        UUID sessionB = UUID.fromString(
+                workspaceB.get("sessionId").asText()
+        );
+
+        UUID organizationB =
+                sandboxAdmin.queryForObject("""
+                        SELECT synthetic_organization_id
+                        FROM public.sandbox_workspaces
+                        WHERE session_id = ?
+                        """,
+                        UUID.class,
+                        sessionB
+                );
+
+        assertNotNull(organizationB);
+
+        assertNotEquals(sessionA, sessionB);
+        assertNotEquals(organizationA, organizationB);
+
+        long storageBefore = syntheticTableStorageBytes();
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        syntheticPopulationPath(sessionA),
+                        null
+                ),
+                201
+        );
+
+        long storageAfterFirst =
+                syntheticTableStorageBytes();
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        syntheticPopulationPath(sessionB),
+                        csrfB,
+                        null
+                ),
+                201
+        );
+
+        long storageAfterSecond =
+                syntheticTableStorageBytes();
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                organizationA,
+                true
+        );
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                organizationB,
+                true
+        );
+
+        assertSyntheticPopulationCounts(
+                persistentAdmin,
+                organizationA,
+                false
+        );
+
+        assertSyntheticPopulationCounts(
+                persistentAdmin,
+                organizationB,
+                false
+        );
+
+        // Verify that each workspace has independent identifiers.
+
+        for (SyntheticDataset.Table table
+                : SyntheticDataset.Table.values()) {
+
+            String identifier =
+                    table == SyntheticDataset.Table
+                            .EQUIPMENT_SPECIFICATIONS
+                            ? "equipment_id"
+                            : "id";
+
+            String sql =
+                    "SELECT " + identifier
+                            + " FROM public."
+                            + table.tableName()
+                            + " WHERE organization_id = ?";
+
+            var identifiersA =
+                    new java.util.HashSet<>(
+                            sandboxAdmin.queryForList(
+                                    sql,
+                                    UUID.class,
+                                    organizationA
+                            )
+                    );
+
+            var identifiersB =
+                    new java.util.HashSet<>(
+                            sandboxAdmin.queryForList(
+                                    sql,
+                                    UUID.class,
+                                    organizationB
+                            )
+                    );
+
+            assertEquals(
+                    table.expectedCount(),
+                    identifiersA.size()
+            );
+
+            assertEquals(
+                    table.expectedCount(),
+                    identifiersB.size()
+            );
+
+            assertTrue(
+                    java.util.Collections.disjoint(
+                            identifiersA,
+                            identifiersB
+                    ),
+                    table.tableName()
+            );
+        }
+
+        // Existing cargo endpoints must expose only owned records.
+
+        JsonNode cargoA = readCargoList(
+                clientA,
+                fixtureA,
+                sandboxCargoPath(sessionA)
+        );
+
+        JsonNode cargoB = readCargoList(
+                clientB,
+                fixtureB,
+                sandboxCargoPath(sessionB)
+        );
+
+        assertEquals(50, cargoA.size());
+        assertEquals(50, cargoB.size());
+
+        var cargoIdentifiersA =
+                new java.util.HashSet<String>();
+
+        for (JsonNode cargo : cargoA) {
+            cargoIdentifiersA.add(
+                    cargo.get("id").asText()
+            );
+        }
+
+        for (JsonNode cargo : cargoB) {
+            assertFalse(
+                    cargoIdentifiersA.contains(
+                            cargo.get("id").asText()
+                    )
+            );
+        }
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        sandboxCargoPath(sessionA),
+                        null,
+                        null
+                ),
+                403
+        );
+
+        // Terminating A must leave B completely intact.
+
+        expectStatus(
+                workflowRequest(
+                        "DELETE",
+                        workspacePath(sessionA),
+                        null
+                ),
+                202
+        );
+
+        var maintenance =
+                maintenanceService.execute(100, 1000);
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(sessionA, "TERMINATED");
+        assertSessionStatus(sessionB, "ACTIVE");
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                organizationA,
+                false
+        );
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                organizationB,
+                true
+        );
+
+        assertWorkspaceRemoved(
+                sessionA,
+                organizationA
+        );
+
+        System.out.println(
+                "Synthetic table storage before population: "
+                        + storageBefore + " bytes"
+        );
+
+        System.out.println(
+                "Synthetic table storage after first workspace: "
+                        + storageAfterFirst + " bytes"
+        );
+
+        System.out.println(
+                "Synthetic table storage after second workspace: "
+                        + storageAfterSecond + " bytes"
+        );
+
+        System.out.println(
+                "First workspace physical storage growth: "
+                        + (storageAfterFirst - storageBefore)
+                        + " bytes"
+        );
+
+        System.out.println(
+                "Second workspace physical storage growth: "
+                        + (storageAfterSecond - storageAfterFirst)
+                        + " bytes"
+        );
+    }
+
+    @Test
+    void syntheticPopulationRollsBackAfterLateInsertionFailure()
+            throws Exception {
+
+        installSyntheticGeographicFixtures();
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        int sharedReferences = countGeographicReferences();
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                false
+        );
+
+        // Restrict fault injection to the isolated test database.
+
+        assertEquals(
+                "charron_test_sandbox",
+                sandboxAdmin.queryForObject(
+                        "SELECT current_database()",
+                        String.class
+                )
+        );
+
+        String constraint =
+                "test_reject_synthetic_"
+                        + UUID.randomUUID()
+                        .toString()
+                        .replace("-", "");
+
+        // Reject shipment cargo only for this test organization.
+        // NOT VALID avoids scanning unrelated existing records.
+
+        sandboxAdmin.execute(
+                "ALTER TABLE public.shipment_cargo "
+                        + "ADD CONSTRAINT " + constraint
+                        + " CHECK (organization_id <> '"
+                        + syntheticOrganizationId
+                        + "'::uuid) NOT VALID"
+        );
+
+        try {
+
+            expectStatus(
+                    workflowRequest(
+                            "POST",
+                            syntheticPopulationPath(sessionId),
+                            null
+                    ),
+                    500
+            );
+
+            // All preceding table insertions must roll back.
+
+            assertSyntheticPopulationCounts(
+                    sandboxAdmin,
+                    syntheticOrganizationId,
+                    false
+            );
+
+            assertSyntheticPopulationCounts(
+                    persistentAdmin,
+                    syntheticOrganizationId,
+                    false
+            );
+
+            assertEquals(
+                    sharedReferences,
+                    countGeographicReferences()
+            );
+
+            assertSessionStatus(sessionId, "ACTIVE");
+
+        } finally {
+
+            sandboxAdmin.execute(
+                    "ALTER TABLE public.shipment_cargo "
+                            + "DROP CONSTRAINT "
+                            + constraint
+            );
+        }
+
+        // A subsequent valid population must succeed.
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        syntheticPopulationPath(sessionId),
+                        null
+                ),
+                201
+        );
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                true
+        );
+    }
+
+    private long syntheticTableStorageBytes() {
+
+        long total = 0;
+
+        for (SyntheticDataset.Table table
+                : SyntheticDataset.Table.values()) {
+
+            Long size = sandboxAdmin.queryForObject(
+                    """
+                    SELECT pg_total_relation_size(
+                        CAST(? AS regclass)
+                    )
+                    """,
+                    Long.class,
+                    "public." + table.tableName()
+            );
+
+            assertNotNull(size);
+
+            total += size;
+        }
+
+        return total;
+    }
+
+    private String syntheticPopulationPath(UUID sessionId) {
+
+        return workspacePath(sessionId)
+                + "/operations/synthetic-data";
+    }
+
+    private int countSyntheticRows(
+            JdbcTemplate jdbc,
+            SyntheticDataset.Table table,
+            UUID organizationId
+    ) {
+
+        return jdbc.queryForObject(
+                "SELECT COUNT(*)::INTEGER FROM public."
+                        + table.tableName()
+                        + " WHERE organization_id = ?",
+                Integer.class,
+                organizationId
+        );
+    }
+
+    private void assertSyntheticPopulationCounts(
+            JdbcTemplate jdbc,
+            UUID organizationId,
+            boolean populated
+    ) {
+
+        for (SyntheticDataset.Table table
+                : SyntheticDataset.Table.values()) {
+
+            assertEquals(
+                    populated ? table.expectedCount() : 0,
+                    countSyntheticRows(
+                            jdbc,
+                            table,
+                            organizationId
+                    ),
+                    table.tableName()
+            );
+        }
+    }
+
+    private int countGeographicReferences() {
+
+        return sandboxAdmin.queryForObject("""
+                SELECT COUNT(*)::INTEGER
+                FROM public.geographic_reference_locations
+                """,
+                Integer.class
+        );
+    }
+
+    private void installSyntheticGeographicFixtures() {
+
+        SyntheticDataset dataset =
+                SyntheticDataset.load();
+
+        for (var row : dataset.rows(
+                SyntheticDataset.Table.OPERATIONAL_LOCATIONS
+        )) {
+
+            UUID referenceId =
+                    UUID.fromString(row.get(1));
+
+            int inserted = sandboxAdmin.update("""
+                    INSERT INTO public.geographic_reference_locations (
+                        id,
+                        name,
+                        country_code,
+                        state_province,
+                        latitude,
+                        longitude,
+                        source_system,
+                        source_reference
+                    )
+                    VALUES (?, ?, 'US', 'CO', ?, ?, ?, ?)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    referenceId,
+                    "Synthetic geographic test fixture",
+                    Double.valueOf(row.get(8)),
+                    Double.valueOf(row.get(9)),
+                    "SYNTHETIC_TEST",
+                    referenceId.toString()
+            );
+
+            if (inserted == 1) {
+
+                syntheticGeographicFixtures.add(
+                        referenceId
+                );
+            }
+        }
+    }
+
+    private void removeSyntheticGeographicFixtures() {
+
+        for (UUID referenceId : syntheticGeographicFixtures) {
+
+            sandboxAdmin.update("""
+                    DELETE FROM public.geographic_reference_locations
+                    WHERE id = ?
+                      AND source_system = 'SYNTHETIC_TEST'
+                    """,
+                    referenceId
+            );
+        }
+
+        syntheticGeographicFixtures.clear();
     }
 
     private HttpResponse<String> workflowRequest(
