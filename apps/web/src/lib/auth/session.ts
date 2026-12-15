@@ -295,6 +295,16 @@ export async function createSandboxWorkspace():
 
     checkAuthenticatedResponse(response)
 
+    if (response.status === 409) {
+        throw new ApiError(
+            'A previous demonstration workspace is still active or ' +
+            'being recovered. Exit it if it is open elsewhere, ' +
+            'or retry after cleanup completes.',
+            409,
+            'SANDBOX_RESERVATION_CONFLICT'
+        )
+    }
+
     if (!response.ok) {
         throw new ApiError(
             'Unable to open the demonstration workspace.',

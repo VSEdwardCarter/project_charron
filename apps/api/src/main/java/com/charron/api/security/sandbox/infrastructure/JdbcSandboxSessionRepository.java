@@ -1,5 +1,6 @@
 package com.charron.api.security.sandbox.infrastructure;
 
+import com.charron.api.security.sandbox.application.SandboxReservationConflictException;
 import com.charron.api.security.sandbox.application.SandboxSessionRepository;
 import com.charron.api.security.sandbox.domain.SandboxSession;
 import com.charron.api.security.sandbox.domain.SandboxSessionStatus;
@@ -7,6 +8,7 @@ import com.charron.api.security.tenant.application.TenantContextHolder;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.support.DataAccessUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -78,19 +80,41 @@ public class JdbcSandboxSessionRepository
 
         requireLifecycleBoundary();
 
-        return Objects.requireNonNull(
-                jdbcTemplate.queryForObject(
-                        """
-                        SELECT *
-                        FROM public.reserve_sandbox_session(?, ?)
-                        """,
-                        SESSION_ROW_MAPPER,
-                        Objects.requireNonNull(userId),
-                        Objects.requireNonNull(
-                                authenticationSessionBinding
-                        )
-                )
-        );
+        try {
+
+            return Objects.requireNonNull(
+                    jdbcTemplate.queryForObject(
+                            """
+                            SELECT *
+                            FROM public.reserve_sandbox_session(?, ?)
+                            """,
+                            SESSION_ROW_MAPPER,
+                            Objects.requireNonNull(userId),
+                            Objects.requireNonNull(
+                                    authenticationSessionBinding
+                            )
+                    )
+            );
+
+        } catch (DataAccessException exception) {
+
+            Throwable cause = exception.getMostSpecificCause();
+
+            if (cause instanceof SQLException sqlException
+                    && "55000".equals(sqlException.getSQLState())
+                    && sqlException.getMessage() != null
+                    && sqlException.getMessage().contains(
+                            "An outstanding sandbox session already exists"
+                    )) {
+
+                throw new SandboxReservationConflictException(
+                        "An outstanding sandbox session already exists.",
+                        exception
+                );
+            }
+
+            throw exception;
+        }
     }
 
     @Override

@@ -242,6 +242,97 @@ class RuntimeSandboxMaintenanceServiceTest {
     }
 
     @Test
+    void successfulInitialMaintenancePermitsStartup() {
+
+        var recovery =
+                new SandboxRecoveryService.RecoveryResult(
+                        1, 1, 1, 0, 0
+                );
+
+        when(recoveryService.recoverPendingSessions(25))
+                .thenReturn(recovery);
+
+        var task =
+                new SandboxRecoverySchedulingConfig
+                        .SandboxRecoveryTask(
+                        maintenanceService,
+                        25,
+                        1000
+                );
+
+        assertDoesNotThrow(
+                task::afterSingletonsInstantiated
+        );
+
+        verify(recoveryService)
+                .recoverPendingSessions(25);
+
+        verify(authorizationRepository)
+                .cleanupCompletedAuthorizations(1000);
+    }
+
+    @Test
+    void initialWorkspaceRecoveryFailurePreventsStartup() {
+
+        when(recoveryService.recoverPendingSessions(25))
+                .thenThrow(
+                        new IllegalStateException(
+                                "Simulated database failure"
+                        )
+                );
+
+        var task =
+                new SandboxRecoverySchedulingConfig
+                        .SandboxRecoveryTask(
+                        maintenanceService,
+                        25,
+                        1000
+                );
+
+        var failure = assertThrows(
+                IllegalStateException.class,
+                task::afterSingletonsInstantiated
+        );
+
+        assertEquals(
+                "Initial sandbox maintenance failed",
+                failure.getMessage()
+        );
+
+        verify(authorizationRepository)
+                .cleanupCompletedAuthorizations(1000);
+    }
+
+    @Test
+    void initialAuthorizationCleanupFailurePreventsStartup() {
+
+        var recovery =
+                new SandboxRecoveryService.RecoveryResult(
+                        0, 0, 0, 0, 0
+                );
+
+        when(recoveryService.recoverPendingSessions(25))
+                .thenReturn(recovery);
+
+        when(authorizationRepository
+                .cleanupCompletedAuthorizations(1000))
+                .thenThrow(new IllegalStateException());
+
+        var task =
+                new SandboxRecoverySchedulingConfig
+                        .SandboxRecoveryTask(
+                        maintenanceService,
+                        25,
+                        1000
+                );
+
+        assertThrows(
+                IllegalStateException.class,
+                task::afterSingletonsInstantiated
+        );
+    }
+
+    @Test
     void scheduledTaskRejectsInvalidConfiguration() {
 
         assertThrows(

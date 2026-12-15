@@ -133,7 +133,12 @@ export class ApiClient {
             (method === 'POST' &&
                 path === '/api/business/onboarding')
 
+        const syntheticPopulationRequest =
+            method === 'POST' &&
+            path === '/api/synthetic-data'
+
         const operationalRequest =
+            syntheticPopulationRequest ||
             /^\/api\/(equipment|cargo|movements|loading-plans|loading|vehicles)(?:\/|$|\?)/.test(path)
 
         if (!businessRequest && !operationalRequest) {
@@ -148,6 +153,18 @@ export class ApiClient {
         const context = businessRequest
             ? null
             : operationalContext()
+
+        if (
+            syntheticPopulationRequest &&
+            context?.mode !== 'SANDBOX'
+        ) {
+
+            throw new ApiError(
+                'Demonstration data is available only in sandbox workspaces.',
+                403,
+                'SANDBOX_REQUIRED'
+            )
+        }
 
         const scopedPath = context
             ? `${operationalBasePath(context)}${path.slice(4)}`

@@ -2,6 +2,7 @@ package com.charron.api.config;
 
 import com.charron.api.security.sandbox.application.SandboxMaintenanceService;
 
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -71,7 +72,8 @@ public class SandboxRecoverySchedulingConfig {
         );
     }
 
-    public static final class SandboxRecoveryTask {
+    public static final class SandboxRecoveryTask
+            implements SmartInitializingSingleton {
 
         private final SandboxMaintenanceService
                 maintenanceService;
@@ -109,6 +111,22 @@ public class SandboxRecoverySchedulingConfig {
 
             this.authorizationBatchSize =
                     authorizationBatchSize;
+        }
+
+        @Override
+        public void afterSingletonsInstantiated() {
+
+            var result = maintenanceService.execute(
+                    workspaceBatchSize,
+                    authorizationBatchSize
+            );
+
+            if (!result.successful()) {
+
+                throw new IllegalStateException(
+                        "Initial sandbox maintenance failed"
+                );
+            }
         }
 
         @Scheduled(

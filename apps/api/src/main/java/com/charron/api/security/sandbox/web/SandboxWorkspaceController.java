@@ -4,6 +4,7 @@ import com.charron.api.security.authentication.domain.AuthenticationSessionIdent
 import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.security.authentication.infrastructure.AuthenticationSessionBinding;
 import com.charron.api.security.sandbox.application.SandboxLifecycleService;
+import com.charron.api.security.sandbox.application.SandboxReservationConflictException;
 import com.charron.api.security.sandbox.domain.SandboxSession;
 import com.charron.api.security.sandbox.domain.SandboxSessionStatus;
 import com.charron.api.security.tenant.application.TenantContextHolder;
@@ -57,13 +58,24 @@ public class SandboxWorkspaceController {
         AuthenticationSessionIdentity identity =
                 requireIdentity(authentication, request);
 
-        SandboxSession session =
-                lifecycleService.createWorkspace(
-                        identity.userId(),
-                        identity.authenticationSessionBinding()
-                );
+        try {
 
-        return workspaceResponse(session);
+            SandboxSession session =
+                    lifecycleService.createWorkspace(
+                            identity.userId(),
+                            identity.authenticationSessionBinding()
+                    );
+
+            return workspaceResponse(session);
+
+        } catch (SandboxReservationConflictException exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "A previous demonstration workspace remains outstanding.",
+                    exception
+            );
+        }
     }
 
     // ========================================================

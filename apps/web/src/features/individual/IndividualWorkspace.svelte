@@ -13,6 +13,7 @@
         onEnterSandbox: () => void
         openingSandbox: boolean
         sandboxError: string
+        sandboxCleanupRemaining: number
     }
 
     let {
@@ -22,7 +23,8 @@
         onRefreshSession,
         onEnterSandbox,
         openingSandbox,
-        sandboxError
+        sandboxError,
+        sandboxCleanupRemaining
     }: Props = $props()
 </script>
 
@@ -114,10 +116,53 @@
                     </p>
                 {/if}
 
+                {#if sandboxCleanupRemaining > 0}
+
+                    <div
+                            class="mt-5 rounded-lg border
+                                   border-amber-500/30
+                                   bg-amber-500/10 p-4"
+                    >
+                        <p class="text-sm font-medium text-amber-200">
+                            Workspace cleanup in progress
+                        </p>
+
+                        <p class="mt-2 text-sm text-content-secondary">
+                            Your previous workspace may still be
+                            undergoing cleanup. You can retry
+                            when the countdown completes.
+                        </p>
+
+                        <div class="mt-4 flex items-center gap-4">
+
+                            <div
+                                    class="text-3xl font-semibold
+                                           tabular-nums text-amber-200"
+                                    role="timer"
+                                    aria-label="Seconds until sandbox entry is available"
+                            >
+                                {sandboxCleanupRemaining}s
+                            </div>
+
+                            <progress
+                                    max="30"
+                                    value={30 - sandboxCleanupRemaining}
+                                    aria-label="Sandbox cleanup cooldown"
+                                    class="h-2 w-full accent-amber-500"
+                            ></progress>
+
+                        </div>
+                    </div>
+
+                {/if}
+
                 <button
                         type="button"
                         onclick={onEnterSandbox}
-                        disabled={openingSandbox}
+                        disabled={
+                            openingSandbox ||
+                            sandboxCleanupRemaining > 0
+                        }
                         class="mt-5 rounded-lg bg-action-primary
                            px-4 py-2 text-sm font-medium
                            text-action-text
@@ -127,7 +172,9 @@
                 >
                     {openingSandbox
                         ? 'Opening workspace…'
-                        : 'Enter sandbox'}
+                        : sandboxCleanupRemaining > 0
+                            ? `Available in ${sandboxCleanupRemaining}s`
+                            : 'Enter sandbox'}
                 </button>
             </section>
 

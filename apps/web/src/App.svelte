@@ -1,5 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { apiClient } from './lib/api/apiClient'
+  import {
+    ApiError,
+    isExecutionOutcomeUncertain
+  } from './lib/api/apiError'
   import LoginPage from './features/auth/LoginPage.svelte'
   import RegistrationPage
     from './features/auth/RegistrationPage.svelte'
@@ -30,6 +35,226 @@
   let openingSandbox = $state(false)
   let exitingSandbox = $state(false)
   let sandboxError = $state('')
+
+  const SANDBOX_CLEANUP_SECONDS = 30
+
+  let sandboxCleanupRemaining = $state(0)
+
+  let sandboxCleanupDeadline = 0
+
+  let sandboxCleanupTimer:
+          ReturnType<typeof setInterval> | undefined
+
+  function sandboxCleanupStorageKey(userId: string): string {
+    return `charron.sandbox.cleanupUntil.${userId}`
+  }
+
+  function clearSandboxCleanupTimer(): void {
+
+    if (sandboxCleanupTimer !== undefined) {
+      clearInterval(sandboxCleanupTimer)
+      sandboxCleanupTimer = undefined
+    }
+  }
+
+  function updateSandboxCleanupCountdown(): void {
+
+    sandboxCleanupRemaining = Math.max(
+            0,
+            Math.ceil(
+                    (sandboxCleanupDeadline - Date.now()) / 1000
+            )
+    )
+
+    if (sandboxCleanupRemaining === 0) {
+
+      clearSandboxCleanupTimer()
+      sandboxCleanupDeadline = 0
+
+      if (session) {
+        sessionStorage.removeItem(
+                sandboxCleanupStorageKey(session.userId)
+        )
+      }
+    }
+  }
+
+  function startSandboxCleanupCountdown(): void {
+
+    if (!session) {
+      return
+    }
+
+    clearSandboxCleanupTimer()
+
+    sandboxCleanupDeadline =
+            Date.now() + SANDBOX_CLEANUP_SECONDS * 1000
+
+    sessionStorage.setItem(
+            sandboxCleanupStorageKey(session.userId),
+            String(sandboxCleanupDeadline)
+    )
+
+    updateSandboxCleanupCountdown()
+
+    sandboxCleanupTimer = setInterval(
+            updateSandboxCleanupCountdown,
+            250
+    )
+  }
+
+  function restoreSandboxCleanupCountdown(): void {
+
+    clearSandboxCleanupTimer()
+
+    sandboxCleanupDeadline = 0
+    sandboxCleanupRemaining = 0
+
+    if (!session) {
+      return
+    }
+
+    const stored = sessionStorage.getItem(
+            sandboxCleanupStorageKey(session.userId)
+    )
+
+    if (stored === null) {
+      return
+    }
+
+    const deadline = Number(stored)
+
+    if (
+            !Number.isFinite(deadline) ||
+            deadline <= Date.now() ||
+            deadline > Date.now() + SANDBOX_CLEANUP_SECONDS * 1000
+    ) {
+
+      sessionStorage.removeItem(
+              sandboxCleanupStorageKey(session.userId)
+      )
+
+      return
+    }
+
+    sandboxCleanupDeadline = deadline
+
+    updateSandboxCleanupCountdown()
+
+    if (sandboxCleanupRemaining > 0) {
+
+      sandboxCleanupTimer = setInterval(
+              updateSandboxCleanupCountdown,
+              250
+      )
+    }
+  }
+
+  interface SyntheticPopulationResponse {
+    dataset: string
+    status: 'POPULATED'
+    totalRecords: number
+    operationalLocations: number
+    equipment: number
+    cargoCatalogEntries: number
+    shipments: number
+    shipmentCargoLines: number
+  }
+
+  let populatingSandbox = $state(false)
+
+  let populationResult:
+          SyntheticPopulationResponse | null = $state(null)
+
+  let populationError = $state('')
+
+  function resetPopulationState(): void {
+    populationResult = null
+    populationError = ''
+  }
+
+  async function populateSandbox(): Promise<void> {
+
+    if (
+            !sandbox ||
+            populatingSandbox ||
+            exitingSandbox ||
+            signingOut ||
+            expired ||
+            sandboxError ||
+            populationResult
+    ) {
+      return
+    }
+
+    const sessionId = sandbox.sessionId
+
+    populatingSandbox = true
+    populationError = ''
+
+    try {
+
+      const result =
+              await apiClient.post<SyntheticPopulationResponse>(
+                      '/api/synthetic-data',
+                      undefined,
+                      {
+                        fallbackMessage:
+                                'Unable to load demonstration data.'
+                      }
+              )
+
+      if (sandbox?.sessionId !== sessionId) {
+        return
+      }
+
+      if (
+              result.dataset !== 'colorado-distribution-v1' ||
+              result.status !== 'POPULATED' ||
+              result.totalRecords !== 13943
+      ) {
+
+        throw new Error(
+                'Population could not be confirmed.'
+        )
+      }
+
+      populationResult = result
+
+    } catch (failure) {
+
+      if (sandbox?.sessionId !== sessionId) {
+        return
+      }
+
+      if (
+              failure instanceof ApiError &&
+              failure.status === 409
+      ) {
+
+        populationError =
+                'The workspace already contains operational data ' +
+                'or another population request is in progress. ' +
+                'Existing records have not been overwritten.'
+
+      } else if (isExecutionOutcomeUncertain(failure)) {
+
+        populationError =
+                'Population could not be confirmed. ' +
+                'Check Fleet and Cargo before trying again.'
+
+      } else {
+
+        populationError =
+                'Unable to load demonstration data. ' +
+                'Verify that your sandbox is active and try again.'
+      }
+
+    } finally {
+
+      populatingSandbox = false
+    }
+  }
 
   let sandboxExpiryTimer:
           ReturnType<typeof setTimeout> | undefined
@@ -68,7 +293,13 @@
 
   async function enterSandbox(): Promise<void> {
 
-    if (!session || openingSandbox || exitingSandbox || sandbox) {
+    if (
+            !session ||
+            openingSandbox ||
+            exitingSandbox ||
+            sandbox ||
+            sandboxCleanupRemaining > 0
+    ) {
       return
     }
 
@@ -92,6 +323,7 @@
       organization = null
       onboarding = false
       activeSection = 'overview'
+      resetPopulationState()
       sandbox = initializedWorkspace
 
       scheduleSandboxExpiration(initializedWorkspace)
@@ -100,9 +332,20 @@
 
       clearOperationalContext()
 
-      sandboxError = failure instanceof Error
-              ? failure.message
-              : 'Unable to open the demonstration workspace.'
+      if (
+              failure instanceof ApiError &&
+              failure.code === 'SANDBOX_RESERVATION_CONFLICT'
+      ) {
+
+        startSandboxCleanupCountdown()
+        sandboxError = ''
+
+      } else {
+
+        sandboxError = failure instanceof Error
+                ? failure.message
+                : 'Unable to open the demonstration workspace.'
+      }
 
     } finally {
 
@@ -112,7 +355,7 @@
 
   async function exitSandbox(): Promise<void> {
 
-    if (!sandbox || exitingSandbox) {
+    if (!sandbox || exitingSandbox || populatingSandbox) {
       return
     }
 
@@ -130,6 +373,8 @@
     try {
 
       await terminateSandboxWorkspace(workspace.sessionId)
+
+      startSandboxCleanupCountdown()
 
       clearSandboxExpiryTimer()
       sandbox = null
@@ -170,6 +415,8 @@
     try {
 
       session = await getSession()
+
+      restoreSandboxCleanupCountdown()
 
       organization = null
       onboarding = false
@@ -212,6 +459,7 @@
     const handleExpiration = () => {
       clearOperationalContext()
       clearSandboxExpiryTimer()
+      clearSandboxCleanupTimer()
       sandbox = null
       expired = true
     }
@@ -219,6 +467,7 @@
     void initialize()
     return () => {
       clearSandboxExpiryTimer()
+      clearSandboxCleanupTimer()
       window.removeEventListener(SESSION_EXPIRED, handleExpiration)
     }
   })
@@ -284,7 +533,12 @@
   }
 
   async function signOut(): Promise<void> {
-    if (signingOut || openingSandbox || exitingSandbox) {
+    if (
+            signingOut ||
+            openingSandbox ||
+            exitingSandbox ||
+            populatingSandbox
+    ) {
       return
     }
 
@@ -319,6 +573,11 @@
   let activeSection: Section = $state('overview')
 
   function navigate(section: Section): void {
+
+    if (populatingSandbox) {
+      return
+    }
+
     activeSection = section
   }
 </script>
@@ -457,6 +716,7 @@
           onEnterSandbox={enterSandbox}
           {openingSandbox}
           {sandboxError}
+          {sandboxCleanupRemaining}
   />
 
 {:else if !organization && !sandbox}
@@ -658,6 +918,112 @@
                 <span aria-hidden="true">→</span>
               </button>
             </section>
+
+            {#if sandbox}
+              <section
+                      class="mb-8 space-y-4 rounded-xl border
+                             border-border-default bg-surface-base p-6"
+                      aria-busy={populatingSandbox}
+              >
+                <h3 class="text-xl font-semibold">
+                  Demonstration dataset
+                </h3>
+
+                <p class="text-sm text-content-secondary">
+                  Explore a synthetic Colorado distribution network
+                  with recurring shipment demand, delivery locations,
+                  fleet equipment and cargo.
+                </p>
+
+                <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div class="rounded-lg border border-border-default p-3">
+                    <p class="text-xl font-semibold">103</p>
+                    <p class="text-xs text-content-secondary">
+                      Locations
+                    </p>
+                  </div>
+
+                  <div class="rounded-lg border border-border-default p-3">
+                    <p class="text-xl font-semibold">20</p>
+                    <p class="text-xs text-content-secondary">
+                      Equipment assets
+                    </p>
+                  </div>
+
+                  <div class="rounded-lg border border-border-default p-3">
+                    <p class="text-xl font-semibold">50</p>
+                    <p class="text-xs text-content-secondary">
+                      Cargo catalog entries
+                    </p>
+                  </div>
+
+                  <div class="rounded-lg border border-border-default p-3">
+                    <p class="text-xl font-semibold">5,000</p>
+                    <p class="text-xs text-content-secondary">
+                      Shipments
+                    </p>
+                  </div>
+                </div>
+
+                {#if populationResult}
+                  <p role="status" class="text-sm text-emerald-300">
+                    Demonstration dataset loaded successfully.
+                    {populationResult.totalRecords.toLocaleString()}
+                    records created.
+                  </p>
+
+                  <div class="flex flex-wrap gap-3">
+                    <button
+                            type="button"
+                            onclick={() => navigate('fleet')}
+                            class="rounded-lg border border-border-strong
+                                   px-4 py-2 text-sm hover:bg-surface-hover"
+                    >
+                      Explore fleet
+                    </button>
+
+                    <button
+                            type="button"
+                            onclick={() => navigate('cargo')}
+                            class="rounded-lg border border-border-strong
+                                   px-4 py-2 text-sm hover:bg-surface-hover"
+                    >
+                      Explore cargo
+                    </button>
+                  </div>
+
+                {:else}
+
+                  <button
+                          type="button"
+                          onclick={populateSandbox}
+                          disabled={populatingSandbox || exitingSandbox}
+                          class="rounded-lg bg-action-primary px-4 py-2
+                                 text-sm font-medium text-action-text
+                                 hover:bg-action-accent
+                                 disabled:cursor-not-allowed
+                                 disabled:opacity-50"
+                  >
+                    {populatingSandbox
+                            ? 'Loading demonstration dataset…'
+                            : 'Load demonstration dataset'}
+                  </button>
+
+                  <p class="text-xs text-content-secondary">
+                    Available for empty sandbox workspaces.
+                    Existing operational records will not be overwritten.
+                  </p>
+
+                {/if}
+
+                {#if populationError}
+                  <p role="alert" class="text-sm text-amber-300">
+                    {populationError}
+                  </p>
+                {/if}
+
+              </section>
+            {/if}
 
             <div class="mb-8 border-t border-border-default"></div>
 

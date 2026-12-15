@@ -6,6 +6,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 API_DIR="$ROOT_DIR/apps/api"
 WEB_DIR="$ROOT_DIR/apps/web"
 ENV_FILE="$ROOT_DIR/infrastructure/.env"
+SANDBOX_ENV_FILE="$ROOT_DIR/infrastructure/.env.sandbox"
 
 api_pid=""
 web_pid=""
@@ -34,10 +35,62 @@ trap 'exit 143' TERM
 
 echo "===== CHARRON DEVELOPMENT ENVIRONMENT ====="
 
-# Load database configuration.
+# Load persistent database configuration.
 set -a
 source "$ENV_FILE"
 set +a
+
+# Load sandbox configuration without overwriting persistent settings.
+if [[ ! -f "$SANDBOX_ENV_FILE" ]]; then
+    echo "Missing sandbox environment configuration."
+    exit 1
+fi
+
+load_sandbox_configuration() (
+    unset CHARRON_DB_URL
+    unset CHARRON_DB_RUNTIME_USER
+    unset CHARRON_DB_RUNTIME_PASSWORD
+    unset CHARRON_DB_LIFECYCLE_USER
+    unset CHARRON_DB_LIFECYCLE_PASSWORD
+    unset CHARRON_DB_ISSUER_USER
+    unset CHARRON_DB_ISSUER_PASSWORD
+
+    source "$SANDBOX_ENV_FILE"
+
+    : "${CHARRON_DB_URL:?Missing sandbox database URL}"
+    : "${CHARRON_DB_RUNTIME_USER:?Missing sandbox runtime user}"
+    : "${CHARRON_DB_RUNTIME_PASSWORD:?Missing sandbox runtime password}"
+    : "${CHARRON_DB_LIFECYCLE_USER:?Missing sandbox lifecycle user}"
+    : "${CHARRON_DB_LIFECYCLE_PASSWORD:?Missing sandbox lifecycle password}"
+    : "${CHARRON_DB_ISSUER_USER:?Missing sandbox issuer user}"
+    : "${CHARRON_DB_ISSUER_PASSWORD:?Missing sandbox issuer password}"
+
+    if [[ "$CHARRON_DB_URL" != "jdbc:postgresql://127.0.0.1:5438/charron_sandbox" ]]; then
+        echo "Unexpected local sandbox database URL." >&2
+        exit 1
+    fi
+
+    printf 'export CHARRON_SANDBOX_DB_URL=%q\n' "$CHARRON_DB_URL"
+    printf 'export CHARRON_SANDBOX_DB_RUNTIME_USER=%q\n' "$CHARRON_DB_RUNTIME_USER"
+    printf 'export CHARRON_SANDBOX_DB_RUNTIME_PASSWORD=%q\n' "$CHARRON_DB_RUNTIME_PASSWORD"
+    printf 'export CHARRON_SANDBOX_DB_LIFECYCLE_USER=%q\n' "$CHARRON_DB_LIFECYCLE_USER"
+    printf 'export CHARRON_SANDBOX_DB_LIFECYCLE_PASSWORD=%q\n' "$CHARRON_DB_LIFECYCLE_PASSWORD"
+    printf 'export CHARRON_DB_ISSUER_USER=%q\n' "$CHARRON_DB_ISSUER_USER"
+    printf 'export CHARRON_DB_ISSUER_PASSWORD=%q\n' "$CHARRON_DB_ISSUER_PASSWORD"
+)
+
+sandbox_exports="$(load_sandbox_configuration)"
+eval "$sandbox_exports"
+unset sandbox_exports
+
+: "${CHARRON_DB_LIFECYCLE_USER:?Missing persistent lifecycle user}"
+: "${CHARRON_DB_LIFECYCLE_PASSWORD:?Missing persistent lifecycle password}"
+
+export CHARRON_SANDBOX_ENABLED=true
+export CHARRON_SANDBOX_LIFECYCLE_ENABLED=true
+export CHARRON_SANDBOX_RECOVERY_ENABLED=true
+
+echo "Sandbox configuration loaded."
 
 # Load Node.js through NVM.
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
@@ -58,6 +111,20 @@ if [[ "$(docker inspect -f '{{.State.Running}}' charron-postgres)" != "true" ]];
 fi
 
 echo "PostgreSQL is running."
+
+# Start the existing sandbox database when necessary.
+echo "Checking sandbox PostgreSQL..."
+
+if ! docker container inspect charron-sandbox-postgres >/dev/null 2>&1; then
+    echo "Missing Docker container: charron-sandbox-postgres"
+    exit 1
+fi
+
+if [[ "$(docker inspect -f '{{.State.Running}}' charron-sandbox-postgres)" != "true" ]]; then
+    docker start charron-sandbox-postgres
+fi
+
+echo "Sandbox PostgreSQL is running."
 
 # Start Spring Boot in its own process group.
 echo "Starting Spring Boot..."

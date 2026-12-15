@@ -4,6 +4,7 @@ import com.charron.api.security.authentication.domain.AuthenticationSessionIdent
 import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.security.authentication.infrastructure.AuthenticationSessionBinding;
 import com.charron.api.security.sandbox.application.SandboxLifecycleService;
+import com.charron.api.security.sandbox.application.SandboxReservationConflictException;
 import com.charron.api.security.sandbox.domain.SandboxSession;
 import com.charron.api.security.sandbox.domain.SandboxSessionStatus;
 import com.charron.api.security.tenant.application.TenantContextHolder;
@@ -123,6 +124,109 @@ class RuntimeSandboxWorkspaceControllerTest {
                 userId,
                 binding
         );
+    }
+
+    @Test
+    void outstandingReservationReturnsConflict() {
+
+        when(lifecycleService.createWorkspace(
+                userId,
+                binding
+        )).thenThrow(
+                new SandboxReservationConflictException(
+                        "An outstanding sandbox session already exists.",
+                        new IllegalStateException()
+                )
+        );
+
+        var failure = assertThrows(
+                ResponseStatusException.class,
+                () -> controller.createWorkspace(
+                        authentication,
+                        request
+                )
+        );
+
+        assertEquals(
+                HttpStatus.CONFLICT,
+                failure.getStatusCode()
+        );
+
+        assertEquals(
+                "A previous demonstration workspace remains outstanding.",
+                failure.getReason()
+        );
+
+        verify(lifecycleService).createWorkspace(
+                userId,
+                binding
+        );
+    }
+
+    @Test
+    void unexpectedDatabaseFailureIsNotTranslatedToConflict() {
+
+        var databaseFailure =
+                new org.springframework.jdbc
+                        .CannotGetJdbcConnectionException(
+                        "Simulated database connection failure"
+                );
+
+        when(lifecycleService.createWorkspace(
+                userId,
+                binding
+        )).thenThrow(databaseFailure);
+
+        var failure = assertThrows(
+                org.springframework.jdbc
+                        .CannotGetJdbcConnectionException.class,
+                () -> controller.createWorkspace(
+                        authentication,
+                        request
+                )
+        );
+
+        assertSame(databaseFailure, failure);
+    }
+
+    @Test
+    void repeatedAuthorizedCreationReturnsSameWorkspace() {
+
+        SandboxSession session = activeWorkspace();
+
+        when(lifecycleService.createWorkspace(
+                userId,
+                binding
+        )).thenReturn(session);
+
+        var first = controller.createWorkspace(
+                authentication,
+                request
+        );
+
+        var second = controller.createWorkspace(
+                authentication,
+                request
+        );
+
+        assertEquals(HttpStatus.OK, first.getStatusCode());
+        assertEquals(HttpStatus.OK, second.getStatusCode());
+
+        assertNotNull(first.getBody());
+        assertNotNull(second.getBody());
+
+        assertEquals(
+                first.getBody().sessionId(),
+                second.getBody().sessionId()
+        );
+
+        assertEquals(
+                sessionId,
+                second.getBody().sessionId()
+        );
+
+        verify(lifecycleService, times(2))
+                .createWorkspace(userId, binding);
     }
 
     @Test
