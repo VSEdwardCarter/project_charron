@@ -16,7 +16,7 @@ RUNTIME_USER="charron_test_runtime"
 DATABASE_URL="jdbc:postgresql://127.0.0.1:5435/charron_test"
 
 BACKUP_DIR="$HOME/.local/share/charron/test-db-backups"
-EXPECTED_VERSION="61"
+EXPECTED_VERSION="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" persistent)"
 
 fail() {
     echo "ERROR: $*" >&2

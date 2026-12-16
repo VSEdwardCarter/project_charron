@@ -58,7 +58,17 @@ export function buildLoadingPreviewCargo(
             lengthMm: cargo.lengthMm!,
             widthMm: cargo.widthMm!,
             heightMm: cargo.heightMm!,
-            weightGrams: cargo.weightGrams
+            weightGrams: cargo.weightGrams,
+            packagingType: cargo.packagingType ?? 'UNKNOWN',
+            packagingEnclosed: cargo.packagingEnclosed ?? null,
+            packagingPalletized: cargo.packagingPalletized ?? null,
+            stackable: cargo.stackable ?? null,
+            maxSupportedWeightGrams:
+                cargo.maxSupportedWeightGrams ?? null,
+            floorPlacementRequired:
+                cargo.floorPlacementRequired ?? null,
+            orientationPolicy:
+                cargo.orientationPolicy ?? 'UNKNOWN'
         }
     })
 }

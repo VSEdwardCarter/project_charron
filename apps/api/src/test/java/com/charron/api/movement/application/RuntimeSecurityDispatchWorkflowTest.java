@@ -801,6 +801,33 @@ class RuntimeSecurityDispatchWorkflowTest {
                 )
         );
 
+        // Establish explicit baseline equipment payload capacity.
+        assertEquals(
+                1,
+                jdbcTemplate.update("""
+                        INSERT INTO equipment_specifications (
+                            equipment_id,
+                            length_mm,
+                            width_mm,
+                            height_mm,
+                            weight_specifications_present,
+                            empty_weight_grams,
+                            gross_weight_rating_grams,
+                            rated_payload_capacity_grams
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        equipmentId,
+                        16150L,
+                        2590L,
+                        4100L,
+                        true,
+                        6_500_000L,
+                        30_000_000L,
+                        20_000_000L
+                )
+        );
+
         assertEquals(
                 1,
                 jdbcTemplate.update("""

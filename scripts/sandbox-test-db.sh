@@ -23,8 +23,8 @@ ISSUER_PASSWORD="charron_test_sandbox_issuer_only"
 
 DATABASE_URL="jdbc:postgresql://127.0.0.1:5435/charron_test_sandbox"
 
-EXPECTED_VERSION="62"
-EXPECTED_MIGRATIONS="58"
+EXPECTED_VERSION="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" sandbox)"
+EXPECTED_MIGRATIONS="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" sandbox count)"
 
 fail() {
     echo "ERROR: $*" >&2

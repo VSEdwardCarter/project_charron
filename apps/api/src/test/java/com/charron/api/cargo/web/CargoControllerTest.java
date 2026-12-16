@@ -2,6 +2,9 @@ package com.charron.api.cargo.web;
 
 import com.charron.api.cargo.application.CargoRepository;
 import com.charron.api.cargo.domain.Cargo;
+import com.charron.api.cargo.domain.CargoPackagingType;
+import com.charron.api.cargo.domain.CargoOrientationPolicy;
+import org.mockito.ArgumentCaptor;
 import com.charron.api.security.authentication.domain.AuthenticationSessionIdentity;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.security.organization.domain.OrganizationPermission;
@@ -119,6 +122,22 @@ class CargoControllerTest {
         assertEquals(1200L, response.lengthMm());
         assertEquals(800L, response.widthMm());
         assertEquals(1000L, response.heightMm());
+
+        assertEquals(
+                CargoPackagingType.UNKNOWN,
+                response.packagingType()
+        );
+
+        assertNull(response.packagingEnclosed());
+        assertNull(response.packagingPalletized());
+        assertNull(response.stackable());
+        assertNull(response.maxSupportedWeightGrams());
+        assertNull(response.floorPlacementRequired());
+
+        assertEquals(
+                CargoOrientationPolicy.UNKNOWN,
+                response.orientationPolicy()
+        );
 
         verify(repository).insert(
                 eq(ORGANIZATION_ID),
@@ -595,6 +614,112 @@ class CargoControllerTest {
                 context,
                 authorization
         );
+    }
+
+    @Test
+    void registersCargoWithExplicitHandlingCharacteristics() {
+
+        var request = new CargoRegistrationRequest(
+                "Crated Generator",
+                "GEN-002",
+                null,
+                350000L,
+                1200L,
+                800L,
+                1100L,
+                CargoPackagingType.CRATED,
+                true,
+                true,
+                false,
+                0L,
+                true,
+                CargoOrientationPolicy.FIXED_UPRIGHT
+        );
+
+        CargoResponse response = controller.register(
+                ORGANIZATION_ID,
+                null,
+                principal,
+                request
+        );
+
+        assertEquals(
+                CargoPackagingType.CRATED,
+                response.packagingType()
+        );
+
+        assertEquals(Boolean.TRUE, response.packagingEnclosed());
+        assertEquals(Boolean.TRUE, response.packagingPalletized());
+        assertEquals(Boolean.FALSE, response.stackable());
+        assertEquals(0L, response.maxSupportedWeightGrams());
+        assertEquals(Boolean.TRUE, response.floorPlacementRequired());
+
+        assertEquals(
+                CargoOrientationPolicy.FIXED_UPRIGHT,
+                response.orientationPolicy()
+        );
+
+        var captor = ArgumentCaptor.forClass(Cargo.class);
+
+        verify(repository).insert(
+                eq(ORGANIZATION_ID),
+                captor.capture()
+        );
+
+        Cargo stored = captor.getValue();
+
+        assertEquals(
+                CargoPackagingType.CRATED,
+                stored.getPackaging().type()
+        );
+
+        assertFalse(
+                stored.getHandlingConstraints()
+                        .permitsSupportingCargo()
+        );
+
+        assertFalse(
+                stored.getHandlingConstraints()
+                        .permitsElevatedPlacement()
+        );
+    }
+
+    @Test
+    void rejectsContradictoryStackingCharacteristics() {
+
+        var request = new CargoRegistrationRequest(
+                "Invalid Stackable Cargo",
+                null,
+                null,
+                25000L,
+                600L,
+                400L,
+                500L,
+                CargoPackagingType.CARTON,
+                true,
+                false,
+                false,
+                100000L,
+                false,
+                CargoOrientationPolicy.ROTATABLE_UPRIGHT
+        );
+
+        var exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller.register(
+                        ORGANIZATION_ID,
+                        null,
+                        principal,
+                        request
+                )
+        );
+
+        assertEquals(
+                400,
+                exception.getStatusCode().value()
+        );
+
+        verifyNoInteractions(repository);
     }
 
     private Cargo createCargo() {

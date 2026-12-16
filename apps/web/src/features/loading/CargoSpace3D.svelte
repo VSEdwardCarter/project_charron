@@ -22,6 +22,55 @@
 
     let renderingUnavailable = $state(false)
 
+    function cargoColor(cargoId: string): string {
+
+        let hash = 0
+
+        for (let index = 0; index < cargoId.length; index++) {
+            hash = (
+                Math.imul(31, hash) + cargoId.charCodeAt(index)
+            ) >>> 0
+        }
+
+        const hue = hash % 360
+
+        return `hsl(${hue}, 65%, 55%)`
+    }
+
+    const cargoLegend = $derived.by(() => {
+
+        const entries = new Map<string, {
+            cargoId: string
+            label: string
+            color: string
+            quantity: number
+        }>()
+
+        for (const placement of placements) {
+
+            const existing = entries.get(placement.cargoId)
+
+            if (existing) {
+
+                existing.quantity++
+
+            } else {
+
+                entries.set(placement.cargoId, {
+                    cargoId: placement.cargoId,
+                    label: placement.label || placement.cargoId,
+                    color: cargoColor(placement.cargoId),
+                    quantity: 1
+                })
+            }
+        }
+
+        return Array.from(entries.values()).sort(
+            (a, b) => a.label.localeCompare(b.label)
+                || a.cargoId.localeCompare(b.cargoId)
+        )
+    })
+
     onMount(() => {
         // Convert CHARRON millimeters to Three.js meters.
         const length = lengthMm / 1000
@@ -175,10 +224,46 @@
 
         scene.add(outline)
 
-        // Cargo units
-        const cargoMeshes: THREE.Mesh[] = []
+        // Cargo units: shared geometry and material.
+        const cargoGeometry = new THREE.BoxGeometry(1, 1, 1)
 
-        for (const placement of placements) {
+        const cargoMaterial = new THREE.MeshStandardMaterial({
+            color: '#ffffff',
+            roughness: 0.7
+        })
+
+        const cargoBodies = placements.length > 0
+            ? new THREE.InstancedMesh(
+                cargoGeometry,
+                cargoMaterial,
+                placements.length
+            )
+            : null
+
+        const unitEdges = new THREE.EdgesGeometry(
+            cargoGeometry
+        )
+
+        const edgePositions =
+            unitEdges.getAttribute('position')
+
+        const batchedEdges = new Float32Array(
+            placements.length * edgePositions.count * 3
+        )
+
+        const transform = new THREE.Object3D()
+        const vertex = new THREE.Vector3()
+
+        let edgeOffset = 0
+
+        for (
+            let index = 0;
+            index < placements.length;
+            index++
+        ) {
+
+            const placement = placements[index]
+
             const rotated =
                 placement.orientation === 'ROTATED_90'
 
@@ -196,49 +281,96 @@
 
             const cargoHeight = placement.heightMm / 1000
 
-            const geometry = new THREE.BoxGeometry(
+            transform.scale.set(
                 cargoLength,
                 cargoHeight,
                 cargoWidth
             )
 
-            const material = new THREE.MeshStandardMaterial({
-                color: '#10b981',
-                roughness: 0.7
-            })
+            // CHARRON X -> Three.js X (length)
+            // CHARRON Y -> Three.js Z (width)
+            // CHARRON Z -> Three.js Y (height)
 
-            const mesh = new THREE.Mesh(
-                geometry,
-                material
-            )
-
-            // CHARRON coordinates:
-            // X -> Three.js X (length)
-            // Y -> Three.js Z (width)
-            // Z -> Three.js Y (height)
-            mesh.position.set(
+            transform.position.set(
                 placement.xMm / 1000 + cargoLength / 2,
                 placement.zMm / 1000 + cargoHeight / 2,
                 placement.yMm / 1000 + cargoWidth / 2
             )
 
-            const boxEdges =
-                new THREE.EdgesGeometry(geometry)
+            transform.updateMatrix()
 
-            const edgeMaterial =
-                new THREE.LineBasicMaterial({
-                    color: '#064e3b'
-                })
-
-            const boxOutline = new THREE.LineSegments(
-                boxEdges,
-                edgeMaterial
+            cargoBodies?.setMatrixAt(
+                index,
+                transform.matrix
             )
 
-            mesh.add(boxOutline)
+            cargoBodies?.setColorAt(
+                index,
+                new THREE.Color(
+                    cargoColor(placement.cargoId)
+                )
+            )
 
-            scene.add(mesh)
-            cargoMeshes.push(mesh)
+            // Transform unit-box edges into scene coordinates.
+            // All cargo outlines share one buffer.
+
+            for (
+                let edgeIndex = 0;
+                edgeIndex < edgePositions.count;
+                edgeIndex++
+            ) {
+
+                vertex.set(
+                    edgePositions.getX(edgeIndex),
+                    edgePositions.getY(edgeIndex),
+                    edgePositions.getZ(edgeIndex)
+                )
+
+                vertex.applyMatrix4(transform.matrix)
+
+                batchedEdges[edgeOffset++] = vertex.x
+                batchedEdges[edgeOffset++] = vertex.y
+                batchedEdges[edgeOffset++] = vertex.z
+            }
+        }
+
+        unitEdges.dispose()
+
+        if (cargoBodies) {
+
+            cargoBodies.instanceMatrix.needsUpdate = true
+
+            if (cargoBodies.instanceColor) {
+                cargoBodies.instanceColor.needsUpdate = true
+            }
+
+            cargoBodies.computeBoundingBox()
+            cargoBodies.computeBoundingSphere()
+
+            scene.add(cargoBodies)
+        }
+
+        const cargoOutlineGeometry =
+            new THREE.BufferGeometry()
+
+        cargoOutlineGeometry.setAttribute(
+            'position',
+            new THREE.BufferAttribute(batchedEdges, 3)
+        )
+
+        const cargoOutlineMaterial =
+            new THREE.LineBasicMaterial({
+                color: '#1e293b'
+            })
+
+        const cargoOutlines = new THREE.LineSegments(
+            cargoOutlineGeometry,
+            cargoOutlineMaterial
+        )
+
+        if (placements.length > 0) {
+            cargoOutlineGeometry.computeBoundingSphere()
+            scene.add(cargoOutlines)
         }
 
         // Lighting
@@ -307,6 +439,7 @@
 
             frameCargoSpace()
             controls.update()
+            scheduleRender()
         }
 
         const resizeObserver = new ResizeObserver(resize)
@@ -315,30 +448,50 @@
 
         resize()
 
-        // Animation
-        function animate(): void {
+        // On-demand rendering.
+
+        function scheduleRender(): void {
+
+            if (
+                disposed ||
+                renderingFailed ||
+                animationId !== 0
+            ) {
+                return
+            }
+
+            animationId =
+                requestAnimationFrame(renderFrame)
+        }
+
+        function renderFrame(): void {
+
+            animationId = 0
+
             if (disposed || renderingFailed) return
 
             try {
+
                 controls.update()
                 renderer.render(scene, camera)
+
             } catch (error) {
+
                 console.warn(
                     'CHARRON: WebGL rendering failed.',
                     error
                 )
 
                 handleRenderingFailure()
-                return
-            }
-
-            if (!disposed && !renderingFailed) {
-                animationId =
-                    requestAnimationFrame(animate)
             }
         }
 
-        animate()
+        controls.addEventListener(
+            'change',
+            scheduleRender
+        )
+
+        scheduleRender()
 
         // Cleanup when Svelte unmounts this component.
         return () => {
@@ -353,29 +506,26 @@
                 handleContextLost
             )
 
+            controls.removeEventListener(
+                'change',
+                scheduleRender
+            )
+
             controls.dispose()
 
-            for (const mesh of cargoMeshes) {
-                scene.remove(mesh)
+            if (cargoBodies) {
 
-                for (const child of mesh.children) {
-                    if (child instanceof THREE.LineSegments) {
-                        child.geometry.dispose()
-
-                        const material =
-                            child.material as THREE.Material
-
-                        material.dispose()
-                    }
-                }
-
-                mesh.geometry.dispose()
-
-                const material =
-                    mesh.material as THREE.Material
-
-                material.dispose()
+                scene.remove(cargoBodies)
+                cargoBodies.dispose()
             }
+
+            scene.remove(cargoOutlines)
+
+            cargoGeometry.dispose()
+            cargoMaterial.dispose()
+
+            cargoOutlineGeometry.dispose()
+            cargoOutlineMaterial.dispose()
 
             floorGeometry.dispose()
             floorMaterial.dispose()
@@ -447,6 +597,67 @@
     {/if}
 
 </div>
+
+{#if cargoLegend.length > 0}
+
+    <section
+            aria-label="Cargo visualization legend"
+            class="mt-3 rounded-lg border border-border-default
+            bg-surface-panel p-4"
+    >
+
+        <div class="flex flex-wrap items-center
+        justify-between gap-2">
+
+            <h5 class="text-sm font-medium text-white">
+                Cargo Legend
+            </h5>
+
+            <span class="text-xs text-content-secondary">
+                {cargoLegend.length} cargo types ·
+                {placements.length.toLocaleString()} units
+            </span>
+
+        </div>
+
+        <div class="mt-3 grid max-h-48 gap-2
+        overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+
+            {#each cargoLegend as item (item.cargoId)}
+
+                <div class="flex min-w-0 items-center
+                gap-2 rounded-md bg-surface-base p-2">
+
+                    <span
+                            aria-hidden="true"
+                            class="h-3 w-3 shrink-0 rounded-sm"
+                            style:background-color={item.color}
+                    ></span>
+
+                    <span
+                            class="min-w-0 flex-1 truncate
+                            text-xs text-content-primary"
+                            title={item.label}
+                    >
+                        {item.label}
+                    </span>
+
+                    <span class="shrink-0 text-xs
+                    text-content-secondary">
+
+                        ×{item.quantity}
+
+                    </span>
+
+                </div>
+
+            {/each}
+
+        </div>
+
+    </section>
+
+{/if}
 
 <style>
     .cargo-viewer {

@@ -158,7 +158,7 @@ class MixedCargoPlacementGeneratorTest {
 
 
     @Test
-    void rejectsCargoThatCannotFitWithinAvailableFloorSpace() {
+    void rejectsCargoExceedingAvailableFloorArea() {
         UUID spaceId = UUID.randomUUID();
 
         CargoSpaceSpecifications space =
@@ -186,7 +186,7 @@ class MixedCargoPlacementGeneratorTest {
 
         assertTrue(
                 exception.getMessage().contains(
-                        "Unable to place all cargo units"
+                        "Required cargo floor area exceeds"
                 )
         );
     }

@@ -98,9 +98,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
 
         sandboxAdmin = adminDatabase("charron_test_sandbox");
 
-        assertMigrationVersion(persistentAdmin, "61");
-        assertMigrationVersion(sandboxAdmin, "62");
-
         userA = UUID.randomUUID();
         userB = UUID.randomUUID();
 
@@ -3436,6 +3433,10 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 false
         );
 
+        assertSyntheticCargoCharacteristics(
+                syntheticOrganizationId
+        );
+
         // Existing application endpoints must expose loaded data.
 
         assertEquals(
@@ -4710,6 +4711,135 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         }
     }
 
+    private void assertSyntheticCargoCharacteristics(
+            UUID organizationId
+    ) {
+
+        var table = SyntheticDataset.Table.CARGO;
+
+        var expectedRows = SyntheticDataset.load()
+                .rows(table);
+
+        var persistedRows = sandboxAdmin.queryForList("""
+                SELECT reference,
+                       packaging_type,
+                       packaging_enclosed,
+                       packaging_palletized,
+                       stackable,
+                       max_supported_weight_grams,
+                       floor_placement_required,
+                       orientation_policy
+                FROM public.cargo
+                WHERE organization_id = ?
+                ORDER BY reference
+                """,
+                organizationId
+        );
+
+        assertEquals(
+                expectedRows.size(),
+                persistedRows.size()
+        );
+
+        var persistedByReference =
+                new java.util.HashMap<
+                        String,
+                        java.util.Map<String, Object>
+                >();
+
+        for (var row : persistedRows) {
+
+            String reference =
+                    (String) row.get("reference");
+
+            assertNull(
+                    persistedByReference.put(reference, row),
+                    "Duplicate persisted cargo: " + reference
+            );
+        }
+
+        var handlingColumns = java.util.List.of(
+                "packaging_type",
+                "packaging_enclosed",
+                "packaging_palletized",
+                "stackable",
+                "max_supported_weight_grams",
+                "floor_placement_required",
+                "orientation_policy"
+        );
+
+        for (var expected : expectedRows) {
+
+            String reference = expected.get(
+                    table.columns().indexOf("reference")
+            );
+
+            var persisted =
+                    persistedByReference.get(reference);
+
+            assertNotNull(
+                    persisted,
+                    "Missing persisted cargo: " + reference
+            );
+
+            for (String column : handlingColumns) {
+
+                int index = table.columns().indexOf(column);
+
+                assertTrue(index >= 0, column);
+
+                String value = expected.get(index);
+
+                Object expectedValue;
+
+                if (value.isEmpty()) {
+
+                    expectedValue = null;
+
+                } else {
+
+                    expectedValue = switch (column) {
+
+                        case "packaging_enclosed",
+                             "packaging_palletized",
+                             "stackable",
+                             "floor_placement_required" -> {
+
+                            assertTrue(
+                                    value.equals("true")
+                                            || value.equals("false"),
+                                    column + ": " + value
+                            );
+
+                            yield Boolean.valueOf(value);
+                        }
+
+                        case "max_supported_weight_grams" ->
+                                Long.valueOf(value);
+
+                        default -> value;
+                    };
+                }
+
+                assertTrue(
+                        persisted.containsKey(column),
+                        "Missing persisted column: " + column
+                );
+
+                assertEquals(
+                        expectedValue,
+                        persisted.get(column),
+                        reference + ": " + column
+                );
+            }
+        }
+
+        System.out.println(
+                "Verified 50 synthetic cargo records "
+                        + "and 350 persisted handling attributes"
+        );
+    }
+
     private int countGeographicReferences() {
 
         return sandboxAdmin.queryForObject("""
@@ -5074,26 +5204,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         );
 
         return jdbc;
-    }
-
-    private void assertMigrationVersion(
-            JdbcTemplate jdbc,
-            String expected
-    ) {
-
-        assertEquals(
-                expected,
-                jdbc.queryForObject("""
-                        SELECT version
-                        FROM public.flyway_schema_history
-                        WHERE success
-                          AND version IS NOT NULL
-                        ORDER BY installed_rank DESC
-                        LIMIT 1
-                        """,
-                        String.class
-                )
-        );
     }
 
     private UUID findSyntheticOrganization(UUID sessionId) {

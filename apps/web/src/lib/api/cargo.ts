@@ -4,7 +4,33 @@ import { apiClient } from './apiClient'
 // Cargo contracts
 // ============================================================
 
-export interface Cargo {
+export type CargoPackagingType =
+    | 'UNKNOWN'
+    | 'UNPACKAGED'
+    | 'PALLETIZED'
+    | 'CRATED'
+    | 'CARTON'
+    | 'CONTAINERIZED'
+    | 'DRUM'
+    | 'BAGGED'
+    | 'OTHER'
+
+export type CargoOrientationPolicy =
+    | 'UNKNOWN'
+    | 'FIXED_UPRIGHT'
+    | 'ROTATABLE_UPRIGHT'
+
+export interface CargoHandlingCharacteristics {
+    packagingType: CargoPackagingType
+    packagingEnclosed: boolean | null
+    packagingPalletized: boolean | null
+    stackable: boolean | null
+    maxSupportedWeightGrams: number | null
+    floorPlacementRequired: boolean | null
+    orientationPolicy: CargoOrientationPolicy
+}
+
+export interface Cargo extends CargoHandlingCharacteristics {
     id: string
     name: string
     reference: string | null
@@ -15,7 +41,8 @@ export interface Cargo {
     heightMm: number | null
 }
 
-export interface CargoRegistrationData {
+export interface CargoRegistrationData
+    extends CargoHandlingCharacteristics {
     name: string
     reference: string | null
     description: string | null

@@ -366,6 +366,102 @@ tasks.register('runtimeSandboxTest', Test) {
 	shouldRunAfter tasks.named('runtimeConcurrencyTest')
 }
 
+// ============================================================
+// Test database readiness preflight
+// ============================================================
+
+[
+        persistentDatabasePreflight: 'persistent',
+        sandboxDatabasePreflight: 'sandbox',
+        concurrencyDatabasePreflight: 'concurrency'
+].each { taskName, databaseMode ->
+
+    tasks.register(taskName, JavaExec) {
+
+        group = 'verification'
+
+        description =
+                "Validate ${databaseMode} test database readiness"
+
+        dependsOn 'testClasses'
+
+        classpath = sourceSets.test.runtimeClasspath
+
+        mainClass =
+                'com.charron.api.testing.DatabaseReadinessPreflight'
+
+        args databaseMode
+
+        javaLauncher = javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(21)
+        }
+    }
+}
+
+tasks.named('runtimeSecurityTest') {
+    dependsOn 'persistentDatabasePreflight'
+}
+
+tasks.named('runtimeSandboxTest') {
+    dependsOn 'persistentDatabasePreflight'
+    dependsOn 'sandboxDatabasePreflight'
+}
+
+tasks.named('runtimeConcurrencyTest') {
+    dependsOn 'concurrencyDatabasePreflight'
+}
+
+
+// ============================================================
+// Cargo placement performance benchmark
+// ============================================================
+
+tasks.register('cargoPlacementBenchmark', JavaExec) {
+
+    group = 'verification'
+
+    description =
+            'Measure cargo placement and validation performance'
+
+    dependsOn 'testClasses'
+
+    classpath = sourceSets.test.runtimeClasspath
+
+    mainClass =
+            'com.charron.api.loading.domain.CargoPlacementBenchmark'
+
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+
+    maxHeapSize = '512m'
+
+    jvmArgs '-XX:ActiveProcessorCount=2'
+
+    args providers.gradleProperty('benchmarkMaxQuantity')
+            .getOrElse('100')
+}
+
+tasks.register('backendRegression') {
+
+    group = 'verification'
+
+    description =
+            'Validate database readiness and execute backend regression suites'
+
+    dependsOn 'persistentDatabasePreflight'
+    dependsOn 'sandboxDatabasePreflight'
+
+    dependsOn 'test'
+    dependsOn 'runtimeSecurityTest'
+    dependsOn 'runtimeSandboxTest'
+}
+
+tasks.named('test') {
+    mustRunAfter 'persistentDatabasePreflight'
+    mustRunAfter 'sandboxDatabasePreflight'
+}
+
 tasks.register('migrateDatabase', JavaExec) {
 
 	group = 'charron'

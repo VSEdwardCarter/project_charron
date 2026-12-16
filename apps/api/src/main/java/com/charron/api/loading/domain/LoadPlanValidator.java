@@ -35,6 +35,21 @@ public final class LoadPlanValidator {
             List<LoadCargoPlacement> placements,
             Map<UUID, CargoSpaceSpecifications> cargoSpaces
     ) {
+
+        return validate(
+                lines,
+                placements,
+                cargoSpaces,
+                PlacementComputationBudget.measurementOnly()
+        );
+    }
+
+    public static Result validate(
+            List<LoadCargoLine> lines,
+            List<LoadCargoPlacement> placements,
+            Map<UUID, CargoSpaceSpecifications> cargoSpaces,
+            PlacementComputationBudget budget
+    ) {
         Objects.requireNonNull(
                 cargoSpaces,
                 "Cargo spaces are required"
@@ -49,6 +64,15 @@ public final class LoadPlanValidator {
             return ownership;
         }
 
+        Result orientations = validateOrientations(
+                lines,
+                placements
+        );
+
+        if (orientations.status() != Status.VALID) {
+            return orientations;
+        }
+
         Result boundaries = validateBoundaries(
                 lines,
                 placements,
@@ -61,16 +85,29 @@ public final class LoadPlanValidator {
 
         Result collisions = validateCollisions(
                 lines,
-                placements
+                placements,
+                budget
         );
 
         if (collisions.status() != Status.VALID) {
             return collisions;
         }
 
+        Result stacking = CargoStackingValidator.validate(
+                lines,
+                placements,
+                cargoSpaces,
+                budget
+        );
+
+        if (stacking.status() != Status.VALID) {
+            return stacking;
+        }
+
         return valid(
-                "Loading plan passed ownership, boundary, "
-                        + "and collision validation"
+                "Loading plan passed ownership, orientation, "
+                        + "boundary, collision, and structural "
+                        + "support validation"
         );
     }
 
@@ -174,9 +211,74 @@ public final class LoadPlanValidator {
         );
     }
 
+    public static Result validateOrientations(
+            List<LoadCargoLine> lines,
+            List<LoadCargoPlacement> placements
+    ) {
+
+        Result ownership = validateOwnership(
+                lines,
+                placements
+        );
+
+        if (ownership.status() != Status.VALID) {
+            return ownership;
+        }
+
+        Map<UUID, LoadCargoLine> linesById =
+                new HashMap<>();
+
+        for (LoadCargoLine line : lines) {
+            linesById.put(line.id(), line);
+        }
+
+        for (LoadCargoPlacement loadPlacement : placements) {
+
+            LoadCargoLine line = linesById.get(
+                    loadPlacement.loadCargoLineId()
+            );
+
+            var constraints = line.cargoLine()
+                    .cargo()
+                    .getHandlingConstraints();
+
+            if (loadPlacement.placement().orientation()
+                    == CargoSpatialFeasibility.Orientation.ORIGINAL) {
+                continue;
+            }
+
+            if (loadPlacement.placement().orientation()
+                    != CargoSpatialFeasibility.Orientation.ROTATED_90
+                    || !constraints.permitsHorizontalRotation()) {
+
+                return invalid(
+                        "Cargo orientation is not permitted for line "
+                                + line.id()
+                );
+            }
+        }
+
+        return valid(
+                "All cargo placements respect orientation policies"
+        );
+    }
+
     public static Result validateCollisions(
             List<LoadCargoLine> lines,
             List<LoadCargoPlacement> placements
+    ) {
+
+        return validateCollisions(
+                lines,
+                placements,
+                PlacementComputationBudget.measurementOnly()
+        );
+    }
+
+    public static Result validateCollisions(
+            List<LoadCargoLine> lines,
+            List<LoadCargoPlacement> placements,
+            PlacementComputationBudget budget
     ) {
         Result ownership = validateOwnership(
                 lines,
@@ -215,6 +317,9 @@ public final class LoadPlanValidator {
                     placements.get(i);
 
             for (int j = i + 1; j < placements.size(); j++) {
+
+                budget.recordCollisionComparison();
+
                 LoadCargoPlacement second =
                         placements.get(j);
 

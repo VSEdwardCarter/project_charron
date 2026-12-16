@@ -475,6 +475,94 @@ def generate_equipment():
 # Cargo catalog
 # ============================================================
 
+def cargo_handling(profile, index):
+
+    # Illustrative synthetic specifications only.
+    # These values are not manufacturer-certified capacities.
+    #
+    # Do not consume random numbers here. Existing shipment
+    # demand and cargo weights must remain reproducible.
+
+    profiles = {
+        "RET": (
+            "CARTON", "true", "false",
+            "true", 60, "false", "ROTATABLE_UPRIGHT"
+        ),
+        "OFF": (
+            "CARTON", "true", "false",
+            "true", 40, "false", "ROTATABLE_UPRIGHT"
+        ),
+        "IND": (
+            "CRATED", "true", "false",
+            "true", 350, "false", "FIXED_UPRIGHT"
+        ),
+        "CON": (
+            "PALLETIZED", "false", "true",
+            "true", 500, "false", "ROTATABLE_UPRIGHT"
+        ),
+        "COM": (
+            "PALLETIZED", "false", "true",
+            "false", 0, "true", "FIXED_UPRIGHT"
+        ),
+    }
+
+    (
+        packaging,
+        enclosed,
+        palletized,
+        stackable,
+        supported_kg,
+        floor_required,
+        orientation,
+    ) = profiles[profile["code"]]
+
+    # Non-load-bearing cargo that may be placed above
+    # explicitly approved supporting cargo.
+
+    if index in (7, 8):
+
+        stackable = "false"
+        supported_kg = 0
+        floor_required = "false"
+
+    # Floor-required cargo with fixed orientation.
+
+    if index == 9:
+
+        stackable = "false"
+        supported_kg = 0
+        floor_required = "true"
+        orientation = "FIXED_UPRIGHT"
+
+    # Partially classified cargo retains known packaging,
+    # but has no asserted handling permissions.
+
+    if index == 10:
+
+        stackable = None
+        supported_kg = None
+        floor_required = None
+        orientation = "UNKNOWN"
+
+    # Include fully unclassified cargo in the catalog.
+
+    if profile["code"] == "OFF" and index == 10:
+
+        packaging = "UNKNOWN"
+        enclosed = None
+        palletized = None
+
+    return {
+        "packaging_type": packaging,
+        "packaging_enclosed": enclosed,
+        "packaging_palletized": palletized,
+        "stackable": stackable,
+        "max_supported_weight_grams": grams(supported_kg),
+        "floor_placement_required": floor_required,
+        "orientation_policy": orientation,
+    }
+
+
 def generate_cargo(rng):
 
     cargo = []
@@ -510,6 +598,7 @@ def generate_cargo(rng):
                 "length_mm": length,
                 "width_mm": width,
                 "height_mm": height,
+                **cargo_handling(profile, index),
             })
 
             cargo_units[cargo_id] = profile["unit"]
@@ -863,6 +952,57 @@ def validate_dataset(dataset, references):
             ),
             "Invalid cargo specifications"
         )
+
+        require(
+            item["packaging_type"] in {
+                "UNKNOWN",
+                "UNPACKAGED",
+                "PALLETIZED",
+                "CRATED",
+                "CARTON",
+                "CONTAINERIZED",
+                "DRUM",
+                "BAGGED",
+                "OTHER",
+            },
+            "Invalid cargo packaging type"
+        )
+
+        require(
+            item["orientation_policy"] in {
+                "UNKNOWN",
+                "FIXED_UPRIGHT",
+                "ROTATABLE_UPRIGHT",
+            },
+            "Invalid cargo orientation policy"
+        )
+
+        for field in (
+                "packaging_enclosed",
+                "packaging_palletized",
+                "stackable",
+                "floor_placement_required"
+        ):
+
+            require(
+                item[field] in ("true", "false", None),
+                f"Invalid cargo boolean: {field}"
+            )
+
+        capacity = item["max_supported_weight_grams"]
+
+        if capacity is not None:
+
+            require(
+                capacity >= 0,
+                "Negative cargo load-bearing capacity"
+            )
+
+            require(
+                capacity == 0
+                or item["stackable"] == "true",
+                "Positive load-bearing capacity requires stackability"
+            )
 
     for shipment in shipments:
 

@@ -3,6 +3,8 @@ package com.charron.api.loading.application;
 import com.charron.api.loading.domain.LoadingPlan;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
 import com.charron.api.loading.domain.LoadingPlanCargo;
+import com.charron.api.loading.web.LoadingPreviewRequest;
+import com.charron.api.loading.web.LoadingPreviewResponse;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,6 +28,9 @@ class LoadingPlanArrangementServiceTest {
     private LoadingMovementLock movementLock;
     private LoadingPlanArrangementService service;
 
+    private final JsonMapper objectMapper =
+            JsonMapper.builder().build();
+
     private UUID organizationId;
     private UUID planId;
     private UUID movementId;
@@ -44,7 +49,7 @@ class LoadingPlanArrangementServiceTest {
                 repository,
                 loadingPlanService,
                 cargoRepository,
-                JsonMapper.builder().build(),
+                objectMapper,
                 movementLock
         );
 
@@ -106,15 +111,35 @@ class LoadingPlanArrangementServiceTest {
                 """.formatted(cargoSpaceId, status);
     }
 
+    private LoadingPreviewRequest typedRequest(
+            String json
+    ) {
+
+        return objectMapper.readValue(
+                json,
+                LoadingPreviewRequest.class
+        );
+    }
+
+    private LoadingPreviewResponse typedPreview(
+            String json
+    ) {
+
+        return objectMapper.readValue(
+                json,
+                LoadingPreviewResponse.class
+        );
+    }
+
     @Test
     void savesMatchingArrangement() {
 
-        LoadingPlanArrangement result = service.save(
+        LoadingPlanArrangement result = service.saveGenerated(
                 organizationId,
                 planId,
-                request(3),
-                preview("VALID")
-        );
+                        typedRequest(request(3)),
+                        typedPreview(preview("VALID"))
+                );
 
         assertEquals(planId, result.loadingPlanId());
         assertEquals("VALID", result.status());
@@ -128,11 +153,11 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 LoadingPlanConflictException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        request(2),
-                        preview("VALID")
+                        typedRequest(request(2)),
+                        typedPreview(preview("VALID"))
                 )
         );
 
@@ -149,11 +174,11 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 InvalidLoadingPlanException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        invalidRequest,
-                        preview("VALID")
+                        typedRequest(invalidRequest),
+                        typedPreview(preview("VALID"))
                 )
         );
 
@@ -170,11 +195,11 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 InvalidLoadingPlanException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        request(3),
-                        invalidPreview
+                        typedRequest(request(3)),
+                        typedPreview(invalidPreview)
                 )
         );
 
@@ -191,11 +216,11 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 LoadingPlanConflictException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        invalidRequest,
-                        preview("VALID")
+                        typedRequest(invalidRequest),
+                        typedPreview(preview("VALID"))
                 )
         );
     }
@@ -205,31 +230,31 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 InvalidLoadingPlanException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        request(3),
-                        preview("UNKNOWN")
+                        typedRequest(request(3)),
+                        typedPreview(preview("UNKNOWN"))
                 )
         );
     }
 
     @Test
-    void rejectsMalformedJson() {
+    void rejectsNullGeneratedRequest() {
 
         assertThrows(
                 InvalidLoadingPlanException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        "{ invalid json }",
-                        preview("VALID")
+                        null,
+                        typedPreview(preview("VALID"))
                 )
         );
     }
 
     @Test
-    void rejectsMissingPlacementsArray() {
+    void rejectsNullPlacements() {
 
         String invalidPreview = """
                 {
@@ -241,11 +266,11 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 InvalidLoadingPlanException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        request(3),
-                        invalidPreview
+                        typedRequest(request(3)),
+                        typedPreview(invalidPreview)
                 )
         );
     }
@@ -294,11 +319,11 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 LoadingPlanNotFoundException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        request(3),
-                        preview("VALID")
+                        typedRequest(request(3)),
+                        typedPreview(preview("VALID"))
                 )
         );
 
@@ -320,12 +345,12 @@ class LoadingPlanArrangementServiceTest {
                 organizationId, planId
         )).thenReturn(Optional.of(original));
 
-        LoadingPlanArrangement updated = service.save(
+        LoadingPlanArrangement updated = service.saveGenerated(
                 organizationId,
                 planId,
-                request(3),
-                preview("INVALID")
-        );
+                        typedRequest(request(3)),
+                        typedPreview(preview("INVALID"))
+                );
 
         assertEquals(original.savedAt(), updated.savedAt());
         assertEquals("INVALID", updated.status());
@@ -336,12 +361,12 @@ class LoadingPlanArrangementServiceTest {
     @Test
     void acquiresMovementLockBeforeValidationAndPersistence() {
 
-        LoadingPlanArrangement result = service.save(
+        LoadingPlanArrangement result = service.saveGenerated(
                 organizationId,
                 planId,
-                request(3),
-                preview("VALID")
-        );
+                        typedRequest(request(3)),
+                        typedPreview(preview("VALID"))
+                );
 
         InOrder order = inOrder(
                 loadingPlanService,
@@ -375,11 +400,11 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 LoadingPlanNotFoundException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         planId,
-                        request(3),
-                        preview("VALID")
+                        typedRequest(request(3)),
+                        typedPreview(preview("VALID"))
                 )
         );
 
@@ -404,11 +429,11 @@ class LoadingPlanArrangementServiceTest {
 
         assertThrows(
                 InvalidLoadingPlanException.class,
-                () -> service.save(
+                () -> service.saveGenerated(
                         organizationId,
                         null,
-                        request(3),
-                        preview("VALID")
+                        typedRequest(request(3)),
+                        typedPreview(preview("VALID"))
                 )
         );
 

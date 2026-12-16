@@ -2,6 +2,8 @@
 
 set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 SOURCE_SYSTEM="US_CENSUS_GAZETTEER_2026"
 EXPECTED_RECORDS=32363
 
@@ -25,12 +27,12 @@ case "$MODE" in
     persistent)
         CONTAINER="charron-postgres"
         DATABASE="charron_dev"
-        EXPECTED_VERSION="61"
+        EXPECTED_VERSION="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" persistent)"
         ;;
     sandbox)
         CONTAINER="charron-sandbox-postgres"
         DATABASE="charron_sandbox"
-        EXPECTED_VERSION="62"
+        EXPECTED_VERSION="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" sandbox)"
         ;;
     *)
         fail "Unsupported database mode: $MODE"

@@ -3,6 +3,8 @@ package com.charron.api.loading.application;
 import com.charron.api.loading.domain.LoadingPlan;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
 import com.charron.api.loading.domain.LoadingPlanCargo;
+import com.charron.api.loading.web.LoadingPreviewRequest;
+import com.charron.api.loading.web.LoadingPreviewResponse;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -55,7 +57,28 @@ public class LoadingPlanArrangementService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public LoadingPlanArrangement save(
+    LoadingPlanArrangement saveGenerated(
+            UUID organizationId,
+            UUID loadingPlanId,
+            LoadingPreviewRequest request,
+            LoadingPreviewResponse preview
+    ) {
+
+        if (request == null || preview == null) {
+            throw new InvalidLoadingPlanException(
+                    "Generated request and preview are required"
+            );
+        }
+
+        return persistGeneratedSnapshots(
+                organizationId,
+                loadingPlanId,
+                objectMapper.writeValueAsString(request),
+                objectMapper.writeValueAsString(preview)
+        );
+    }
+
+    private LoadingPlanArrangement persistGeneratedSnapshots(
             UUID organizationId,
             UUID loadingPlanId,
             String requestSnapshot,

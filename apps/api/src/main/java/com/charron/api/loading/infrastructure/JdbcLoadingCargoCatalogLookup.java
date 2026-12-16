@@ -1,6 +1,8 @@
 package com.charron.api.loading.infrastructure;
 
 import com.charron.api.loading.application.LoadingCargoCatalogLookup;
+import com.charron.api.cargo.domain.CargoPackagingType;
+import com.charron.api.cargo.domain.CargoOrientationPolicy;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -46,7 +48,14 @@ public class JdbcLoadingCargoCatalogLookup
                     length_mm,
                     width_mm,
                     height_mm,
-                    weight_grams
+                    weight_grams,
+                    packaging_type,
+                    packaging_enclosed,
+                    packaging_palletized,
+                    stackable,
+                    max_supported_weight_grams,
+                    floor_placement_required,
+                    orientation_policy
                 FROM cargo
                 WHERE organization_id = ?
                   AND id = ?
@@ -57,7 +66,18 @@ public class JdbcLoadingCargoCatalogLookup
                         rs.getObject("length_mm", Long.class),
                         rs.getObject("width_mm", Long.class),
                         rs.getObject("height_mm", Long.class),
-                        rs.getObject("weight_grams", Long.class)
+                        rs.getObject("weight_grams", Long.class),
+                        CargoPackagingType.valueOf(
+                                rs.getString("packaging_type")
+                        ),
+                        rs.getObject("packaging_enclosed", Boolean.class),
+                        rs.getObject("packaging_palletized", Boolean.class),
+                        rs.getObject("stackable", Boolean.class),
+                        rs.getObject("max_supported_weight_grams", Long.class),
+                        rs.getObject("floor_placement_required", Boolean.class),
+                        CargoOrientationPolicy.valueOf(
+                                rs.getString("orientation_policy")
+                        )
                 ),
                 organizationId,
                 cargoId

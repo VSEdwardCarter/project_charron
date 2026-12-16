@@ -2,6 +2,10 @@ package com.charron.api.cargo.infrastructure;
 
 import com.charron.api.cargo.domain.Cargo;
 import com.charron.api.cargo.domain.CargoMeasurements;
+import com.charron.api.cargo.domain.CargoPackaging;
+import com.charron.api.cargo.domain.CargoPackagingType;
+import com.charron.api.cargo.domain.CargoHandlingConstraints;
+import com.charron.api.cargo.domain.CargoOrientationPolicy;
 import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +97,16 @@ class JdbcCargoRepositoryTest {
         ).orElseThrow();
 
         assertNull(restored.getMeasurements());
+
+        assertEquals(
+                CargoPackaging.unknown(),
+                restored.getPackaging()
+        );
+
+        assertEquals(
+                CargoHandlingConstraints.unknown(),
+                restored.getHandlingConstraints()
+        );
     }
 
     @Test
@@ -291,6 +305,61 @@ class JdbcCargoRepositoryTest {
                         UUID.randomUUID(),
                         cargo
                 )
+        );
+    }
+
+    @Test
+    void preservesPackagingAndHandlingCharacteristics() {
+
+        Cargo cargo = createCargo("Reinforced Crated Equipment");
+
+        cargo.setMeasurements(
+                new CargoMeasurements(
+                        new Weight(350000),
+                        new Dimensions(1200, 800, 1100)
+                )
+        );
+
+        var packaging = new CargoPackaging(
+                CargoPackagingType.CRATED,
+                true,
+                true
+        );
+
+        var handling = new CargoHandlingConstraints(
+                true,
+                new Weight(500000),
+                true,
+                CargoOrientationPolicy.FIXED_UPRIGHT
+        );
+
+        cargo.setPackaging(packaging);
+        cargo.setHandlingConstraints(handling);
+
+        repository.insert(organizationA, cargo);
+
+        Cargo restored = repository.findById(
+                organizationA,
+                cargo.getId()
+        ).orElseThrow();
+
+        assertEquals(packaging, restored.getPackaging());
+        assertEquals(handling, restored.getHandlingConstraints());
+
+        Cargo listed = repository.findAll(organizationA)
+                .stream()
+                .filter(item -> item.getId().equals(cargo.getId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(packaging, listed.getPackaging());
+        assertEquals(handling, listed.getHandlingConstraints());
+
+        assertTrue(
+                repository.findById(
+                        organizationB,
+                        cargo.getId()
+                ).isEmpty()
         );
     }
 

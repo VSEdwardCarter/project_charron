@@ -92,20 +92,6 @@ class RuntimeSandboxProtectedAuthorizationTest {
         assertConnection(lifecycleJdbc, LIFECYCLE_USER);
         assertConnection(adminJdbc, "charron_test");
 
-        assertEquals(
-                "62",
-                adminJdbc.queryForObject("""
-                        SELECT version
-                        FROM public.flyway_schema_history
-                        WHERE success
-                          AND version IS NOT NULL
-                        ORDER BY installed_rank DESC
-                        LIMIT 1
-                        """,
-                        String.class
-                )
-        );
-
         workspace = SandboxWorkspaceTestFixture.provision();
     }
 

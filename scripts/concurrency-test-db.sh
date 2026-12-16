@@ -61,8 +61,12 @@ create_database() {
         LIMIT 1;
     ")
 
-    if [[ "$version" != "61" ]]; then
-        echo "Source test database must be migrated to V61."
+    local expected_version
+
+    expected_version="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" persistent)"
+
+    if [[ "$version" != "$expected_version" ]]; then
+        echo "Source test database must be migrated to V${expected_version}."
         exit 1
     fi
 

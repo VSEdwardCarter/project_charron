@@ -5,6 +5,7 @@ import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.loading.application.LoadingPlanService;
 import com.charron.api.loading.application.LoadingPlanCargoService;
 import com.charron.api.loading.application.LoadingPlanArrangementService;
+import com.charron.api.loading.application.LoadingPlanArrangementGenerationService;
 import com.charron.api.loading.domain.LoadingPlan;
 import com.charron.api.loading.domain.LoadingPlanCargo;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
@@ -52,6 +53,9 @@ class OperationalMovementLockConcurrencyTest {
     private LoadingPlanArrangementService arrangementService;
 
     @Autowired
+    private LoadingPlanArrangementGenerationService generationService;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -93,6 +97,23 @@ class OperationalMovementLockConcurrencyTest {
                 equipmentId,
                 "Concurrency Test Trailer",
                 "TRAILER"
+        );
+
+        jdbcTemplate.update("""
+                INSERT INTO equipment_specifications (
+                    equipment_id,
+                    weight_specifications_present,
+                    empty_weight_grams,
+                    gross_weight_rating_grams,
+                    rated_payload_capacity_grams
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                equipmentId,
+                true,
+                2_000_000L,
+                12_000_000L,
+                10_000_000L
         );
 
         jdbcTemplate.update(
@@ -560,11 +581,9 @@ class OperationalMovementLockConcurrencyTest {
         );
 
         assertBlockedByMovementLock(
-                () -> arrangementService.save(
+                () -> generationService.generateAndSave(
                         organizationId,
-                        plan.id(),
-                        requestSnapshot(3),
-                        previewSnapshot("VALID")
+                        plan.id()
                 )
         );
 
@@ -575,12 +594,10 @@ class OperationalMovementLockConcurrencyTest {
                 ).isEmpty()
         );
 
-        arrangementService.save(
-                organizationId,
-                plan.id(),
-                requestSnapshot(3),
-                previewSnapshot("VALID")
-        );
+        generationService.generateAndSave(
+                        organizationId,
+                        plan.id()
+                );
 
         assertEquals(
                 "VALID",
@@ -598,12 +615,10 @@ class OperationalMovementLockConcurrencyTest {
 
         addCargo(plan, 3);
 
-        arrangementService.save(
-                organizationId,
-                plan.id(),
-                requestSnapshot(3),
-                previewSnapshot("VALID")
-        );
+        generationService.generateAndSave(
+                        organizationId,
+                        plan.id()
+                );
 
         LoadingPlanArrangement original =
                 arrangementService.findByLoadingPlanId(
@@ -611,12 +626,26 @@ class OperationalMovementLockConcurrencyTest {
                         plan.id()
                 ).orElseThrow();
 
+        assertEquals("VALID", original.status());
+
+        // Introduce a genuine equipment payload overload.
+
+        assertEquals(
+                1,
+                jdbcTemplate.update("""
+                        UPDATE equipment_specifications
+                        SET rated_payload_capacity_grams = ?
+                        WHERE equipment_id = ?
+                        """,
+                        1_000_000L,
+                        equipmentId
+                )
+        );
+
         assertBlockedByMovementLock(
-                () -> arrangementService.save(
+                () -> generationService.generateAndSave(
                         organizationId,
-                        plan.id(),
-                        requestSnapshot(3),
-                        previewSnapshot("INVALID")
+                        plan.id()
                 )
         );
 
@@ -628,12 +657,10 @@ class OperationalMovementLockConcurrencyTest {
                 ).orElseThrow()
         );
 
-        arrangementService.save(
-                organizationId,
-                plan.id(),
-                requestSnapshot(3),
-                previewSnapshot("INVALID")
-        );
+        generationService.generateAndSave(
+                        organizationId,
+                        plan.id()
+                );
 
         LoadingPlanArrangement updated =
                 arrangementService.findByLoadingPlanId(

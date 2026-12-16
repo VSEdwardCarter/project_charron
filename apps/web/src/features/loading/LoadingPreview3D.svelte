@@ -3,6 +3,7 @@
     import { onMount } from 'svelte'
 
     import CargoSpace3D from './CargoSpace3D.svelte'
+    import LoadingFeasibilitySummary from './LoadingFeasibilitySummary.svelte'
     import LoadingCargoSelector from './LoadingCargoSelector.svelte'
 
     import { getCargo, type Cargo } from '../../lib/api/cargo'
@@ -278,7 +279,7 @@
             savedArrangement = true
 
             notice =
-                'Loading arrangement generated and saved successfully.'
+                'Loading calculation completed and its result was saved.'
 
         } catch (err) {
 
@@ -431,7 +432,9 @@
     {#if arrangementStale}
         <p class="text-sm text-amber-400">
             The previous arrangement is not displayed because
-            its cargo inputs have changed.
+            its operational inputs have changed. Changes may include
+            cargo assignments, handling characteristics, cargo space
+            dimensions, or equipment payload capacity.
         </p>
     {/if}
 
@@ -509,36 +512,11 @@
     </div>
 
     {#if preview}
-        <div class="flex flex-wrap items-center gap-3 text-sm">
-
-            <span
-                    class={
-                    preview.status === 'VALID'
-                        ? 'font-semibold text-emerald-400'
-                        : 'font-semibold text-amber-400'
-                }
-            >
-                {preview.status}
-            </span>
-
-            <span class="text-content-secondary">
-                {preview.reason}
-            </span>
-
-            {#if preview.status === 'VALID'}
-                <span class="text-content-secondary">
-                    {preview.placements.length}
-                    cargo units positioned
-                </span>
-            {/if}
-
-            {#if savedArrangement}
-                <span class="text-xs text-emerald-400">
-                    Saved in CHARRON
-                </span>
-            {/if}
-
-        </div>
+        <LoadingFeasibilitySummary
+                {preview}
+                {movementConnected}
+                {savedArrangement}
+        />
     {/if}
 
     {#key preview}
@@ -547,7 +525,7 @@
                 {widthMm}
                 {heightMm}
                 placements={
-                preview?.status === 'VALID'
+                preview?.spatialStatus === 'VALID'
                     ? preview.placements
                     : []
             }
@@ -562,7 +540,9 @@
             Independent previews are not saved.
         {/if}
 
-        Geometric validation does not establish transport safety.
+        Displayed placements represent modeled spatial
+        feasibility, not confirmation of equipment payload feasibility
+        or transportation safety.
     </p>
 
 </div>

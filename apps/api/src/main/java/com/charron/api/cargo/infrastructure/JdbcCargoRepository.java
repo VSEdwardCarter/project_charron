@@ -4,6 +4,10 @@ package com.charron.api.cargo.infrastructure;
 import com.charron.api.cargo.application.CargoRepository;
 import com.charron.api.cargo.domain.Cargo;
 import com.charron.api.cargo.domain.CargoMeasurements;
+import com.charron.api.cargo.domain.CargoPackaging;
+import com.charron.api.cargo.domain.CargoPackagingType;
+import com.charron.api.cargo.domain.CargoHandlingConstraints;
+import com.charron.api.cargo.domain.CargoOrientationPolicy;
 import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -80,6 +84,46 @@ public class JdbcCargoRepository implements CargoRepository {
                     );
                 }
 
+                cargo.setPackaging(
+                        new CargoPackaging(
+                                CargoPackagingType.valueOf(
+                                        rs.getString("packaging_type")
+                                ),
+                                rs.getObject(
+                                        "packaging_enclosed",
+                                        Boolean.class
+                                ),
+                                rs.getObject(
+                                        "packaging_palletized",
+                                        Boolean.class
+                                )
+                        )
+                );
+
+                Long supportedWeightGrams = rs.getObject(
+                        "max_supported_weight_grams",
+                        Long.class
+                );
+
+                cargo.setHandlingConstraints(
+                        new CargoHandlingConstraints(
+                                rs.getObject(
+                                        "stackable",
+                                        Boolean.class
+                                ),
+                                supportedWeightGrams == null
+                                        ? null
+                                        : new Weight(supportedWeightGrams),
+                                rs.getObject(
+                                        "floor_placement_required",
+                                        Boolean.class
+                                ),
+                                CargoOrientationPolicy.valueOf(
+                                        rs.getString("orientation_policy")
+                                )
+                        )
+                );
+
                 return cargo;
             };
 
@@ -128,6 +172,16 @@ public class JdbcCargoRepository implements CargoRepository {
             }
         }
 
+        CargoPackaging packaging = cargo.getPackaging();
+
+        CargoHandlingConstraints handling =
+                cargo.getHandlingConstraints();
+
+        Long maxSupportedWeightGrams =
+                handling.maxSupportedWeight() == null
+                        ? null
+                        : handling.maxSupportedWeight().grams();
+
         jdbcTemplate.update("""
             INSERT INTO cargo (
                 organization_id,
@@ -138,9 +192,19 @@ public class JdbcCargoRepository implements CargoRepository {
                 weight_grams,
                 length_mm,
                 width_mm,
-                height_mm
+                height_mm,
+                packaging_type,
+                packaging_enclosed,
+                packaging_palletized,
+                stackable,
+                max_supported_weight_grams,
+                floor_placement_required,
+                orientation_policy
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?
+            )
             """,
                 organizationId,
                 cargo.getId(),
@@ -150,7 +214,14 @@ public class JdbcCargoRepository implements CargoRepository {
                 weightGrams,
                 lengthMm,
                 widthMm,
-                heightMm
+                heightMm,
+                packaging.type().name(),
+                packaging.enclosed(),
+                packaging.palletized(),
+                handling.stackable(),
+                maxSupportedWeightGrams,
+                handling.floorPlacementRequired(),
+                handling.orientationPolicy().name()
         );
     }
 
@@ -179,7 +250,14 @@ public class JdbcCargoRepository implements CargoRepository {
                 weight_grams,
                 length_mm,
                 width_mm,
-                height_mm
+                height_mm,
+                packaging_type,
+                packaging_enclosed,
+                packaging_palletized,
+                stackable,
+                max_supported_weight_grams,
+                floor_placement_required,
+                orientation_policy
             FROM cargo
             WHERE organization_id = ?
               AND id = ?
@@ -207,7 +285,14 @@ public class JdbcCargoRepository implements CargoRepository {
                 weight_grams,
                 length_mm,
                 width_mm,
-                height_mm
+                height_mm,
+                packaging_type,
+                packaging_enclosed,
+                packaging_palletized,
+                stackable,
+                max_supported_weight_grams,
+                floor_placement_required,
+                orientation_policy
             FROM cargo
             WHERE organization_id = ?
             ORDER BY name, id

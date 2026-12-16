@@ -12,6 +12,12 @@ public class Cargo {
     private String description;
     private CargoMeasurements measurements;
 
+    private CargoPackaging packaging =
+            CargoPackaging.unknown();
+
+    private CargoHandlingConstraints handlingConstraints =
+            CargoHandlingConstraints.unknown();
+
     public Cargo(
             UUID id,
             String name,
@@ -74,6 +80,30 @@ public class Cargo {
 
     public void setMeasurements(CargoMeasurements measurements) {
         this.measurements = measurements;
+    }
+
+    public CargoPackaging getPackaging() {
+        return packaging;
+    }
+
+    public void setPackaging(CargoPackaging packaging) {
+        this.packaging = Objects.requireNonNull(
+                packaging,
+                "Cargo packaging is required"
+        );
+    }
+
+    public CargoHandlingConstraints getHandlingConstraints() {
+        return handlingConstraints;
+    }
+
+    public void setHandlingConstraints(
+            CargoHandlingConstraints handlingConstraints
+    ) {
+        this.handlingConstraints = Objects.requireNonNull(
+                handlingConstraints,
+                "Cargo handling constraints are required"
+        );
     }
 
 

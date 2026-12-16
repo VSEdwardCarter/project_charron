@@ -372,12 +372,17 @@ public class SyntheticDatasetRepository {
                  "weight_grams",
                  "empty_weight_grams",
                  "gross_weight_rating_grams",
-                 "rated_payload_capacity_grams"
+                 "rated_payload_capacity_grams",
+                 "max_supported_weight_grams"
                     -> Types.BIGINT;
 
             case "quantity" -> Types.INTEGER;
 
-            case "weight_specifications_present"
+            case "weight_specifications_present",
+                 "packaging_enclosed",
+                 "packaging_palletized",
+                 "stackable",
+                 "floor_placement_required"
                     -> Types.BOOLEAN;
 
             case "available_for_pickup_at",
@@ -397,6 +402,8 @@ public class SyntheticDatasetRepository {
                  "category",
                  "vin",
                  "space_type",
+                 "packaging_type",
+                 "orientation_policy",
                  "status" -> Types.VARCHAR;
 
             default -> throw new IllegalArgumentException(
@@ -446,13 +453,18 @@ public class SyntheticDatasetRepository {
                  "weight_grams",
                  "empty_weight_grams",
                  "gross_weight_rating_grams",
-                 "rated_payload_capacity_grams" ->
+                 "rated_payload_capacity_grams",
+                 "max_supported_weight_grams" ->
                     Long.valueOf(value);
 
             case "quantity" ->
                     Integer.valueOf(value);
 
-            case "weight_specifications_present" ->
+            case "weight_specifications_present",
+                 "packaging_enclosed",
+                 "packaging_palletized",
+                 "stackable",
+                 "floor_placement_required" ->
                     parseBoolean(value);
 
             case "available_for_pickup_at",

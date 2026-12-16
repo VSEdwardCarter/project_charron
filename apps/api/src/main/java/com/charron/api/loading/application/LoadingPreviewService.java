@@ -3,15 +3,22 @@ package com.charron.api.loading.application;
 import com.charron.api.cargo.domain.Cargo;
 import com.charron.api.cargo.domain.CargoLine;
 import com.charron.api.cargo.domain.CargoMeasurements;
+import com.charron.api.cargo.domain.CargoPackaging;
+import com.charron.api.cargo.domain.CargoHandlingConstraints;
 import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
 import com.charron.api.fleet.application.EquipmentCargoSpaceRepository;
+import com.charron.api.fleet.domain.CargoSpaceSpecifications;
 import com.charron.api.loading.domain.LoadCargoLine;
 import com.charron.api.loading.domain.LoadCargoPlacement;
 import com.charron.api.loading.domain.LoadPlanValidator;
 import com.charron.api.loading.domain.MixedCargoPlacementGenerator;
+import com.charron.api.loading.domain.PlacementComputationLimitException;
+import com.charron.api.loading.domain.PlacementComputationBudget;
 import com.charron.api.loading.web.LoadingPreviewRequest;
 import com.charron.api.loading.web.LoadingPreviewResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,11 +34,57 @@ public class LoadingPreviewService {
 
     private final EquipmentCargoSpaceRepository cargoSpaceRepository;
 
+    private final int maxModeledUnits;
+    private final long maxComputationWork;
+
     public LoadingPreviewService(
             EquipmentCargoSpaceRepository cargoSpaceRepository
     ) {
+
+        this(
+                cargoSpaceRepository,
+                MixedCargoPlacementGenerator.DEFAULT_MAX_MODELED_UNITS
+        );
+    }
+
+    public LoadingPreviewService(
+            EquipmentCargoSpaceRepository cargoSpaceRepository,
+            int maxModeledUnits
+    ) {
+
+        this(
+                cargoSpaceRepository,
+                maxModeledUnits,
+                PlacementComputationBudget.DEFAULT_MAXIMUM_WORK
+        );
+    }
+
+    @Autowired
+    public LoadingPreviewService(
+            EquipmentCargoSpaceRepository cargoSpaceRepository,
+            @Value("${charron.loading.max-modeled-units:1000}")
+            int maxModeledUnits,
+            @Value("${charron.loading.max-computation-work:500000000}")
+            long maxComputationWork
+    ) {
+
         this.cargoSpaceRepository =
                 Objects.requireNonNull(cargoSpaceRepository);
+
+        if (maxModeledUnits <= 0) {
+            throw new IllegalArgumentException(
+                    "Maximum modeled cargo units must be positive"
+            );
+        }
+
+        if (maxComputationWork <= 0) {
+            throw new IllegalArgumentException(
+                    "Maximum computational work must be positive"
+            );
+        }
+
+        this.maxModeledUnits = maxModeledUnits;
+        this.maxComputationWork = maxComputationWork;
     }
 
     @Transactional(readOnly = true)
@@ -80,6 +133,43 @@ public class LoadingPreviewService {
         }
 
         var space = storedSpace.orElseThrow();
+
+        return previewResolved(
+                request,
+                space.specifications()
+        );
+    }
+
+    LoadingPreviewResponse previewResolved(
+            LoadingPreviewRequest request,
+            CargoSpaceSpecifications specifications
+    ) {
+
+        Objects.requireNonNull(
+                request,
+                "Request is required"
+        );
+
+        Objects.requireNonNull(
+                specifications,
+                "Cargo space specifications are required"
+        );
+
+        if (request.cargoSpaceId() == null) {
+            return failure(
+                    null,
+                    "INVALID",
+                    "Cargo space ID is required"
+            );
+        }
+
+        if (request.cargo() == null || request.cargo().isEmpty()) {
+            return failure(
+                    request.cargoSpaceId(),
+                    "INVALID",
+                    "At least one cargo item is required"
+            );
+        }
 
         List<LoadCargoLine> lines = new ArrayList<>();
 
@@ -149,6 +239,38 @@ public class LoadingPreviewService {
                     )
             );
 
+            try {
+
+                cargo.setPackaging(
+                        new CargoPackaging(
+                                item.packagingType(),
+                                item.packagingEnclosed(),
+                                item.packagingPalletized()
+                        )
+                );
+
+                cargo.setHandlingConstraints(
+                        new CargoHandlingConstraints(
+                                item.stackable(),
+                                item.maxSupportedWeightGrams() == null
+                                        ? null
+                                        : new Weight(
+                                                item.maxSupportedWeightGrams()
+                                        ),
+                                item.floorPlacementRequired(),
+                                item.orientationPolicy()
+                        )
+                );
+
+            } catch (IllegalArgumentException exception) {
+
+                return failure(
+                        request.cargoSpaceId(),
+                        "INVALID",
+                        exception.getMessage()
+                );
+            }
+
             UUID lineId = UUID.randomUUID();
 
             lines.add(
@@ -164,14 +286,28 @@ public class LoadingPreviewService {
             itemsByLine.put(lineId, item);
         }
 
+        var budget = PlacementComputationBudget.limited(
+                maxComputationWork
+        );
+
         List<LoadCargoPlacement> placements;
 
         try {
 
             placements = MixedCargoPlacementGenerator.generate(
                     lines,
-                    space.id(),
-                    space.specifications()
+                    request.cargoSpaceId(),
+                    specifications,
+                    maxModeledUnits,
+                    budget
+            );
+
+        } catch (PlacementComputationLimitException exception) {
+
+            return failure(
+                    request.cargoSpaceId(),
+                    "INDETERMINATE",
+                    exception.getMessage()
             );
 
         } catch (IllegalStateException exception) {
@@ -183,14 +319,28 @@ public class LoadingPreviewService {
             );
         }
 
-        var validation = LoadPlanValidator.validate(
-                lines,
-                placements,
-                Map.of(
-                        space.id(),
-                        space.specifications()
-                )
-        );
+        LoadPlanValidator.Result validation;
+
+        try {
+
+            validation = LoadPlanValidator.validate(
+                    lines,
+                    placements,
+                    Map.of(
+                            request.cargoSpaceId(),
+                            specifications
+                    ),
+                    budget
+            );
+
+        } catch (PlacementComputationLimitException exception) {
+
+            return failure(
+                    request.cargoSpaceId(),
+                    "INDETERMINATE",
+                    exception.getMessage()
+            );
+        }
 
         if (validation.status() != LoadPlanValidator.Status.VALID) {
             return failure(
@@ -230,7 +380,7 @@ public class LoadingPreviewService {
         }
 
         return new LoadingPreviewResponse(
-                space.id(),
+                request.cargoSpaceId(),
                 "VALID",
                 validation.reason(),
                 List.copyOf(responsePlacements)

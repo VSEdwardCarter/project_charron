@@ -368,9 +368,9 @@ case "$STAGE" in
             ")"
 
             if [[ "$STAGE" == "sandbox-post" ]]; then
-                EXPECTED_VERSION="62"
+                EXPECTED_VERSION="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" sandbox)"
             else
-                EXPECTED_VERSION="61"
+                EXPECTED_VERSION="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" persistent)"
             fi
 
             [[ "$VERSION" == "$EXPECTED_VERSION" ]] ||

@@ -3,6 +3,10 @@ package com.charron.api.cargo.web;
 
 import com.charron.api.cargo.domain.Cargo;
 import com.charron.api.cargo.domain.CargoMeasurements;
+import com.charron.api.cargo.domain.CargoPackaging;
+import com.charron.api.cargo.domain.CargoPackagingType;
+import com.charron.api.cargo.domain.CargoHandlingConstraints;
+import com.charron.api.cargo.domain.CargoOrientationPolicy;
 
 import java.util.UUID;
 
@@ -14,8 +18,44 @@ public record CargoResponse(
         Long weightGrams,
         Long lengthMm,
         Long widthMm,
-        Long heightMm
+        Long heightMm,
+        CargoPackagingType packagingType,
+        Boolean packagingEnclosed,
+        Boolean packagingPalletized,
+        Boolean stackable,
+        Long maxSupportedWeightGrams,
+        Boolean floorPlacementRequired,
+        CargoOrientationPolicy orientationPolicy
 ) {
+
+    public CargoResponse(
+            UUID id,
+            String name,
+            String reference,
+            String description,
+            Long weightGrams,
+            Long lengthMm,
+            Long widthMm,
+            Long heightMm
+    ) {
+        this(
+                id,
+                name,
+                reference,
+                description,
+                weightGrams,
+                lengthMm,
+                widthMm,
+                heightMm,
+                CargoPackagingType.UNKNOWN,
+                null,
+                null,
+                null,
+                null,
+                null,
+                CargoOrientationPolicy.UNKNOWN
+        );
+    }
 
     public static CargoResponse from(Cargo cargo) {
         CargoMeasurements measurements = cargo.getMeasurements();
@@ -37,6 +77,16 @@ public record CargoResponse(
             }
         }
 
+        CargoPackaging packaging = cargo.getPackaging();
+
+        CargoHandlingConstraints handling =
+                cargo.getHandlingConstraints();
+
+        Long maxSupportedWeightGrams =
+                handling.maxSupportedWeight() == null
+                        ? null
+                        : handling.maxSupportedWeight().grams();
+
         return new CargoResponse(
                 cargo.getId(),
                 cargo.getName(),
@@ -45,7 +95,14 @@ public record CargoResponse(
                 weightGrams,
                 lengthMm,
                 widthMm,
-                heightMm
+                heightMm,
+                packaging.type(),
+                packaging.enclosed(),
+                packaging.palletized(),
+                handling.stackable(),
+                maxSupportedWeightGrams,
+                handling.floorPlacementRequired(),
+                handling.orientationPolicy()
         );
     }
 }

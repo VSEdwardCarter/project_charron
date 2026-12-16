@@ -1,5 +1,7 @@
 package com.charron.api.loading.application;
 
+import com.charron.api.cargo.domain.CargoPackagingType;
+import com.charron.api.cargo.domain.CargoOrientationPolicy;
 import com.charron.api.fleet.application.EquipmentCargoSpaceRepository;
 import com.charron.api.fleet.domain.CargoSpaceSpecifications;
 import com.charron.api.fleet.domain.CargoSpaceType;
@@ -94,6 +96,72 @@ class LoadingPreviewServiceTest {
     }
 
     @Test
+    void rejectsContradictoryHandlingCharacteristics() {
+
+        registerTestCargoSpace();
+
+        var request = new LoadingPreviewRequest(
+                cargoSpaceId,
+                List.of(
+                        new LoadingPreviewRequest.CargoItem(
+                                UUID.randomUUID(),
+                                "Invalid Cargo",
+                                1,
+                                1200,
+                                800,
+                                1000,
+                                150000L,
+                                CargoPackagingType.CRATED,
+                                true,
+                                false,
+                                false,
+                                250000L,
+                                true,
+                                CargoOrientationPolicy.FIXED_UPRIGHT
+                        )
+                )
+        );
+
+        var response = service.preview(organizationId, request);
+
+        assertEquals("INVALID", response.status());
+        assertTrue(response.placements().isEmpty());
+    }
+
+    @Test
+    void acceptsConsistentHandlingCharacteristics() {
+
+        registerTestCargoSpace();
+
+        var request = new LoadingPreviewRequest(
+                cargoSpaceId,
+                List.of(
+                        new LoadingPreviewRequest.CargoItem(
+                                UUID.randomUUID(),
+                                "Reinforced Crate",
+                                2,
+                                1200,
+                                800,
+                                1000,
+                                150000L,
+                                CargoPackagingType.CRATED,
+                                true,
+                                false,
+                                true,
+                                250000L,
+                                true,
+                                CargoOrientationPolicy.FIXED_UPRIGHT
+                        )
+                )
+        );
+
+        var response = service.preview(organizationId, request);
+
+        assertEquals("VALID", response.status(), response.reason());
+        assertEquals(2, response.placements().size());
+    }
+
+    @Test
     void rejectsUnknownCargoSpace() {
 
         UUID unknownSpaceId = UUID.randomUUID();
@@ -147,7 +215,7 @@ class LoadingPreviewServiceTest {
     }
 
     @Test
-    void reportsWhenPlacementStrategyCannotFitCargo() {
+    void reportsWhenRequiredFloorAreaExceedsCapacity() {
 
         registerTestCargoSpace();
 
@@ -172,7 +240,9 @@ class LoadingPreviewServiceTest {
         assertTrue(response.placements().isEmpty());
 
         assertTrue(
-                response.reason().contains("Unable to place")
+                response.reason().contains(
+                        "Required cargo floor area exceeds"
+                )
         );
     }
 

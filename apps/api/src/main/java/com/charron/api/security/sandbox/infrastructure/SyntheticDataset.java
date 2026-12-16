@@ -55,7 +55,12 @@ public final class SyntheticDataset {
                 "cargo",
                 50,
                 "id,name,reference,description,weight_grams,"
-                        + "length_mm,width_mm,height_mm"
+                        + "length_mm,width_mm,height_mm,"
+                        + "packaging_type,packaging_enclosed,"
+                        + "packaging_palletized,stackable,"
+                        + "max_supported_weight_grams,"
+                        + "floor_placement_required,"
+                        + "orientation_policy"
         ),
 
         SHIPMENTS(

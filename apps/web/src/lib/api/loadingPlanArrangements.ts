@@ -8,7 +8,8 @@ import {
 import type {
     LoadingPreviewRequest,
     LoadingPreviewResponse,
-    LoadingPreviewStatus
+    LoadingPreviewStatus,
+    LoadingPayloadFeasibility
 } from './loadingPreview'
 
 // ============================================================
@@ -132,6 +133,95 @@ export function getCurrentArrangement(
 // Parse and validate saved preview snapshot
 // ============================================================
 
+function isRecord(
+    value: unknown
+): value is Record<string, unknown> {
+
+    return typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value)
+}
+
+function isNonNegativeInteger(
+    value: unknown
+): value is number {
+
+    return typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        value >= 0
+}
+
+function isDecimalWeight(
+    value: unknown
+): value is string {
+
+    return typeof value === 'string' &&
+        /^(0|[1-9]\d*)$/.test(value)
+}
+
+function isNullablePayloadWeight(
+    value: unknown
+): boolean {
+
+    return value === null ||
+        isNonNegativeInteger(value)
+}
+
+function isPayloadFeasibility(
+    value: unknown
+): value is LoadingPayloadFeasibility {
+
+    if (!isRecord(value)) {
+        return false
+    }
+
+    if (
+        typeof value.status !== 'string' ||
+        !['FEASIBLE', 'EXCEEDS_CAPACITY', 'INDETERMINATE']
+            .includes(value.status) ||
+        !isDecimalWeight(value.knownWeightGrams) ||
+        (
+            value.totalWeightGrams !== null &&
+            !isDecimalWeight(value.totalWeightGrams)
+        ) ||
+        !isNonNegativeInteger(value.unknownWeightLines) ||
+        !isNullablePayloadWeight(value.availablePayloadGrams) ||
+        !isNullablePayloadWeight(value.remainingPayloadGrams) ||
+        typeof value.reason !== 'string' ||
+        value.capacityBasis !== 'BASELINE_EQUIPMENT'
+    ) {
+        return false
+    }
+
+    if (value.unknownWeightLines === 0) {
+
+        if (
+            value.totalWeightGrams !==
+            value.knownWeightGrams
+        ) {
+            return false
+        }
+
+    } else if (value.totalWeightGrams !== null) {
+
+        return false
+    }
+
+    if (value.status === 'FEASIBLE') {
+
+        if (
+            value.unknownWeightLines !== 0 ||
+            value.totalWeightGrams === null ||
+            value.availablePayloadGrams === null ||
+            value.remainingPayloadGrams === null
+        ) {
+            return false
+        }
+    }
+
+    return true
+}
+
 export function parseArrangementPreview(
     arrangement: LoadingPlanArrangement
 ): LoadingPreviewResponse {
@@ -158,11 +248,78 @@ export function parseArrangementPreview(
         !('reason' in preview) ||
         typeof preview.reason !== 'string' ||
         !('placements' in preview) ||
-        !Array.isArray(preview.placements)
+        !Array.isArray(preview.placements) ||
+        !('spatialStatus' in preview) ||
+        typeof preview.spatialStatus !== 'string' ||
+        ![
+            'VALID',
+            'INVALID',
+            'INDETERMINATE',
+            'NOT_PLACED',
+            'NOT_EVALUATED'
+        ].includes(preview.spatialStatus) ||
+        !('payloadFeasibility' in preview) ||
+        !isPayloadFeasibility(preview.payloadFeasibility)
     ) {
 
         throw new Error(
             'Saved arrangement has an invalid preview format'
+        )
+    }
+
+    const payload = preview.payloadFeasibility
+
+    if (preview.status !== arrangement.status) {
+
+        throw new Error(
+            'Saved arrangement status is inconsistent'
+        )
+    }
+
+    if (
+        preview.status === 'VALID' &&
+        (
+            preview.spatialStatus !== 'VALID' ||
+            payload.status !== 'FEASIBLE'
+        )
+    ) {
+
+        throw new Error(
+            'Valid arrangement has inconsistent feasibility results'
+        )
+    }
+
+    if (
+        payload.status === 'EXCEEDS_CAPACITY' &&
+        (
+            preview.status !== 'INVALID' ||
+            preview.spatialStatus !== 'NOT_EVALUATED'
+        )
+    ) {
+
+        throw new Error(
+            'Overloaded arrangement has inconsistent feasibility results'
+        )
+    }
+
+    if (
+        preview.spatialStatus === 'VALID' &&
+        payload.status === 'INDETERMINATE' &&
+        preview.status !== 'INDETERMINATE'
+    ) {
+
+        throw new Error(
+            'Arrangement has unresolved payload feasibility'
+        )
+    }
+
+    if (
+        preview.spatialStatus !== 'VALID' &&
+        preview.placements.length !== 0
+    ) {
+
+        throw new Error(
+            'Arrangement contains unvalidated cargo placements'
         )
     }
 

@@ -61,18 +61,7 @@ class TestDatabaseIsolationTest {
                 .collect(java.util.stream.Collectors.toSet())
         );
 
-        assertEquals(
-                "61",
-                flyway.info()
-                        .current()
-                        .getVersion()
-                        .getVersion()
-        );
-
-        assertEquals(
-                0,
-                flyway.info().pending().length
-        );
+        DatabaseMigrationReadiness.assertReady(flyway);
     }
 
     private void assertIsolatedDatabase(

@@ -49,6 +49,72 @@
         return `${(grams / 1000).toLocaleString()} kg`
     }
 
+    function formatBoolean(value: boolean | null): string {
+        if (value === true) return 'Yes'
+        if (value === false) return 'No'
+        return 'Unknown'
+    }
+
+    function formatPackaging(item: Cargo): string {
+        const labels: Record<string, string> = {
+            UNKNOWN: 'Unknown',
+            UNPACKAGED: 'Unpackaged',
+            PALLETIZED: 'Palletized',
+            CRATED: 'Crated',
+            CARTON: 'Carton',
+            CONTAINERIZED: 'Containerized',
+            DRUM: 'Drum',
+            BAGGED: 'Bagged',
+            OTHER: 'Other'
+        }
+
+        return labels[item.packagingType] ?? 'Unknown'
+    }
+
+    function formatOrientation(item: Cargo): string {
+        switch (item.orientationPolicy) {
+            case 'FIXED_UPRIGHT':
+                return 'Fixed upright'
+            case 'ROTATABLE_UPRIGHT':
+                return 'Horizontally rotatable'
+            default:
+                return 'Unknown'
+        }
+    }
+
+    function formatStackability(item: Cargo): string {
+
+        if (item.stackable === false) {
+            return 'Non-load-bearing'
+        }
+
+        if (item.stackable !== true) {
+            return 'Stackability unknown'
+        }
+
+        if (item.maxSupportedWeightGrams == null) {
+            return 'Support capacity unknown'
+        }
+
+        if (item.maxSupportedWeightGrams <= 0) {
+            return 'No supported load'
+        }
+
+        return `Supports ${formatWeight(item.maxSupportedWeightGrams)}`
+    }
+
+    function formatFloorPlacement(item: Cargo): string {
+        if (item.floorPlacementRequired === true) {
+            return 'Floor required'
+        }
+
+        if (item.floorPlacementRequired === false) {
+            return 'Elevation permitted'
+        }
+
+        return 'Elevation unverified'
+    }
+
     async function handleRegistration(
         data: CargoRegistrationData
     ): Promise<void> {
@@ -72,7 +138,7 @@
         <div>
             <h3 class="text-lg font-semibold text-white">Cargo</h3>
             <p class="mt-1 text-sm text-content-secondary">
-                Manage reusable cargo definitions and physical measurements.
+                Manage reusable cargo definitions, measurements, and handling characteristics.
             </p>
         </div>
 
@@ -143,6 +209,8 @@
                         <th class="px-6 py-4 font-medium">Reference</th>
                         <th class="px-6 py-4 font-medium">Weight</th>
                         <th class="px-6 py-4 font-medium">Dimensions</th>
+                        <th class="px-6 py-4 font-medium">Packaging</th>
+                        <th class="px-6 py-4 font-medium">Handling</th>
                     </tr>
                     </thead>
 
@@ -160,6 +228,92 @@
                             </td>
                             <td class="px-6 py-4 text-content-secondary">
                                 {formatDimensions(item)}
+                            </td>
+
+                            <td class="px-6 py-4 align-top">
+                                <div class="text-white">
+                                    {formatPackaging(item)}
+                                </div>
+
+                                <div class="mt-1 text-xs text-content-secondary">
+                                    {#if item.packagingPalletized === true}
+                                        Palletized
+                                    {:else if item.packagingPalletized === false}
+                                        Not palletized
+                                    {:else}
+                                        Palletization unknown
+                                    {/if}
+                                </div>
+                            </td>
+
+                            <td class="min-w-56 px-6 py-4 align-top">
+                                <div class="text-white">
+                                    {formatStackability(item)}
+                                </div>
+
+                                <div class="mt-1 text-xs text-content-secondary">
+                                    {formatFloorPlacement(item)}
+                                </div>
+
+                                <details class="mt-2">
+                                    <summary
+                                            class="cursor-pointer text-xs
+                                            text-content-secondary hover:text-white"
+                                    >
+                                        Handling details
+                                    </summary>
+
+                                    <dl class="mt-3 space-y-2 rounded-lg
+                                    border border-border-default
+                                    bg-surface-base p-3 text-xs">
+
+                                        {#each [
+                                            {
+                                                label: 'Packaging type',
+                                                value: formatPackaging(item)
+                                            },
+                                            {
+                                                label: 'Enclosed packaging',
+                                                value: formatBoolean(item.packagingEnclosed)
+                                            },
+                                            {
+                                                label: 'Palletized',
+                                                value: formatBoolean(item.packagingPalletized)
+                                            },
+                                            {
+                                                label: 'Can support cargo above',
+                                                value: formatBoolean(item.stackable)
+                                            },
+                                            {
+                                                label: 'Maximum supported weight',
+                                                value: formatWeight(
+                                                    item.maxSupportedWeightGrams ?? null
+                                                )
+                                            },
+                                            {
+                                                label: 'Requires floor placement',
+                                                value: formatBoolean(
+                                                    item.floorPlacementRequired
+                                                )
+                                            },
+                                            {
+                                                label: 'Orientation',
+                                                value: formatOrientation(item)
+                                            }
+                                        ] as field}
+                                            <div>
+                                                <dt class="text-content-secondary">
+                                                    {field.label}
+                                                </dt>
+
+                                                <dd class="mt-0.5 text-white">
+                                                    {field.value}
+                                                </dd>
+                                            </div>
+                                        {/each}
+
+                                    </dl>
+                                </details>
                             </td>
                         </tr>
                     {/each}

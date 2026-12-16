@@ -1,16 +1,16 @@
 package com.charron.api.loading.application;
 
+import com.charron.api.fleet.application.EquipmentCargoSpaceRepository;
 import com.charron.api.loading.domain.LoadingPlan;
+import com.charron.api.loading.domain.LoadWeightFeasibility;
 import com.charron.api.loading.domain.LoadingPlanArrangement;
 import com.charron.api.loading.domain.LoadingPlanCargo;
 import com.charron.api.loading.web.LoadingPreviewRequest;
 import com.charron.api.loading.web.LoadingPreviewResponse;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +25,10 @@ public class LoadingPlanArrangementGenerationService {
     private final LoadingCargoCatalogLookup catalogLookup;
     private final LoadingPreviewService previewService;
     private final LoadingPlanArrangementService arrangementService;
-    private final JsonMapper objectMapper;
+    private final LoadingMovementLock movementLock;
+    private final LoadingPlanEligibilityChecker eligibilityChecker;
+    private final LoadingEquipmentPayloadService payloadService;
+    private final EquipmentCargoSpaceRepository cargoSpaceRepository;
 
     public LoadingPlanArrangementGenerationService(
             LoadingPlanService loadingPlanService,
@@ -33,7 +36,10 @@ public class LoadingPlanArrangementGenerationService {
             LoadingCargoCatalogLookup catalogLookup,
             LoadingPreviewService previewService,
             LoadingPlanArrangementService arrangementService,
-            JsonMapper objectMapper
+            LoadingMovementLock movementLock,
+            LoadingPlanEligibilityChecker eligibilityChecker,
+            LoadingEquipmentPayloadService payloadService,
+            EquipmentCargoSpaceRepository cargoSpaceRepository
     ) {
 
         this.loadingPlanService =
@@ -51,11 +57,20 @@ public class LoadingPlanArrangementGenerationService {
         this.arrangementService =
                 Objects.requireNonNull(arrangementService);
 
-        this.objectMapper =
-                Objects.requireNonNull(objectMapper);
+        this.movementLock =
+                Objects.requireNonNull(movementLock);
+
+        this.eligibilityChecker =
+                Objects.requireNonNull(eligibilityChecker);
+
+        this.payloadService =
+                Objects.requireNonNull(payloadService);
+
+        this.cargoSpaceRepository =
+                Objects.requireNonNull(cargoSpaceRepository);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LoadingPlanArrangement generateAndSave(
             UUID organizationId,
             UUID loadingPlanId
@@ -74,6 +89,27 @@ public class LoadingPlanArrangementGenerationService {
                 loadingPlanId
         );
 
+        if (!movementLock.acquire(
+                organizationId,
+                plan.movementId()
+        )) {
+
+            throw new LoadingPlanNotFoundException(
+                    "Movement does not exist: " + plan.movementId()
+            );
+        }
+
+        if (!eligibilityChecker.equipmentAssignedToMovement(
+                organizationId,
+                plan.movementId(),
+                plan.equipmentId()
+        )) {
+
+            throw new LoadingPlanConflictException(
+                    "Equipment is no longer assigned to the movement"
+            );
+        }
+
         List<LoadingPlanCargo> assignedCargo =
                 cargoRepository.findByLoadingPlanId(
                         organizationId,
@@ -86,6 +122,27 @@ public class LoadingPlanArrangementGenerationService {
                     "Add cargo to the loading plan before generating an arrangement"
             );
         }
+
+        var cargoSpace = cargoSpaceRepository.findById(
+                organizationId,
+                plan.cargoSpaceId()
+        ).orElseThrow(
+                () -> new LoadingPlanNotFoundException(
+                        "Cargo space does not exist: "
+                                + plan.cargoSpaceId()
+                )
+        );
+
+        if (!plan.equipmentId().equals(
+                cargoSpace.equipmentId()
+        )) {
+
+            throw new LoadingPlanConflictException(
+                    "Cargo space does not belong to assigned equipment"
+            );
+        }
+
+        var specifications = cargoSpace.specifications();
 
         List<LoadingPreviewRequest.CargoItem> requestCargo =
                 new ArrayList<>();
@@ -125,7 +182,14 @@ public class LoadingPlanArrangementGenerationService {
                             cargo.lengthMm(),
                             cargo.widthMm(),
                             cargo.heightMm(),
-                            cargo.weightGrams()
+                            cargo.weightGrams(),
+                            cargo.packagingType(),
+                            cargo.packagingEnclosed(),
+                            cargo.packagingPalletized(),
+                            cargo.stackable(),
+                            cargo.maxSupportedWeightGrams(),
+                            cargo.floorPlacementRequired(),
+                            cargo.orientationPolicy()
                     )
             );
         }
@@ -133,38 +197,89 @@ public class LoadingPlanArrangementGenerationService {
         LoadingPreviewRequest request =
                 new LoadingPreviewRequest(
                         plan.cargoSpaceId(),
-                        List.copyOf(requestCargo)
+                        List.copyOf(requestCargo),
+                        specifications
                 );
 
-        LoadingPreviewResponse preview =
-                previewService.preview(
-                        organizationId,
-                        request
-                );
+        var payload = payloadService.evaluateMovementEquipment(
+                organizationId,
+                plan.movementId(),
+                plan.equipmentId()
+        );
 
-        String requestJson = serialize(request);
-        String previewJson = serialize(preview);
+        LoadingPreviewResponse preview;
 
-        return arrangementService.save(
+        if (payload.status()
+                == LoadWeightFeasibility.Status.EXCEEDS_CAPACITY) {
+
+            preview = new LoadingPreviewResponse(
+                    plan.cargoSpaceId(),
+                    "INVALID",
+                    payload.reason(),
+                    List.of(),
+                    "NOT_EVALUATED",
+                    LoadingPreviewResponse
+                            .PayloadFeasibilityResponse.from(payload)
+            );
+
+        } else {
+
+            LoadingPreviewResponse spatial =
+                    previewService.previewResolved(
+                            request,
+                            specifications
+                    );
+
+            preview = combineFeasibility(
+                    spatial,
+                    payload
+            );
+        }
+
+        return arrangementService.saveGenerated(
                 organizationId,
                 loadingPlanId,
-                requestJson,
-                previewJson
+                request,
+                preview
         );
     }
 
-    private String serialize(Object value) {
+    private LoadingPreviewResponse combineFeasibility(
+            LoadingPreviewResponse spatial,
+            LoadWeightFeasibility.AggregateResult payload
+    ) {
 
-        try {
+        String overallStatus = spatial.status();
+        String reason = spatial.reason();
 
-            return objectMapper.writeValueAsString(value);
+        if ("VALID".equals(spatial.status())
+                && payload.status()
+                    == LoadWeightFeasibility.Status.INDETERMINATE) {
 
-        } catch (JacksonException exception) {
+            overallStatus = "INDETERMINATE";
 
-            throw new IllegalStateException(
-                    "Unable to serialize loading arrangement",
-                    exception
-            );
+            reason = spatial.reason()
+                    + "; payload feasibility is indeterminate: "
+                    + payload.reason();
+
+        } else if ("VALID".equals(spatial.status())
+                && payload.status()
+                    == LoadWeightFeasibility.Status.FEASIBLE) {
+
+            reason = spatial.reason()
+                    + "; "
+                    + payload.reason();
         }
+
+        return new LoadingPreviewResponse(
+                spatial.cargoSpaceId(),
+                overallStatus,
+                reason,
+                spatial.placements(),
+                spatial.status(),
+                LoadingPreviewResponse
+                        .PayloadFeasibilityResponse.from(payload)
+        );
     }
+
 }

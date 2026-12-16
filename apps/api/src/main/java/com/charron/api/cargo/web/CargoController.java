@@ -3,6 +3,8 @@ package com.charron.api.cargo.web;
 import com.charron.api.cargo.application.CargoRepository;
 import com.charron.api.cargo.domain.Cargo;
 import com.charron.api.cargo.domain.CargoMeasurements;
+import com.charron.api.cargo.domain.CargoPackaging;
+import com.charron.api.cargo.domain.CargoHandlingConstraints;
 import com.charron.api.common.measurement.Dimensions;
 import com.charron.api.common.measurement.Weight;
 import com.charron.api.security.authentication.domain.CharronPrincipal;
@@ -137,6 +139,30 @@ public class CargoController {
                         )
                 );
             }
+
+            cargo.setPackaging(
+                    new CargoPackaging(
+                            request.packagingType(),
+                            request.packagingEnclosed(),
+                            request.packagingPalletized()
+                    )
+            );
+
+            Weight maxSupportedWeight =
+                    request.maxSupportedWeightGrams() == null
+                            ? null
+                            : new Weight(
+                                    request.maxSupportedWeightGrams()
+                            );
+
+            cargo.setHandlingConstraints(
+                    new CargoHandlingConstraints(
+                            request.stackable(),
+                            maxSupportedWeight,
+                            request.floorPlacementRequired(),
+                            request.orientationPolicy()
+                    )
+            );
 
             repository.insert(organizationId, cargo);
 

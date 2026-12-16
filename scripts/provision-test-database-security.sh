@@ -13,7 +13,7 @@ MIGRATION_USER="charron_test_migration"
 RUNTIME_USER="charron_test_runtime"
 LIFECYCLE_USER="charron_test_lifecycle"
 
-EXPECTED_VERSION="61"
+EXPECTED_VERSION="$(bash "$ROOT_DIR/scripts/resolve-migration-version.sh" persistent)"
 
 fail() {
     echo "ERROR: $*" >&2

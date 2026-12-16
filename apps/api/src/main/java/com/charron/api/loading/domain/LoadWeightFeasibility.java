@@ -8,6 +8,7 @@ import com.charron.api.fleet.domain.EquipmentSpecifications;
 import com.charron.api.fleet.domain.EquipmentWeightResolver;
 import com.charron.api.fleet.domain.WeightSpecifications;
 
+import java.math.BigInteger;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -29,6 +30,106 @@ public final class LoadWeightFeasibility {
             Weight remainingPayload,
             String reason
     ) {}
+
+    public record AggregateResult(
+            Status status,
+            BigInteger knownWeightGrams,
+            BigInteger totalWeightGrams,
+            long unknownWeightLines,
+            Weight availablePayload,
+            Weight remainingPayload,
+            String reason
+    ) {}
+
+    public static AggregateResult evaluateAggregate(
+            BigInteger knownWeightGrams,
+            long unknownWeightLines,
+            Weight availablePayload
+    ) {
+
+        Objects.requireNonNull(
+                knownWeightGrams,
+                "Known cargo weight is required"
+        );
+
+        if (knownWeightGrams.signum() < 0) {
+            throw new IllegalArgumentException(
+                    "Known cargo weight cannot be negative"
+            );
+        }
+
+        if (unknownWeightLines < 0) {
+            throw new IllegalArgumentException(
+                    "Unknown cargo weight line count cannot be negative"
+            );
+        }
+
+        BigInteger totalWeightGrams =
+                unknownWeightLines == 0
+                        ? knownWeightGrams
+                        : null;
+
+        if (availablePayload == null) {
+
+            return new AggregateResult(
+                    Status.INDETERMINATE,
+                    knownWeightGrams,
+                    totalWeightGrams,
+                    unknownWeightLines,
+                    null,
+                    null,
+                    "Equipment payload capacity is unknown"
+            );
+        }
+
+        BigInteger capacity = BigInteger.valueOf(
+                availablePayload.grams()
+        );
+
+        // A known subtotal can establish an overload,
+        // even if additional cargo weights are unknown.
+
+        if (knownWeightGrams.compareTo(capacity) > 0) {
+
+            return new AggregateResult(
+                    Status.EXCEEDS_CAPACITY,
+                    knownWeightGrams,
+                    totalWeightGrams,
+                    unknownWeightLines,
+                    availablePayload,
+                    null,
+                    "Known cargo weight exceeds available payload"
+            );
+        }
+
+        if (unknownWeightLines > 0) {
+
+            return new AggregateResult(
+                    Status.INDETERMINATE,
+                    knownWeightGrams,
+                    null,
+                    unknownWeightLines,
+                    availablePayload,
+                    null,
+                    "One or more cargo lines have unknown weight"
+            );
+        }
+
+        Weight remainingPayload = new Weight(
+                capacity.subtract(knownWeightGrams)
+                        .longValueExact()
+        );
+
+        return new AggregateResult(
+                Status.FEASIBLE,
+                knownWeightGrams,
+                totalWeightGrams,
+                0,
+                availablePayload,
+                remainingPayload,
+                "Aggregate load weight is within available payload"
+        );
+    }
 
     public static Result evaluate(
             Load load,
