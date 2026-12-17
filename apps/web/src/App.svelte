@@ -561,6 +561,7 @@
   import Sidebar from './lib/components/layout/Sidebar.svelte'
   import FleetPage from './features/fleet/FleetPage.svelte'
   import CargoPage from './features/cargo/CargoPage.svelte'
+  import TransportManagementPage from './features/transport/TransportManagementPage.svelte'
   import MovementsPage from './features/movements/MovementsPage.svelte'
 
   import {
@@ -860,7 +861,8 @@
 
     <main class="min-w-0 flex-1 p-8">
       <div
-              class={activeSection === 'movements' ||
+              class={activeSection === 'transport' ||
+                     activeSection === 'movements' ||
                      activeSection === 'operations'
                     ? 'mx-auto w-full max-w-none'
                     : 'mx-auto max-w-6xl'}
@@ -1047,6 +1049,20 @@
 
           {:else if activeSection === 'cargo'}
             <CargoPage />
+
+          {:else if activeSection === 'transport'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              <TransportManagementPage
+                      canManageShipments={
+                          sandbox !== null ||
+                          organization?.permissions.includes('MANAGE_SHIPMENTS') === true
+                      }
+                      canManageLocations={
+                          sandbox !== null ||
+                          organization?.permissions.includes('MANAGE_LOCATIONS') === true
+                      }
+              />
+            {/key}
 
           {:else if activeSection === 'movements'}
             <MovementsPage />

@@ -431,7 +431,15 @@ class SessionControllerIntegrationTest {
                 .andExpect(jsonPath("$.organizations[0].role")
                         .value("OPERATOR"))
                 .andExpect(jsonPath("$.organizations[0].permissions.length()")
-                        .value(6))
+                        .value(8))
+                .andExpect(jsonPath(
+                        "$.organizations[0].permissions",
+                        hasItem("MANAGE_SHIPMENTS")
+                ))
+                .andExpect(jsonPath(
+                        "$.organizations[0].permissions",
+                        hasItem("MANAGE_LOCATIONS")
+                ))
                 .andExpect(jsonPath(
                         "$.organizations[0].permissions",
                         hasItem("MANAGE_MOVEMENTS")
@@ -473,7 +481,15 @@ class SessionControllerIntegrationTest {
                 .andExpect(jsonPath("$.organizations[0].role")
                         .value("ADMIN"))
                 .andExpect(jsonPath("$.organizations[0].permissions.length()")
-                        .value(9))
+                        .value(11))
+                .andExpect(jsonPath(
+                        "$.organizations[0].permissions",
+                        hasItem("MANAGE_SHIPMENTS")
+                ))
+                .andExpect(jsonPath(
+                        "$.organizations[0].permissions",
+                        hasItem("MANAGE_LOCATIONS")
+                ))
                 .andExpect(jsonPath(
                         "$.organizations[0].permissions",
                         hasItem("MANAGE_MEMBERS")

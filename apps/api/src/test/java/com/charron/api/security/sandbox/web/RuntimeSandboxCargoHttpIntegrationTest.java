@@ -3309,6 +3309,779 @@ class RuntimeSandboxCargoHttpIntegrationTest {
     }
 
     // ========================================================
+    // Shipment operational integration
+    // ========================================================
+
+    @Test
+    void shipmentOperationsRemainAuthorizedIsolatedAndRemovable()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String sandboxPath =
+                workspacePath(sessionId)
+                        + "/operations/shipments";
+
+        String persistentPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/shipments";
+
+        // Establish independent operational references.
+
+        UUID persistentOrigin = createShipmentLocation(
+                persistentAdmin,
+                organizationId
+        );
+
+        UUID persistentDestination = createShipmentLocation(
+                persistentAdmin,
+                organizationId
+        );
+
+        UUID sandboxOrigin = createShipmentLocation(
+                sandboxAdmin,
+                syntheticOrganizationId
+        );
+
+        UUID sandboxDestination = createShipmentLocation(
+                sandboxAdmin,
+                syntheticOrganizationId
+        );
+
+        UUID persistentCargo = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                "/api/organizations/"
+                        + organizationId + "/cargo",
+                "Persistent Shipment Cargo"
+        );
+
+        UUID sandboxCargo = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                sandboxCargoPath(sessionId),
+                "Sandbox Shipment Cargo"
+        );
+
+        String persistentDemand = shipmentDemandJson(
+                "PERSISTENT-SHIP-001",
+                persistentOrigin,
+                persistentDestination,
+                persistentCargo,
+                10
+        );
+
+        String sandboxDemand = shipmentDemandJson(
+                "SANDBOX-SHIP-001",
+                sandboxOrigin,
+                sandboxDestination,
+                sandboxCargo,
+                25
+        );
+
+        // Shipment creation requires authentication,
+        // workspace authorization and CSRF protection.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        sandboxPath,
+                        null,
+                        sandboxDemand
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        sandboxPath,
+                        csrfB,
+                        sandboxDemand
+                ),
+                403
+        );
+
+        assertEquals(
+                0,
+                workflowJson(
+                        "GET",
+                        sandboxPath,
+                        null,
+                        200
+                ).size()
+        );
+
+        // Create persistent and sandbox transportation demand.
+
+        JsonNode persistentShipment = workflowJson(
+                "POST",
+                persistentPath,
+                persistentDemand,
+                201
+        );
+
+        UUID persistentShipmentId = UUID.fromString(
+                persistentShipment.get("id").asText()
+        );
+
+        JsonNode sandboxShipment = workflowJson(
+                "POST",
+                sandboxPath,
+                sandboxDemand,
+                201
+        );
+
+        UUID sandboxShipmentId = UUID.fromString(
+                sandboxShipment.get("id").asText()
+        );
+
+        String resourcePath =
+                sandboxPath + "/" + sandboxShipmentId;
+
+        assertEquals(
+                "PENDING",
+                sandboxShipment.get("status").asText()
+        );
+
+        long originalRevision =
+                sandboxShipment.get("demandRevision").asLong();
+
+        assertEquals(1L, originalRevision);
+
+        String originalLineId = sandboxShipment
+                .get("cargo").get(0).get("id").asText();
+
+        assertEquals(
+                25,
+                sandboxShipment.get("cargo")
+                        .get(0).get("quantity").asInt()
+        );
+
+        // Verify actual database ownership.
+
+        assertEquals(
+                organizationId,
+                persistentAdmin.queryForObject("""
+                        SELECT organization_id
+                        FROM public.shipments
+                        WHERE id = ?
+                        """,
+                        UUID.class,
+                        persistentShipmentId
+                )
+        );
+
+        assertEquals(
+                syntheticOrganizationId,
+                sandboxAdmin.queryForObject("""
+                        SELECT organization_id
+                        FROM public.shipments
+                        WHERE id = ?
+                        """,
+                        UUID.class,
+                        sandboxShipmentId
+                )
+        );
+
+        for (SyntheticDataset.Table table : java.util.List.of(
+                SyntheticDataset.Table.SHIPMENTS,
+                SyntheticDataset.Table.SHIPMENT_CARGO
+        )) {
+
+            assertEquals(
+                    1,
+                    countSyntheticRows(
+                            sandboxAdmin,
+                            table,
+                            syntheticOrganizationId
+                    )
+            );
+
+            assertEquals(
+                    0,
+                    countSyntheticRows(
+                            persistentAdmin,
+                            table,
+                            syntheticOrganizationId
+                    )
+            );
+
+            assertEquals(
+                    1,
+                    countSyntheticRows(
+                            persistentAdmin,
+                            table,
+                            organizationId
+                    )
+            );
+
+            assertEquals(
+                    0,
+                    countSyntheticRows(
+                            sandboxAdmin,
+                            table,
+                            organizationId
+                    )
+            );
+        }
+
+        // Verify retrieval, filtering and pagination.
+
+        assertEquals(
+                sandboxShipment,
+                workflowJson(
+                        "GET",
+                        resourcePath,
+                        null,
+                        200
+                )
+        );
+
+        assertEquals(
+                1,
+                workflowJson(
+                        "GET",
+                        sandboxPath
+                                + "?status=PENDING&limit=1&offset=0",
+                        null,
+                        200
+                ).size()
+        );
+
+        assertEquals(
+                0,
+                workflowJson(
+                        "GET",
+                        sandboxPath + "?limit=1&offset=1",
+                        null,
+                        200
+                ).size()
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        sandboxPath + "?limit=101",
+                        null
+                ),
+                400
+        );
+
+        // Physical isolation must also hold at the HTTP boundary.
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        persistentPath + "/" + sandboxShipmentId,
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        sandboxPath + "/" + persistentShipmentId,
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        "/api/organizations/"
+                                + syntheticOrganizationId
+                                + "/shipments",
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        resourcePath,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        // A persistent cargo type is unavailable in sandbox.
+
+        JsonNode invalidResource = workflowJson(
+                "POST",
+                sandboxPath,
+                shipmentDemandJson(
+                        "INVALID-RESOURCE",
+                        sandboxOrigin,
+                        sandboxDestination,
+                        persistentCargo,
+                        5
+                ),
+                400
+        );
+
+        assertEquals(
+                "INVALID_SHIPMENT_RESOURCE",
+                invalidResource.get("code").asText()
+        );
+
+        // Duplicate shipment references must be rejected.
+
+        assertEquals(
+                "SHIPMENT_DATA_CONFLICT",
+                workflowJson(
+                        "POST",
+                        sandboxPath,
+                        sandboxDemand,
+                        409
+                ).get("code").asText()
+        );
+
+        // Modify cargo quantity without replacing its identity.
+
+        String revisedDemand = shipmentDemandJson(
+                "SANDBOX-SHIP-001",
+                sandboxOrigin,
+                sandboxDestination,
+                sandboxCargo,
+                50
+        );
+
+        String modification = """
+                {
+                    "expectedDemandRevision": %d,
+                    "demand": %s
+                }
+                """.formatted(
+                        originalRevision,
+                        revisedDemand
+                );
+
+        JsonNode modified = workflowJson(
+                "PUT",
+                resourcePath,
+                modification,
+                200
+        );
+
+        assertEquals(
+                originalRevision + 1,
+                modified.get("demandRevision").asLong()
+        );
+
+        assertEquals(
+                originalLineId,
+                modified.get("cargo")
+                        .get(0).get("id").asText()
+        );
+
+        assertEquals(
+                50,
+                modified.get("cargo")
+                        .get(0).get("quantity").asInt()
+        );
+
+        // Stale requests require a refreshed shipment.
+
+        JsonNode revisionConflict = workflowJson(
+                "PUT",
+                resourcePath,
+                modification,
+                409
+        );
+
+        assertEquals(
+                "SHIPMENT_DEMAND_REVISION_CHANGED",
+                revisionConflict.get("code").asText()
+        );
+
+        assertTrue(
+                revisionConflict.get("refreshRequired").asBoolean()
+        );
+
+        assertFalse(
+                revisionConflict.get("retryable").asBoolean()
+        );
+
+        assertEquals(
+                modified,
+                workflowJson(
+                        "GET",
+                        resourcePath,
+                        null,
+                        200
+                )
+        );
+
+        // Pending shipment demand is exposed to spatial analytics.
+
+        assertEquals(
+                1L,
+                workflowJson(
+                        "GET",
+                        spatialDemandPath(sessionId, 7),
+                        null,
+                        200
+                ).get("totalShipments").asLong()
+        );
+
+        long modifiedRevision =
+                modified.get("demandRevision").asLong();
+
+        String cancellation = objectMapper.createObjectNode()
+                .put("expectedDemandRevision", modifiedRevision)
+                .toString();
+
+        JsonNode cancelled = workflowJson(
+                "POST",
+                resourcePath + "/cancel",
+                cancellation,
+                200
+        );
+
+        assertEquals(
+                "CANCELLED",
+                cancelled.get("status").asText()
+        );
+
+        assertEquals(
+                modifiedRevision + 1,
+                cancelled.get("demandRevision").asLong()
+        );
+
+        assertEquals(
+                modified.get("cargo"),
+                cancelled.get("cargo")
+        );
+
+        assertEquals(
+                0,
+                workflowJson(
+                        "GET",
+                        sandboxPath + "?status=PENDING",
+                        null,
+                        200
+                ).size()
+        );
+
+        assertEquals(
+                1,
+                workflowJson(
+                        "GET",
+                        sandboxPath + "?status=CANCELLED",
+                        null,
+                        200
+                ).size()
+        );
+
+        assertEquals(
+                0L,
+                workflowJson(
+                        "GET",
+                        spatialDemandPath(sessionId, 7),
+                        null,
+                        200
+                ).get("totalShipments").asLong()
+        );
+
+        // Cancellation preserves historical shipment demand.
+
+        long cancelledRevision =
+                cancelled.get("demandRevision").asLong();
+
+        String invalidModification = """
+                {
+                    "expectedDemandRevision": %d,
+                    "demand": %s
+                }
+                """.formatted(
+                        cancelledRevision,
+                        revisedDemand
+                );
+
+        assertEquals(
+                "SHIPMENT_LIFECYCLE_CONFLICT",
+                workflowJson(
+                        "PUT",
+                        resourcePath,
+                        invalidModification,
+                        409
+                ).get("code").asText()
+        );
+
+        assertEquals(
+                cancelled,
+                workflowJson(
+                        "GET",
+                        resourcePath,
+                        null,
+                        200
+                )
+        );
+
+        // Grant the second user read-only access to the
+        // persistent organization.
+
+        assertEquals(
+                1,
+                persistentAdmin.update("""
+                        INSERT INTO public.organization_memberships (
+                            id,
+                            organization_id,
+                            user_id,
+                            role,
+                            status,
+                            joined_at,
+                            updated_at
+                        )
+                        VALUES (
+                            ?, ?, ?, 'VIEWER', 'ACTIVE',
+                            CURRENT_TIMESTAMP,
+                            CURRENT_TIMESTAMP
+                        )
+                        """,
+                        UUID.randomUUID(),
+                        organizationId,
+                        userB
+                )
+        );
+
+        assertEquals(
+                persistentShipment,
+                expectJson(
+                        send(
+                                clientB,
+                                fixtureB,
+                                "GET",
+                                persistentPath
+                                        + "/" + persistentShipmentId,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        persistentPath,
+                        csrfB,
+                        persistentDemand
+                ),
+                403
+        );
+
+        String viewerModification = """
+                {
+                    "expectedDemandRevision": %d,
+                    "demand": %s
+                }
+                """.formatted(
+                        persistentShipment
+                                .get("demandRevision").asLong(),
+                        persistentDemand
+                );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "PUT",
+                        persistentPath
+                                + "/" + persistentShipmentId,
+                        csrfB,
+                        viewerModification
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        persistentPath
+                                + "/" + persistentShipmentId
+                                + "/cancel",
+                        csrfB,
+                        objectMapper.createObjectNode()
+                                .put(
+                                        "expectedDemandRevision",
+                                        persistentShipment
+                                                .get("demandRevision")
+                                                .asLong()
+                                )
+                                .toString()
+                ),
+                403
+        );
+
+        // Persistent viewer access must not grant sandbox access.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        resourcePath,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        // Exercise real sandbox termination and cleanup.
+
+        expectStatus(
+                workflowRequest(
+                        "DELETE",
+                        workspacePath(sessionId),
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATING"
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        resourcePath,
+                        null
+                ),
+                403
+        );
+
+        var maintenance =
+                maintenanceService.execute(100, 1000);
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertSyntheticPopulationCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                false
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        // Persistent shipment remains unchanged.
+
+        assertEquals(
+                persistentShipment,
+                workflowJson(
+                        "GET",
+                        persistentPath + "/" + persistentShipmentId,
+                        null,
+                        200
+                )
+        );
+    }
+
+    private UUID createShipmentLocation(
+            JdbcTemplate jdbc,
+            UUID organizationId
+    ) {
+
+        UUID id = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                jdbc.update("""
+                        INSERT INTO public.operational_locations (
+                            id,
+                            organization_id,
+                            name,
+                            location_type,
+                            country_code,
+                            latitude,
+                            longitude,
+                            coordinate_source
+                        )
+                        VALUES (
+                            ?, ?, ?,
+                            'WAREHOUSE',
+                            'US',
+                            39.7392,
+                            -104.9903,
+                            'SYNTHETIC'
+                        )
+                        """,
+                        id,
+                        organizationId,
+                        "Shipment Test Location " + id
+                )
+        );
+
+        return id;
+    }
+
+    private String shipmentDemandJson(
+            String reference,
+            UUID originId,
+            UUID destinationId,
+            UUID cargoId,
+            int quantity
+    ) {
+
+        return """
+                {
+                    "reference": "%s",
+                    "originLocationId": "%s",
+                    "destinationLocationId": "%s",
+                    "availableForPickupAt": "2027-01-04T08:00:00Z",
+                    "deliveryWindowStart": "2027-01-05T08:00:00Z",
+                    "deliveryWindowEnd": "2027-01-05T17:00:00Z",
+                    "cargo": [
+                        {
+                            "cargoId": "%s",
+                            "quantity": %d
+                        }
+                    ]
+                }
+                """.formatted(
+                        reference,
+                        originId,
+                        destinationId,
+                        cargoId,
+                        quantity
+                );
+    }
+
+    // ========================================================
     // Synthetic logistics population
     // ========================================================
 
@@ -4907,6 +5680,699 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         }
 
         syntheticGeographicFixtures.clear();
+    }
+
+    // ========================================================
+    // Operational location management
+    // ========================================================
+
+    @Test
+    void operationalLocationManagementRemainsAuthorizedIsolatedAndRemovable()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String persistentPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/locations";
+
+        String sandboxPath =
+                workspacePath(sessionId)
+                        + "/operations/locations";
+
+        String persistentRequest = """
+                {
+                    "name": "Persistent Distribution Center",
+                    "locationType": "DISTRIBUTION_CENTER",
+                    "streetAddress": "100 Example Street",
+                    "streetAddressLine2": "Building A",
+                    "city": "Denver",
+                    "stateProvince": "CO",
+                    "postalCode": "80201",
+                    "countryCode": "US",
+                    "latitude": 39.7392,
+                    "longitude": -104.9903
+                }
+                """;
+
+        String sandboxRequest = """
+                {
+                    "name": "Sandbox Staging Area",
+                    "locationType": "STAGING_AREA",
+                    "countryCode": "US",
+                    "latitude": 38.8339,
+                    "longitude": -104.8214
+                }
+                """;
+
+        // Verify that both organizations begin without locations.
+
+        assertTrue(
+                workflowJson(
+                        "GET", persistentPath, null, 200
+                ).isEmpty()
+        );
+
+        assertTrue(
+                workflowJson(
+                        "GET", sandboxPath, null, 200
+                ).isEmpty()
+        );
+
+        // Registration requires CSRF protection in both modes.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        persistentPath,
+                        null,
+                        persistentRequest
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        sandboxPath,
+                        null,
+                        sandboxRequest
+                ),
+                403
+        );
+
+        // Missing coordinates must not become zero coordinates.
+
+        String incompleteRequest = """
+                {
+                    "name": "Incomplete Location",
+                    "locationType": "WAREHOUSE",
+                    "countryCode": "US",
+                    "latitude": 39.7392
+                }
+                """;
+
+        assertEquals(
+                "INVALID_LOCATION_REQUEST",
+                workflowJson(
+                        "POST",
+                        persistentPath,
+                        incompleteRequest,
+                        400
+                ).get("code").asText()
+        );
+
+        String invalidRequest = """
+                {
+                    "name": "Invalid Location",
+                    "locationType": "WAREHOUSE",
+                    "countryCode": "US",
+                    "latitude": 91.0,
+                    "longitude": -104.9903
+                }
+                """;
+
+        assertEquals(
+                "INVALID_LOCATION_REQUEST",
+                workflowJson(
+                        "POST",
+                        sandboxPath,
+                        invalidRequest,
+                        400
+                ).get("code").asText()
+        );
+
+        assertEquals(
+                0,
+                countManagedLocations(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countManagedLocations(
+                        sandboxAdmin,
+                        syntheticOrganizationId
+                )
+        );
+
+        // Register persistent and sandbox locations through
+        // their actual authenticated HTTP endpoints.
+
+        JsonNode persistentLocation = workflowJson(
+                "POST",
+                persistentPath,
+                persistentRequest,
+                201
+        );
+
+        JsonNode sandboxLocation = workflowJson(
+                "POST",
+                sandboxPath,
+                sandboxRequest,
+                201
+        );
+
+        UUID persistentLocationId = UUID.fromString(
+                persistentLocation.get("id").asText()
+        );
+
+        UUID sandboxLocationId = UUID.fromString(
+                sandboxLocation.get("id").asText()
+        );
+
+        assertNotEquals(
+                persistentLocationId,
+                sandboxLocationId
+        );
+
+        assertEquals(
+                "Persistent Distribution Center",
+                persistentLocation.get("name").asText()
+        );
+
+        assertEquals(
+                "DISTRIBUTION_CENTER",
+                persistentLocation.get("locationType").asText()
+        );
+
+        assertEquals(
+                "100 Example Street",
+                persistentLocation.get("streetAddress").asText()
+        );
+
+        assertEquals(
+                "Building A",
+                persistentLocation.get("streetAddressLine2").asText()
+        );
+
+        assertEquals(
+                "80201",
+                persistentLocation.get("postalCode").asText()
+        );
+
+        assertEquals(
+                "STAGING_AREA",
+                sandboxLocation.get("locationType").asText()
+        );
+
+        for (String field : new String[]{
+                "streetAddress",
+                "streetAddressLine2",
+                "city",
+                "stateProvince",
+                "postalCode"
+        }) {
+
+            assertTrue(
+                    sandboxLocation.get(field).isNull(),
+                    field
+            );
+        }
+
+        for (JsonNode location : java.util.List.of(
+                persistentLocation,
+                sandboxLocation
+        )) {
+
+            assertEquals(
+                    "USER_PROVIDED",
+                    location.get("coordinateSource").asText()
+            );
+
+            assertEquals(
+                    "US",
+                    location.get("countryCode").asText()
+            );
+
+            assertTrue(
+                    location.get("geographicReferenceId").isNull()
+            );
+
+            assertTrue(location.hasNonNull("createdAt"));
+            assertTrue(location.hasNonNull("updatedAt"));
+
+            assertFalse(location.has("organizationId"));
+        }
+
+        assertEquals(
+                39.7392,
+                persistentLocation.get("latitude").asDouble()
+        );
+
+        assertEquals(
+                -104.9903,
+                persistentLocation.get("longitude").asDouble()
+        );
+
+        assertEquals(
+                38.8339,
+                sandboxLocation.get("latitude").asDouble()
+        );
+
+        assertEquals(
+                -104.8214,
+                sandboxLocation.get("longitude").asDouble()
+        );
+
+        // Independently verify physical database ownership.
+
+        assertManagedLocationOwnership(
+                persistentAdmin,
+                persistentLocationId,
+                organizationId
+        );
+
+        assertManagedLocationOwnership(
+                sandboxAdmin,
+                sandboxLocationId,
+                syntheticOrganizationId
+        );
+
+        assertEquals(
+                0,
+                countManagedLocation(
+                        persistentAdmin,
+                        sandboxLocationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countManagedLocation(
+                        sandboxAdmin,
+                        persistentLocationId
+                )
+        );
+
+        String persistentResource =
+                persistentPath + "/" + persistentLocationId;
+
+        String sandboxResource =
+                sandboxPath + "/" + sandboxLocationId;
+
+        // Verify individual retrieval and pagination.
+
+        assertEquals(
+                persistentLocation,
+                workflowJson(
+                        "GET", persistentResource, null, 200
+                )
+        );
+
+        assertEquals(
+                sandboxLocation,
+                workflowJson(
+                        "GET", sandboxResource, null, 200
+                )
+        );
+
+        for (String path : java.util.List.of(
+                persistentPath,
+                sandboxPath
+        )) {
+
+            JsonNode page = workflowJson(
+                    "GET",
+                    path + "?limit=1&offset=0",
+                    null,
+                    200
+            );
+
+            assertTrue(page.isArray());
+            assertEquals(1, page.size());
+
+            assertTrue(
+                    workflowJson(
+                            "GET",
+                            path + "?limit=1&offset=1",
+                            null,
+                            200
+                    ).isEmpty()
+            );
+
+            assertEquals(
+                    "INVALID_LOCATION_REQUEST",
+                    workflowJson(
+                            "GET",
+                            path + "?limit=101",
+                            null,
+                            400
+                    ).get("code").asText()
+            );
+        }
+
+        // Neither execution mode may retrieve the other's records.
+
+        assertEquals(
+                "LOCATION_NOT_FOUND",
+                workflowJson(
+                        "GET",
+                        persistentPath + "/" + sandboxLocationId,
+                        null,
+                        404
+                ).get("code").asText()
+        );
+
+        assertEquals(
+                "LOCATION_NOT_FOUND",
+                workflowJson(
+                        "GET",
+                        sandboxPath + "/" + persistentLocationId,
+                        null,
+                        404
+                ).get("code").asText()
+        );
+
+        // Authentication is required.
+
+        try (HttpClient anonymous = createHttpClient()) {
+
+            var anonymousFixture =
+                    new AuthenticatedHttpTestFixture(
+                            anonymous,
+                            port
+                    );
+
+            for (String path : java.util.List.of(
+                    persistentPath,
+                    sandboxPath
+            )) {
+
+                expectStatus(
+                        send(
+                                anonymous,
+                                anonymousFixture,
+                                "GET",
+                                path,
+                                null,
+                                null
+                        ),
+                        401
+                );
+            }
+        }
+
+        // An unrelated authenticated user cannot access either
+        // organization or the protected sandbox workspace.
+
+        for (String path : java.util.List.of(
+                persistentPath,
+                persistentResource,
+                sandboxPath,
+                sandboxResource
+        )) {
+
+            expectStatus(
+                    send(
+                            clientB,
+                            fixtureB,
+                            "GET",
+                            path,
+                            null,
+                            null
+                    ),
+                    403
+            );
+        }
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        persistentPath,
+                        csrfB,
+                        persistentRequest
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        sandboxPath,
+                        csrfB,
+                        sandboxRequest
+                ),
+                403
+        );
+
+        // Grant read-only access to the persistent organization.
+
+        assertEquals(
+                1,
+                persistentAdmin.update("""
+                        INSERT INTO public.organization_memberships (
+                            id,
+                            organization_id,
+                            user_id,
+                            role,
+                            status,
+                            joined_at,
+                            updated_at
+                        )
+                        VALUES (
+                            ?, ?, ?, 'VIEWER', 'ACTIVE',
+                            CURRENT_TIMESTAMP,
+                            CURRENT_TIMESTAMP
+                        )
+                        """,
+                        UUID.randomUUID(),
+                        organizationId,
+                        userB
+                )
+        );
+
+        assertEquals(
+                persistentLocation,
+                expectJson(
+                        send(
+                                clientB,
+                                fixtureB,
+                                "GET",
+                                persistentResource,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+
+        JsonNode viewerPage = expectJson(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        persistentPath,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(1, viewerPage.size());
+        assertEquals(persistentLocation, viewerPage.get(0));
+
+        // Read permission must not authorize registration.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        persistentPath,
+                        csrfB,
+                        persistentRequest
+                ),
+                403
+        );
+
+        // Persistent viewer membership confers no sandbox access.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        sandboxResource,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        assertEquals(
+                1,
+                countManagedLocations(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                1,
+                countManagedLocations(
+                        sandboxAdmin,
+                        syntheticOrganizationId
+                )
+        );
+
+        // Exercise the actual protected sandbox lifecycle.
+
+        expectStatus(
+                workflowRequest(
+                        "DELETE",
+                        workspacePath(sessionId),
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATING"
+        );
+
+        // Entitlement is revoked before physical cleanup.
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        sandboxPath,
+                        null
+                ),
+                403
+        );
+
+        assertEquals(
+                1,
+                countManagedLocation(
+                        sandboxAdmin,
+                        sandboxLocationId
+                )
+        );
+
+        var maintenance =
+                maintenanceService.execute(100, 1000);
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertEquals(
+                0,
+                countManagedLocations(
+                        sandboxAdmin,
+                        syntheticOrganizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countManagedLocations(
+                        persistentAdmin,
+                        syntheticOrganizationId
+                )
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        // Persistent records must survive sandbox termination.
+
+        assertManagedLocationOwnership(
+                persistentAdmin,
+                persistentLocationId,
+                organizationId
+        );
+
+        assertEquals(
+                persistentLocation,
+                workflowJson(
+                        "GET",
+                        persistentResource,
+                        null,
+                        200
+                )
+        );
+
+        assertEquals(
+                1,
+                countManagedLocations(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+    }
+
+    private int countManagedLocations(
+            JdbcTemplate jdbc,
+            UUID organizationId
+    ) {
+
+        return jdbc.queryForObject("""
+                SELECT COUNT(*)::INTEGER
+                FROM public.operational_locations
+                WHERE organization_id = ?
+                """,
+                Integer.class,
+                organizationId
+        );
+    }
+
+    private int countManagedLocation(
+            JdbcTemplate jdbc,
+            UUID locationId
+    ) {
+
+        return jdbc.queryForObject("""
+                SELECT COUNT(*)::INTEGER
+                FROM public.operational_locations
+                WHERE id = ?
+                """,
+                Integer.class,
+                locationId
+        );
+    }
+
+    private void assertManagedLocationOwnership(
+            JdbcTemplate jdbc,
+            UUID locationId,
+            UUID expectedOrganization
+    ) {
+
+        assertEquals(
+                expectedOrganization,
+                jdbc.queryForObject("""
+                        SELECT organization_id
+                        FROM public.operational_locations
+                        WHERE id = ?
+                        """,
+                        UUID.class,
+                        locationId
+                )
+        );
     }
 
     private HttpResponse<String> workflowRequest(

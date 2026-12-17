@@ -141,9 +141,13 @@ export class ApiClient {
             method === 'GET' &&
             /^\/api\/spatial-demand(?:\?|$)/.test(path)
 
+        const transportManagementRequest =
+            /^\/api\/(locations|shipments)(?:\/|$|\?)/.test(path)
+
         const operationalRequest =
             syntheticPopulationRequest ||
             spatialDemandRequest ||
+            transportManagementRequest ||
             /^\/api\/(equipment|cargo|movements|loading-plans|loading|vehicles)(?:\/|$|\?)/.test(path)
 
         if (!businessRequest && !operationalRequest) {
@@ -171,7 +175,10 @@ export class ApiClient {
             )
         }
 
-        if (spatialDemandRequest && !context) {
+        if (
+            (spatialDemandRequest || transportManagementRequest) &&
+            !context
+        ) {
 
             throw new ApiError(
                 'An operational workspace is required.',

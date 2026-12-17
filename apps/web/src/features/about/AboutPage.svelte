@@ -11,6 +11,16 @@
                 'Maintain cargo records, physical dimensions, weights, and quantities for transportation and loading operations.'
         },
         {
+            title: 'Shipment Management',
+            description:
+                'Register, search, modify, and cancel transportation demand with cargo composition, operational origins and destinations, pickup availability, delivery windows, and controlled demand revisions.'
+        },
+        {
+            title: 'Operational Location Management',
+            description:
+                'Register and maintain a directory of organization-owned logistics facilities, distribution centers, customer sites, and other transportation locations using physical addresses and geographic coordinates.'
+        },
+        {
             title: 'Movement Planning',
             description:
                 'Plan cargo movements, establish origins and destinations, schedule transportation, and allocate equipment.'

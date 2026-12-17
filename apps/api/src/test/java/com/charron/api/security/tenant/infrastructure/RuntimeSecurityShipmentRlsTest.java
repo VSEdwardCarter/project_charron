@@ -4,6 +4,11 @@ import com.charron.api.security.organization.domain.OrganizationRole;
 import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.security.tenant.domain.TenantContext;
 import com.charron.api.support.OrganizationTestFixture;
+import com.charron.api.shipment.application.ShipmentRepository;
+import com.charron.api.shipment.application.ShipmentService;
+import com.charron.api.shipment.domain.Shipment;
+import com.charron.api.shipment.domain.ShipmentCargo;
+import com.charron.api.shipment.domain.ShipmentStatus;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,13 +17,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -38,6 +49,12 @@ class RuntimeSecurityShipmentRlsTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private ShipmentRepository shipmentRepository;
+
+    @Autowired
+    private ShipmentService shipmentService;
 
     private JdbcTemplate adminJdbc;
 
@@ -682,8 +699,2619 @@ class RuntimeSecurityShipmentRlsTest {
     }
 
     // ========================================================
+    // Shipment repository retrieval
+    // ========================================================
+
+    @Test
+    void repositoryReconstructsCompleteShipmentAggregate() {
+
+        UUID additionalCargoId = createCargo(organizationA);
+        UUID additionalLineId = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                insertLine(
+                        adminJdbc,
+                        additionalLineId,
+                        organizationA,
+                        shipmentA,
+                        additionalCargoId,
+                        12
+                )
+        );
+
+        inTenant(contextA, () -> {
+
+            var shipment = shipmentRepository.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            assertEquals(shipmentA, shipment.id());
+
+            assertEquals(
+                    organizationA,
+                    shipment.organizationId()
+            );
+
+            assertEquals(
+                    "SHIP-" + shipmentA,
+                    shipment.reference()
+            );
+
+            assertEquals(
+                    originA,
+                    shipment.originLocationId()
+            );
+
+            assertEquals(
+                    destinationA,
+                    shipment.destinationLocationId()
+            );
+
+            assertEquals(
+                    ShipmentStatus.PENDING,
+                    shipment.status()
+            );
+
+            assertEquals(2, shipment.cargo().size());
+
+            assertTrue(
+                    shipment.cargo()
+                            .stream()
+                            .anyMatch(line ->
+                                    line.id().equals(lineA)
+                                            && line.cargoId().equals(cargoA)
+                                            && line.quantity() == 4
+                            )
+            );
+
+            assertTrue(
+                    shipment.cargo()
+                            .stream()
+                            .anyMatch(line ->
+                                    line.id().equals(additionalLineId)
+                                            && line.cargoId().equals(
+                                                    additionalCargoId
+                                            )
+                                            && line.quantity() == 12
+                            )
+            );
+
+            assertNotNull(
+                    shipment.availableForPickupAt()
+            );
+
+            assertNotNull(
+                    shipment.deliveryWindowStart()
+            );
+
+            assertNotNull(
+                    shipment.deliveryWindowEnd()
+            );
+
+            assertNotNull(shipment.createdAt());
+            assertNotNull(shipment.updatedAt());
+
+            return null;
+        });
+    }
+
+    @Test
+    void repositoryEnforcesTenantIsolation() {
+
+        inTenant(contextA, () -> {
+
+            assertTrue(
+                    shipmentRepository.findById(
+                            organizationA,
+                            shipmentA
+                    ).isPresent()
+            );
+
+            assertTrue(
+                    shipmentRepository.findById(
+                            organizationA,
+                            shipmentB
+                    ).isEmpty()
+            );
+
+            assertTrue(
+                    shipmentRepository.findById(
+                            organizationB,
+                            shipmentB
+                    ).isEmpty()
+            );
+
+            var page = shipmentRepository.findPage(
+                    organizationA,
+                    Optional.empty(),
+                    Optional.empty(),
+                    100,
+                    0
+            );
+
+            assertEquals(1, page.size());
+            assertEquals(shipmentA, page.getFirst().id());
+
+            assertTrue(
+                    shipmentRepository.findPage(
+                            organizationB,
+                            Optional.empty(),
+                            Optional.empty(),
+                            100,
+                            0
+                    ).isEmpty()
+            );
+
+            return null;
+        });
+
+        inTenant(contextB, () -> {
+
+            assertTrue(
+                    shipmentRepository.findById(
+                            organizationB,
+                            shipmentB
+                    ).isPresent()
+            );
+
+            assertTrue(
+                    shipmentRepository.findById(
+                            organizationA,
+                            shipmentA
+                    ).isEmpty()
+            );
+
+            return null;
+        });
+
+        inTransaction(() -> {
+
+            assertTrue(
+                    shipmentRepository.findById(
+                            organizationA,
+                            shipmentA
+                    ).isEmpty()
+            );
+
+            assertTrue(
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.empty(),
+                            100,
+                            0
+                    ).isEmpty()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void repositoryPaginatesShipmentsWithoutTruncatingCargo() {
+
+        UUID additionalCargoId = createCargo(organizationA);
+        UUID additionalLineId = UUID.randomUUID();
+        UUID emptyShipmentId = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                insertLine(
+                        adminJdbc,
+                        additionalLineId,
+                        organizationA,
+                        shipmentA,
+                        additionalCargoId,
+                        12
+                )
+        );
+
+        assertEquals(
+                1,
+                insertShipment(
+                        adminJdbc,
+                        emptyShipmentId,
+                        organizationA,
+                        originA,
+                        destinationA
+                )
+        );
+
+        // Establish deterministic pagination ordering.
+
+        assertEquals(
+                1,
+                adminJdbc.update("""
+                        UPDATE public.shipments
+                        SET created_at =
+                            TIMESTAMPTZ '2027-01-02 12:00:00+00',
+                            updated_at =
+                            TIMESTAMPTZ '2027-01-02 12:00:00+00'
+                        WHERE id = ?
+                        """, shipmentA)
+        );
+
+        assertEquals(
+                1,
+                adminJdbc.update("""
+                        UPDATE public.shipments
+                        SET created_at =
+                            TIMESTAMPTZ '2027-01-01 12:00:00+00',
+                            updated_at =
+                            TIMESTAMPTZ '2027-01-01 12:00:00+00'
+                        WHERE id = ?
+                        """, emptyShipmentId)
+        );
+
+        inTenant(contextA, () -> {
+
+            var firstPage = shipmentRepository.findPage(
+                    organizationA,
+                    Optional.empty(),
+                    Optional.empty(),
+                    1,
+                    0
+            );
+
+            assertEquals(1, firstPage.size());
+
+            assertEquals(
+                    shipmentA,
+                    firstPage.getFirst().id()
+            );
+
+            assertEquals(
+                    2,
+                    firstPage.getFirst().cargo().size()
+            );
+
+            var secondPage = shipmentRepository.findPage(
+                    organizationA,
+                    Optional.empty(),
+                    Optional.empty(),
+                    1,
+                    1
+            );
+
+            assertEquals(1, secondPage.size());
+
+            assertEquals(
+                    emptyShipmentId,
+                    secondPage.getFirst().id()
+            );
+
+            assertTrue(
+                    secondPage.getFirst().cargo().isEmpty()
+            );
+
+            assertTrue(
+                    shipmentRepository.findById(
+                            organizationA,
+                            emptyShipmentId
+                    ).orElseThrow().cargo().isEmpty()
+            );
+
+            var thirdPage = shipmentRepository.findPage(
+                    organizationA,
+                    Optional.empty(),
+                    Optional.empty(),
+                    1,
+                    2
+            );
+
+            assertTrue(thirdPage.isEmpty());
+
+            return null;
+        });
+    }
+
+    @Test
+    void repositoryFiltersShipmentsByStatus() {
+
+        UUID cancelledShipmentId = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                insertShipment(
+                        adminJdbc,
+                        cancelledShipmentId,
+                        organizationA,
+                        originA,
+                        destinationA
+                )
+        );
+
+        assertEquals(
+                1,
+                adminJdbc.update("""
+                        UPDATE public.shipments
+                        SET status = 'CANCELLED'
+                        WHERE id = ?
+                        """, cancelledShipmentId)
+        );
+
+        inTenant(contextA, () -> {
+
+            var pending = shipmentRepository.findPage(
+                    organizationA,
+                    Optional.of(ShipmentStatus.PENDING),
+                    Optional.empty(),
+                    100,
+                    0
+            );
+
+            assertEquals(1, pending.size());
+            assertEquals(shipmentA, pending.getFirst().id());
+
+            var cancelled = shipmentRepository.findPage(
+                    organizationA,
+                    Optional.of(ShipmentStatus.CANCELLED),
+                    Optional.empty(),
+                    100,
+                    0
+            );
+
+            assertEquals(1, cancelled.size());
+
+            assertEquals(
+                    cancelledShipmentId,
+                    cancelled.getFirst().id()
+            );
+
+            assertEquals(
+                    ShipmentStatus.CANCELLED,
+                    cancelled.getFirst().status()
+            );
+
+            var unfiltered = shipmentRepository.findPage(
+                    organizationA,
+                    Optional.empty(),
+                    Optional.empty(),
+                    100,
+                    0
+            );
+
+            assertEquals(2, unfiltered.size());
+
+            return null;
+        });
+    }
+
+    @Test
+    void repositoryRejectsInvalidPagination() {
+
+        for (int limit : new int[]{-1, 0, 101}) {
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.empty(),
+                            limit,
+                            0
+                    )
+            );
+        }
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> shipmentRepository.findPage(
+                        organizationA,
+                        Optional.empty(),
+                        Optional.empty(),
+                        100,
+                        -1
+                )
+        );
+    }
+
+    // ========================================================
+    // Transactional shipment persistence
+    // ========================================================
+
+    @Test
+    void repositoryPersistsCompleteShipmentAggregate() {
+
+        UUID additionalCargoId = createCargo(organizationA);
+
+        ShipmentCargo first = new ShipmentCargo(
+                UUID.randomUUID(),
+                cargoA,
+                10
+        );
+
+        ShipmentCargo second = new ShipmentCargo(
+                UUID.randomUUID(),
+                additionalCargoId,
+                20
+        );
+
+        Shipment shipment = newShipment(
+                organizationA,
+                originA,
+                destinationA,
+                List.of(first, second)
+        );
+
+        inTenant(contextA, () -> {
+
+            shipmentRepository.insert(
+                    organizationA,
+                    shipment
+            );
+
+            return null;
+        });
+
+        assertEquals(
+                1,
+                count(adminJdbc, "shipments", shipment.id())
+        );
+
+        assertEquals(
+                1,
+                count(adminJdbc, "shipment_cargo", first.id())
+        );
+
+        assertEquals(
+                1,
+                count(adminJdbc, "shipment_cargo", second.id())
+        );
+
+        inTenant(contextA, () -> {
+
+            Shipment persisted =
+                    shipmentRepository.findById(
+                            organizationA,
+                            shipment.id()
+                    ).orElseThrow();
+
+            assertEquals(shipment.id(), persisted.id());
+
+            assertEquals(
+                    shipment.organizationId(),
+                    persisted.organizationId()
+            );
+
+            assertEquals(
+                    shipment.reference(),
+                    persisted.reference()
+            );
+
+            assertEquals(
+                    shipment.originLocationId(),
+                    persisted.originLocationId()
+            );
+
+            assertEquals(
+                    shipment.destinationLocationId(),
+                    persisted.destinationLocationId()
+            );
+
+            assertEquals(
+                    shipment.availableForPickupAt(),
+                    persisted.availableForPickupAt()
+            );
+
+            assertEquals(
+                    shipment.deliveryWindowStart(),
+                    persisted.deliveryWindowStart()
+            );
+
+            assertEquals(
+                    shipment.deliveryWindowEnd(),
+                    persisted.deliveryWindowEnd()
+            );
+
+            assertEquals(
+                    shipment.status(),
+                    persisted.status()
+            );
+
+            assertEquals(
+                    shipment.createdAt(),
+                    persisted.createdAt()
+            );
+
+            assertEquals(
+                    shipment.updatedAt(),
+                    persisted.updatedAt()
+            );
+
+            assertEquals(2, persisted.cargo().size());
+
+            assertEquals(2L, persisted.demandRevision());
+
+            assertEquals(
+                    Set.of(first, second),
+                    Set.copyOf(persisted.cargo())
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void repositoryRollsBackWhenLaterCargoInsertionFails() {
+
+        ShipmentCargo validLine = new ShipmentCargo(
+                UUID.randomUUID(),
+                cargoA,
+                10
+        );
+
+        ShipmentCargo foreignLine = new ShipmentCargo(
+                UUID.randomUUID(),
+                cargoB,
+                20
+        );
+
+        Shipment shipment = newShipment(
+                organizationA,
+                originA,
+                destinationA,
+                List.of(validLine, foreignLine)
+        );
+
+        assertSqlState("23503", () ->
+                inTenant(contextA, () -> {
+
+                    shipmentRepository.insert(
+                            organizationA,
+                            shipment
+                    );
+
+                    return null;
+                })
+        );
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipments", shipment.id())
+        );
+
+        assertEquals(
+                0,
+                count(
+                        adminJdbc,
+                        "shipment_cargo",
+                        validLine.id()
+                )
+        );
+
+        assertEquals(
+                0,
+                count(
+                        adminJdbc,
+                        "shipment_cargo",
+                        foreignLine.id()
+                )
+        );
+    }
+
+    @Test
+    void repositoryParticipatesInCallerTransaction() {
+
+        ShipmentCargo line = new ShipmentCargo(
+                UUID.randomUUID(),
+                cargoA,
+                10
+        );
+
+        Shipment shipment = newShipment(
+                organizationA,
+                originA,
+                destinationA,
+                List.of(line)
+        );
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> inTenant(contextA, () -> {
+
+                    shipmentRepository.insert(
+                            organizationA,
+                            shipment
+                    );
+
+                    assertTrue(
+                            shipmentRepository.findById(
+                                    organizationA,
+                                    shipment.id()
+                            ).isPresent()
+                    );
+
+                    throw new IllegalStateException(
+                            "Intentional caller rollback"
+                    );
+                })
+        );
+
+        assertEquals(
+                "Intentional caller rollback",
+                exception.getMessage()
+        );
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipments", shipment.id())
+        );
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipment_cargo", line.id())
+        );
+    }
+
+    @Test
+    void repositoryRejectsInsertionWithoutTransaction() {
+
+        ShipmentCargo line = new ShipmentCargo(
+                UUID.randomUUID(),
+                cargoA,
+                10
+        );
+
+        Shipment shipment = newShipment(
+                organizationA,
+                originA,
+                destinationA,
+                List.of(line)
+        );
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            assertThrows(
+                    IllegalTransactionStateException.class,
+                    () -> shipmentRepository.insert(
+                            organizationA,
+                            shipment
+                    )
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipments", shipment.id())
+        );
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipment_cargo", line.id())
+        );
+    }
+
+    @Test
+    void repositoryRejectsCrossOrganizationShipmentCreation() {
+
+        ShipmentCargo line = new ShipmentCargo(
+                UUID.randomUUID(),
+                cargoB,
+                10
+        );
+
+        Shipment shipment = newShipment(
+                organizationB,
+                originB,
+                destinationB,
+                List.of(line)
+        );
+
+        assertSqlState("42501", () ->
+                inTenant(contextA, () -> {
+
+                    shipmentRepository.insert(
+                            organizationB,
+                            shipment
+                    );
+
+                    return null;
+                })
+        );
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipments", shipment.id())
+        );
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipment_cargo", line.id())
+        );
+    }
+
+    @Test
+    void repositoryRejectsMismatchedShipmentOwnership() {
+
+        ShipmentCargo line = new ShipmentCargo(
+                UUID.randomUUID(),
+                cargoA,
+                10
+        );
+
+        Shipment shipment = newShipment(
+                organizationA,
+                originA,
+                destinationA,
+                List.of(line)
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> inTenant(contextA, () -> {
+
+                    shipmentRepository.insert(
+                            organizationB,
+                            shipment
+                    );
+
+                    return null;
+                })
+        );
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipments", shipment.id())
+        );
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipment_cargo", line.id())
+        );
+    }
+
+    // ========================================================
+    // Shipment aggregate fixture
+    // ========================================================
+
+    private Shipment newShipment(
+            UUID organizationId,
+            UUID originId,
+            UUID destinationId,
+            List<ShipmentCargo> cargo
+    ) {
+
+        UUID id = UUID.randomUUID();
+
+        Instant createdAt =
+                Instant.parse("2027-01-01T12:00:00Z");
+
+        return new Shipment(
+
+                id,
+                organizationId,
+                "SHIP-" + id,
+
+                originId,
+                destinationId,
+
+                Instant.parse("2027-01-04T08:00:00Z"),
+                Instant.parse("2027-01-05T08:00:00Z"),
+                Instant.parse("2027-01-05T17:00:00Z"),
+
+                ShipmentStatus.PENDING,
+
+                0L,
+
+                cargo,
+
+                createdAt,
+                createdAt
+        );
+    }
+
+    // ========================================================
+    // Shipment application service
+    // ========================================================
+
+    @Test
+    void serviceCreatesPendingShipmentWithGeneratedIdentities() {
+
+        String reference = "SERVICE-" + UUID.randomUUID();
+
+        Shipment shipment;
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            shipment = createThroughService(
+                    reference,
+                    List.of(
+                            new ShipmentService.RequestedCargo(
+                                    cargoA,
+                                    25
+                            )
+                    )
+            );
+
+            assertNotNull(shipment.id());
+
+            assertEquals(
+                    organizationA,
+                    shipment.organizationId()
+            );
+
+            assertEquals(reference, shipment.reference());
+
+            assertEquals(
+                    ShipmentStatus.PENDING,
+                    shipment.status()
+            );
+
+            assertEquals(
+                    originA,
+                    shipment.originLocationId()
+            );
+
+            assertEquals(
+                    destinationA,
+                    shipment.destinationLocationId()
+            );
+
+            assertEquals(1, shipment.cargo().size());
+
+            assertEquals(1L, shipment.demandRevision());
+
+            ShipmentCargo line =
+                    shipment.cargo().getFirst();
+
+            assertNotNull(line.id());
+            assertEquals(cargoA, line.cargoId());
+            assertEquals(25, line.quantity());
+
+            assertNotNull(shipment.createdAt());
+
+            assertEquals(
+                    shipment.createdAt(),
+                    shipment.updatedAt()
+            );
+
+            assertEquals(
+                    shipment,
+                    shipmentService.findById(
+                            organizationA,
+                            shipment.id()
+                    ).orElseThrow()
+            );
+
+            assertTrue(
+                    shipmentService.findPage(
+                            organizationA,
+                            Optional.of(ShipmentStatus.PENDING),
+                            Optional.empty(),
+                            100,
+                            0
+                    ).stream().anyMatch(
+                            item -> item.id().equals(
+                                    shipment.id()
+                            )
+                    )
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(
+                1,
+                count(adminJdbc, "shipments", shipment.id())
+        );
+
+        assertEquals(
+                1,
+                count(
+                        adminJdbc,
+                        "shipment_cargo",
+                        shipment.cargo().getFirst().id()
+                )
+        );
+    }
+
+    @Test
+    void serviceRejectsEmptyAndDuplicateCargoComposition() {
+
+        String emptyReference =
+                "EMPTY-" + UUID.randomUUID();
+
+        String duplicateReference =
+                "DUPLICATE-" + UUID.randomUUID();
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> createThroughService(
+                            emptyReference,
+                            List.of()
+                    )
+            );
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> createThroughService(
+                            duplicateReference,
+                            List.of(
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA,
+                                            10
+                                    ),
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA,
+                                            20
+                                    )
+                            )
+                    )
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(
+                0,
+                countShipmentsByReference(
+                        organizationA,
+                        emptyReference
+                )
+        );
+
+        assertEquals(
+                0,
+                countShipmentsByReference(
+                        organizationA,
+                        duplicateReference
+                )
+        );
+    }
+
+    @Test
+    void serviceRollsBackCrossOrganizationCargoCreation() {
+
+        String reference =
+                "FOREIGN-CARGO-" + UUID.randomUUID();
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            assertSqlState("23503", () ->
+                    createThroughService(
+                            reference,
+                            List.of(
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA,
+                                            10
+                                    ),
+                                    new ShipmentService.RequestedCargo(
+                                            cargoB,
+                                            20
+                                    )
+                            )
+                    )
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(
+                0,
+                countShipmentsByReference(
+                        organizationA,
+                        reference
+                )
+        );
+    }
+
+    @Test
+    void serviceRetrievalPreservesTenantIsolation() {
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            assertTrue(
+                    shipmentService.findById(
+                            organizationA,
+                            shipmentA
+                    ).isPresent()
+            );
+
+            assertTrue(
+                    shipmentService.findById(
+                            organizationB,
+                            shipmentB
+                    ).isEmpty()
+            );
+
+            assertTrue(
+                    shipmentService.findPage(
+                            organizationB,
+                            Optional.empty(),
+                            Optional.empty(),
+                            100,
+                            0
+                    ).isEmpty()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    // ========================================================
+    // Application service fixtures
+    // ========================================================
+
+    private Shipment createThroughService(
+            String reference,
+            List<ShipmentService.RequestedCargo> cargo
+    ) {
+
+        return shipmentService.create(
+
+                organizationA,
+                reference,
+
+                originA,
+                destinationA,
+
+                Instant.parse("2027-01-04T08:00:00Z"),
+                Instant.parse("2027-01-05T08:00:00Z"),
+                Instant.parse("2027-01-05T17:00:00Z"),
+
+                cargo
+        );
+    }
+
+    private int countShipmentsByReference(
+            UUID organizationId,
+            String reference
+    ) {
+
+        return adminJdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM public.shipments
+                WHERE organization_id = ?
+                  AND reference = ?
+                """,
+
+                Integer.class,
+                organizationId,
+                reference
+        );
+    }
+
+    // ========================================================
+    // Shipment demand revision tracking
+    // ========================================================
+
+    @Test
+    void shipmentHeaderChangesIncrementDemandRevision() {
+
+        inTenant(contextA, () -> {
+
+            long initial = demandRevision(
+                    organizationA,
+                    shipmentA
+            );
+
+            assertEquals(1L, initial);
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipments
+                            SET reference = ?
+                            WHERE id = ?
+                            """,
+                            "REVISED-" + shipmentA,
+                            shipmentA
+                    )
+            );
+
+            assertEquals(
+                    initial + 1,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipments
+                            SET delivery_window_end =
+                                delivery_window_end
+                                    + INTERVAL '1 hour'
+                            WHERE id = ?
+                            """, shipmentA)
+            );
+
+            assertEquals(
+                    initial + 2,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipments
+                            SET status = 'CANCELLED'
+                            WHERE id = ?
+                            """, shipmentA)
+            );
+
+            assertEquals(
+                    initial + 3,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void cargoCompositionChangesIncrementDemandRevision() {
+
+        UUID additionalCargoId = createCargo(organizationA);
+        UUID additionalLineId = UUID.randomUUID();
+
+        inTenant(contextA, () -> {
+
+            long initial = demandRevision(
+                    organizationA,
+                    shipmentA
+            );
+
+            assertEquals(
+                    1,
+                    insertLine(
+                            jdbcTemplate,
+                            additionalLineId,
+                            organizationA,
+                            shipmentA,
+                            additionalCargoId,
+                            10
+                    )
+            );
+
+            assertEquals(
+                    initial + 1,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipment_cargo
+                            SET quantity = 20
+                            WHERE id = ?
+                            """, additionalLineId)
+            );
+
+            assertEquals(
+                    initial + 2,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            DELETE FROM public.shipment_cargo
+                            WHERE id = ?
+                            """, additionalLineId)
+            );
+
+            assertEquals(
+                    initial + 3,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void noOpAndMetadataUpdatesPreserveDemandRevision() {
+
+        inTenant(contextA, () -> {
+
+            long initial = demandRevision(
+                    organizationA,
+                    shipmentA
+            );
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipments
+                            SET reference = reference
+                            WHERE id = ?
+                            """, shipmentA)
+            );
+
+            assertEquals(
+                    initial,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipment_cargo
+                            SET quantity = quantity
+                            WHERE id = ?
+                            """, lineA)
+            );
+
+            assertEquals(
+                    initial,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipments
+                            SET updated_at =
+                                updated_at + INTERVAL '1 second'
+                            WHERE id = ?
+                            """, shipmentA)
+            );
+
+            assertEquals(
+                    initial,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void sharedCargoCatalogChangesPreserveDemandRevision() {
+
+        inTenant(contextA, () -> {
+
+            long initial = demandRevision(
+                    organizationA,
+                    shipmentA
+            );
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.cargo
+                            SET name = ?
+                            WHERE id = ?
+                            """,
+                            "Revised Cargo " + cargoA,
+                            cargoA
+                    )
+            );
+
+            assertEquals(
+                    initial,
+                    demandRevision(organizationA, shipmentA)
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void cargoReassignmentIncrementsBothShipmentRevisions() {
+
+        UUID targetShipmentId = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                insertShipment(
+                        adminJdbc,
+                        targetShipmentId,
+                        organizationA,
+                        originA,
+                        destinationA
+                )
+        );
+
+        inTenant(contextA, () -> {
+
+            long sourceRevision = demandRevision(
+                    organizationA,
+                    shipmentA
+            );
+
+            long targetRevision = demandRevision(
+                    organizationA,
+                    targetShipmentId
+            );
+
+            assertEquals(0L, targetRevision);
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipment_cargo
+                            SET shipment_id = ?
+                            WHERE id = ?
+                            """,
+                            targetShipmentId,
+                            lineA
+                    )
+            );
+
+            assertEquals(
+                    sourceRevision + 1,
+                    demandRevision(
+                            organizationA,
+                            shipmentA
+                    )
+            );
+
+            assertEquals(
+                    targetRevision + 1,
+                    demandRevision(
+                            organizationA,
+                            targetShipmentId
+                    )
+            );
+
+            assertTrue(
+                    shipmentRepository.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow().cargo().isEmpty()
+            );
+
+            var target = shipmentRepository.findById(
+                    organizationA,
+                    targetShipmentId
+            ).orElseThrow();
+
+            assertEquals(1, target.cargo().size());
+            assertEquals(lineA, target.cargo().getFirst().id());
+
+            return null;
+        });
+    }
+
+    @Test
+    void invalidDemandRevisionTransitionsAreRejected() {
+
+        long initial = inTenant(
+                contextA,
+                () -> demandRevision(
+                        organizationA,
+                        shipmentA
+                )
+        );
+
+        assertSqlState("23514", () ->
+                inTenant(contextA, () ->
+                        jdbcTemplate.update("""
+                                UPDATE public.shipments
+                                SET demand_revision =
+                                    demand_revision - 1
+                                WHERE id = ?
+                                """, shipmentA)
+                )
+        );
+
+        assertSqlState("23514", () ->
+                inTenant(contextA, () ->
+                        jdbcTemplate.update("""
+                                UPDATE public.shipments
+                                SET demand_revision =
+                                    demand_revision + 2
+                                WHERE id = ?
+                                """, shipmentA)
+                )
+        );
+
+        assertEquals(
+                initial,
+                inTenant(
+                        contextA,
+                        () -> demandRevision(
+                                organizationA,
+                                shipmentA
+                        )
+                )
+        );
+    }
+
+    @Test
+    void rollbackPreservesOriginalDemandRevision() {
+
+        long initial = inTenant(
+                contextA,
+                () -> demandRevision(
+                        organizationA,
+                        shipmentA
+                )
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> inTenant(contextA, () -> {
+
+                    assertEquals(
+                            1,
+                            jdbcTemplate.update("""
+                                    UPDATE public.shipment_cargo
+                                    SET quantity = 100
+                                    WHERE id = ?
+                                    """, lineA)
+                    );
+
+                    assertEquals(
+                            initial + 1,
+                            demandRevision(
+                                    organizationA,
+                                    shipmentA
+                            )
+                    );
+
+                    throw new IllegalStateException(
+                            "Intentional revision rollback"
+                    );
+                })
+        );
+
+        inTenant(contextA, () -> {
+
+            var shipment = shipmentRepository.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            assertEquals(
+                    initial,
+                    shipment.demandRevision()
+            );
+
+            assertEquals(
+                    4,
+                    shipment.cargo().getFirst().quantity()
+            );
+
+            return null;
+        });
+    }
+
+    private long demandRevision(
+            UUID organizationId,
+            UUID shipmentId
+    ) {
+
+        return shipmentRepository.findById(
+                organizationId,
+                shipmentId
+        ).orElseThrow().demandRevision();
+    }
+
+    // ========================================================
+    // Shipment cancellation
+    // ========================================================
+
+    @Test
+    void serviceCancelsShipmentAndPreservesTransportationDemand() {
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            Shipment cancelled = shipmentService.cancel(
+                    organizationA,
+                    shipmentA,
+                    before.demandRevision()
+            );
+
+            assertEquals(
+                    ShipmentStatus.CANCELLED,
+                    cancelled.status()
+            );
+
+            assertEquals(
+                    before.demandRevision() + 1,
+                    cancelled.demandRevision()
+            );
+
+            assertEquals(before.id(), cancelled.id());
+
+            assertEquals(
+                    before.organizationId(),
+                    cancelled.organizationId()
+            );
+
+            assertEquals(
+                    before.reference(),
+                    cancelled.reference()
+            );
+
+            assertEquals(
+                    before.originLocationId(),
+                    cancelled.originLocationId()
+            );
+
+            assertEquals(
+                    before.destinationLocationId(),
+                    cancelled.destinationLocationId()
+            );
+
+            assertEquals(
+                    before.availableForPickupAt(),
+                    cancelled.availableForPickupAt()
+            );
+
+            assertEquals(
+                    before.deliveryWindowStart(),
+                    cancelled.deliveryWindowStart()
+            );
+
+            assertEquals(
+                    before.deliveryWindowEnd(),
+                    cancelled.deliveryWindowEnd()
+            );
+
+            assertEquals(
+                    before.cargo(),
+                    cancelled.cargo()
+            );
+
+            assertEquals(
+                    before.createdAt(),
+                    cancelled.createdAt()
+            );
+
+            assertFalse(
+                    cancelled.updatedAt().isBefore(
+                            before.updatedAt()
+                    )
+            );
+
+            assertTrue(
+                    shipmentService.findPage(
+                            organizationA,
+                            Optional.of(ShipmentStatus.PENDING),
+                            Optional.empty(),
+                            100,
+                            0
+                    ).isEmpty()
+            );
+
+            var cancelledShipments =
+                    shipmentService.findPage(
+                            organizationA,
+                            Optional.of(ShipmentStatus.CANCELLED),
+                            Optional.empty(),
+                            100,
+                            0
+                    );
+
+            assertEquals(1, cancelledShipments.size());
+
+            assertEquals(
+                    cancelled,
+                    cancelledShipments.getFirst()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(
+                1,
+                count(adminJdbc, "shipments", shipmentA)
+        );
+
+        assertEquals(
+                1,
+                count(adminJdbc, "shipment_cargo", lineA)
+        );
+    }
+
+    @Test
+    void serviceRejectsCancellationBasedOnStaleDemandRevision() {
+
+        long originalRevision = inTenant(
+                contextA,
+                () -> demandRevision(
+                        organizationA,
+                        shipmentA
+                )
+        );
+
+        inTenant(contextA, () -> {
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipment_cargo
+                            SET quantity = 12
+                            WHERE id = ?
+                            """, lineA)
+            );
+
+            return null;
+        });
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            assertThrows(
+                    OptimisticLockingFailureException.class,
+                    () -> shipmentService.cancel(
+                            organizationA,
+                            shipmentA,
+                            originalRevision
+                    )
+            );
+
+            Shipment current = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            assertEquals(
+                    ShipmentStatus.PENDING,
+                    current.status()
+            );
+
+            assertEquals(
+                    originalRevision + 1,
+                    current.demandRevision()
+            );
+
+            assertEquals(
+                    12,
+                    current.cargo().getFirst().quantity()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void serviceRejectsRepeatedShipmentCancellation() {
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            Shipment cancelled = shipmentService.cancel(
+                    organizationA,
+                    shipmentA,
+                    before.demandRevision()
+            );
+
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> shipmentService.cancel(
+                            organizationA,
+                            shipmentA,
+                            cancelled.demandRevision()
+                    )
+            );
+
+            assertThrows(
+                    OptimisticLockingFailureException.class,
+                    () -> shipmentService.cancel(
+                            organizationA,
+                            shipmentA,
+                            before.demandRevision()
+                    )
+            );
+
+            assertEquals(
+                    cancelled,
+                    shipmentService.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void serviceRejectsCrossOrganizationCancellation() {
+
+        long foreignRevision = inTenant(
+                contextB,
+                () -> demandRevision(
+                        organizationB,
+                        shipmentB
+                )
+        );
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            assertThrows(
+                    NoSuchElementException.class,
+                    () -> shipmentService.cancel(
+                            organizationB,
+                            shipmentB,
+                            foreignRevision
+                    )
+            );
+
+            assertThrows(
+                    NoSuchElementException.class,
+                    () -> shipmentService.cancel(
+                            organizationA,
+                            shipmentB,
+                            foreignRevision
+                    )
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+
+        inTenant(contextB, () -> {
+
+            Shipment current = shipmentRepository.findById(
+                    organizationB,
+                    shipmentB
+            ).orElseThrow();
+
+            assertEquals(
+                    ShipmentStatus.PENDING,
+                    current.status()
+            );
+
+            assertEquals(
+                    foreignRevision,
+                    current.demandRevision()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void serviceRejectsNegativeExpectedCancellationRevision() {
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> shipmentService.cancel(
+                            organizationA,
+                            shipmentA,
+                            -1L
+                    )
+            );
+
+            assertEquals(
+                    before,
+                    shipmentService.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    // ========================================================
+    // Shipment aggregate modification
+    // ========================================================
+
+    @Test
+    void serviceReconcilesCargoAndPreservesExistingLineIdentities() {
+
+        UUID unchangedCargo = createCargo(organizationA);
+        UUID removedCargo = createCargo(organizationA);
+        UUID addedCargo = createCargo(organizationA);
+
+        UUID unchangedLine = UUID.randomUUID();
+        UUID removedLine = UUID.randomUUID();
+
+        UUID newDestination = createLocation(organizationA);
+
+        assertEquals(
+                1,
+                insertLine(
+                        adminJdbc,
+                        unchangedLine,
+                        organizationA,
+                        shipmentA,
+                        unchangedCargo,
+                        10
+                )
+        );
+
+        assertEquals(
+                1,
+                insertLine(
+                        adminJdbc,
+                        removedLine,
+                        organizationA,
+                        shipmentA,
+                        removedCargo,
+                        5
+                )
+        );
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            String newReference =
+                    "MODIFIED-" + shipmentA;
+
+            Instant newDeadline =
+                    before.deliveryWindowEnd().plusSeconds(3600);
+
+            Shipment modified = shipmentService.modify(
+
+                    organizationA,
+                    shipmentA,
+                    before.demandRevision(),
+
+                    newReference,
+
+                    before.originLocationId(),
+                    newDestination,
+
+                    before.availableForPickupAt(),
+                    before.deliveryWindowStart(),
+                    newDeadline,
+
+                    List.of(
+                            new ShipmentService.RequestedCargo(
+                                    cargoA, 120
+                            ),
+                            new ShipmentService.RequestedCargo(
+                                    unchangedCargo, 10
+                            ),
+                            new ShipmentService.RequestedCargo(
+                                    addedCargo, 25
+                            )
+                    )
+            );
+
+            assertEquals(before.id(), modified.id());
+
+            assertEquals(
+                    before.createdAt(),
+                    modified.createdAt()
+            );
+
+            assertEquals(
+                    ShipmentStatus.PENDING,
+                    modified.status()
+            );
+
+            assertEquals(newReference, modified.reference());
+
+            assertEquals(
+                    newDestination,
+                    modified.destinationLocationId()
+            );
+
+            assertEquals(
+                    newDeadline,
+                    modified.deliveryWindowEnd()
+            );
+
+            assertEquals(3, modified.cargo().size());
+
+            ShipmentCargo changed =
+                    findCargoLine(modified, cargoA);
+
+            assertEquals(lineA, changed.id());
+            assertEquals(120, changed.quantity());
+
+            ShipmentCargo unchanged =
+                    findCargoLine(modified, unchangedCargo);
+
+            assertEquals(unchangedLine, unchanged.id());
+            assertEquals(10, unchanged.quantity());
+
+            ShipmentCargo added =
+                    findCargoLine(modified, addedCargo);
+
+            assertEquals(25, added.quantity());
+            assertNotEquals(removedLine, added.id());
+
+            assertTrue(
+                    modified.cargo().stream().noneMatch(
+                            line -> line.cargoId().equals(
+                                    removedCargo
+                            )
+                    )
+            );
+
+            // One header change, one deletion,
+            // one quantity change and one insertion.
+
+            assertEquals(
+                    before.demandRevision() + 4,
+                    modified.demandRevision()
+            );
+
+            assertEquals(
+                    modified,
+                    shipmentService.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(
+                0,
+                count(adminJdbc, "shipment_cargo", removedLine)
+        );
+
+        assertEquals(
+                1,
+                count(adminJdbc, "cargo", removedCargo)
+        );
+    }
+
+    @Test
+    void servicePreservesRevisionAndTimestampForNoOpModification() {
+
+        UUID additionalCargo = createCargo(organizationA);
+
+        assertEquals(
+                1,
+                insertLine(
+                        adminJdbc,
+                        UUID.randomUUID(),
+                        organizationA,
+                        shipmentA,
+                        additionalCargo,
+                        10
+                )
+        );
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            List<ShipmentService.RequestedCargo> reordered =
+                    before.cargo()
+                            .reversed()
+                            .stream()
+                            .map(line ->
+                                    new ShipmentService.RequestedCargo(
+                                            line.cargoId(),
+                                            line.quantity()
+                                    )
+                            )
+                            .toList();
+
+            Shipment result = modifyThroughService(
+                    before,
+                    before.demandRevision(),
+                    before.reference(),
+                    reordered
+            );
+
+            assertEquals(before, result);
+
+            assertEquals(
+                    before,
+                    shipmentService.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void serviceRejectsStaleShipmentModification() {
+
+        Shipment original = inTenant(
+                contextA,
+                () -> shipmentRepository.findById(
+                        organizationA,
+                        shipmentA
+                ).orElseThrow()
+        );
+
+        inTenant(contextA, () -> {
+
+            assertEquals(
+                    1,
+                    jdbcTemplate.update("""
+                            UPDATE public.shipment_cargo
+                            SET quantity = 50
+                            WHERE id = ?
+                            """, lineA)
+            );
+
+            return null;
+        });
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            assertThrows(
+                    OptimisticLockingFailureException.class,
+                    () -> modifyThroughService(
+
+                            original,
+                            original.demandRevision(),
+                            "STALE-" + shipmentA,
+
+                            List.of(
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA, 100
+                                    )
+                            )
+                    )
+            );
+
+            assertEquals(
+                    before,
+                    shipmentService.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void serviceRollsBackEntireModificationAfterCargoFailure() {
+
+        UUID removableCargo = createCargo(organizationA);
+        UUID removableLine = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                insertLine(
+                        adminJdbc,
+                        removableLine,
+                        organizationA,
+                        shipmentA,
+                        removableCargo,
+                        10
+                )
+        );
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            assertSqlState("23503", () ->
+                    modifyThroughService(
+
+                            before,
+                            before.demandRevision(),
+                            "ROLLBACK-" + shipmentA,
+
+                            List.of(
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA, 100
+                                    ),
+                                    new ShipmentService.RequestedCargo(
+                                            cargoB, 20
+                                    )
+                            )
+                    )
+            );
+
+            Shipment after = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            // Header changes, cargo deletion, quantity changes
+            // and revision increments must all be rolled back.
+
+            assertEquals(before, after);
+
+            assertEquals(
+                    removableLine,
+                    findCargoLine(
+                            after,
+                            removableCargo
+                    ).id()
+            );
+
+            assertEquals(
+                    4,
+                    findCargoLine(after, cargoA).quantity()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void serviceRejectsModificationOfCancelledShipment() {
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            Shipment cancelled = shipmentService.cancel(
+                    organizationA,
+                    shipmentA,
+                    before.demandRevision()
+            );
+
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> modifyThroughService(
+
+                            cancelled,
+                            cancelled.demandRevision(),
+                            "INVALID-" + shipmentA,
+
+                            List.of(
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA, 50
+                                    )
+                            )
+                    )
+            );
+
+            assertEquals(
+                    cancelled,
+                    shipmentService.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void serviceRejectsInvalidModificationComposition() {
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            Shipment before = shipmentService.findById(
+                    organizationA,
+                    shipmentA
+            ).orElseThrow();
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> modifyThroughService(
+                            before,
+                            before.demandRevision(),
+                            before.reference(),
+                            List.of()
+                    )
+            );
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> modifyThroughService(
+                            before,
+                            before.demandRevision(),
+                            before.reference(),
+                            List.of(
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA, 10
+                                    ),
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA, 20
+                                    )
+                            )
+                    )
+            );
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> modifyThroughService(
+                            before,
+                            -1L,
+                            before.reference(),
+                            List.of(
+                                    new ShipmentService.RequestedCargo(
+                                            cargoA, 10
+                                    )
+                            )
+                    )
+            );
+
+            assertEquals(
+                    before,
+                    shipmentService.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow()
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void serviceRejectsCrossOrganizationShipmentModification() {
+
+        Shipment foreign = inTenant(
+                contextB,
+                () -> shipmentRepository.findById(
+                        organizationB,
+                        shipmentB
+                ).orElseThrow()
+        );
+
+        TenantContextHolder.establish(contextA);
+
+        try {
+
+            assertThrows(
+                    NoSuchElementException.class,
+                    () -> modifyThroughService(
+
+                            foreign,
+                            foreign.demandRevision(),
+                            "FOREIGN-" + shipmentB,
+
+                            List.of(
+                                    new ShipmentService.RequestedCargo(
+                                            cargoB, 100
+                                    )
+                            )
+                    )
+            );
+
+        } finally {
+
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(
+                foreign,
+                inTenant(
+                        contextB,
+                        () -> shipmentRepository.findById(
+                                organizationB,
+                                shipmentB
+                        ).orElseThrow()
+                )
+        );
+    }
+
+    // ========================================================
+    // Shipment modification fixtures
+    // ========================================================
+
+    private Shipment modifyThroughService(
+            Shipment original,
+            long expectedRevision,
+            String reference,
+            List<ShipmentService.RequestedCargo> cargo
+    ) {
+
+        return shipmentService.modify(
+
+                original.organizationId(),
+                original.id(),
+                expectedRevision,
+
+                reference,
+
+                original.originLocationId(),
+                original.destinationLocationId(),
+
+                original.availableForPickupAt(),
+                original.deliveryWindowStart(),
+                original.deliveryWindowEnd(),
+
+                cargo
+        );
+    }
+
+    private ShipmentCargo findCargoLine(
+            Shipment shipment,
+            UUID cargoId
+    ) {
+
+        return shipment.cargo()
+                .stream()
+                .filter(line ->
+                        line.cargoId().equals(cargoId)
+                )
+                .findFirst()
+                .orElseThrow();
+    }
+
+    // ========================================================
     // Fixture helpers
     // ========================================================
+
+    // ========================================================
+    // Shipment reference filtering
+    // ========================================================
+
+    @Test
+    void referenceFilterPreservesTenantIsolationAndCargoComposition() {
+
+        assertEquals(
+                1,
+                adminJdbc.update("""
+                        UPDATE public.shipments
+                        SET reference = ?
+                        WHERE id = ?
+                          AND organization_id = ?
+                        """,
+                        "SEARCH-Alpha_%001",
+                        shipmentA,
+                        organizationA
+                )
+        );
+
+        assertEquals(
+                1,
+                adminJdbc.update("""
+                        UPDATE public.shipments
+                        SET reference = ?
+                        WHERE id = ?
+                          AND organization_id = ?
+                        """,
+                        "SEARCH-Alpha-002",
+                        shipmentB,
+                        organizationB
+                )
+        );
+
+        inTenant(contextA, () -> {
+
+            // Case-insensitive partial reference matching.
+
+            var matches = shipmentService.findPage(
+                    organizationA,
+                    Optional.of(ShipmentStatus.PENDING),
+                    Optional.of("search-alpha"),
+                    100,
+                    0L
+            );
+
+            assertEquals(1, matches.size());
+
+            Shipment match = matches.getFirst();
+
+            assertEquals(shipmentA, match.id());
+
+            assertEquals(
+                    "SEARCH-Alpha_%001",
+                    match.reference()
+            );
+
+            assertEquals(1, match.cargo().size());
+            assertEquals(4, match.cargo().getFirst().quantity());
+
+            // Wildcard characters are treated literally.
+
+            for (String reference : List.of("_", "%", "_%")) {
+
+                var literalMatches = shipmentRepository.findPage(
+                        organizationA,
+                        Optional.empty(),
+                        Optional.of(reference),
+                        100,
+                        0L
+                );
+
+                assertEquals(1, literalMatches.size());
+
+                assertEquals(
+                        shipmentA,
+                        literalMatches.getFirst().id()
+                );
+            }
+
+            assertTrue(
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.of("Alpha_001"),
+                            100,
+                            0L
+                    ).isEmpty()
+            );
+
+            assertTrue(
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.of("SEARCH-Alpha-002"),
+                            100,
+                            0L
+                    ).isEmpty()
+            );
+
+            // Reference matching cannot bypass organizational RLS.
+
+            assertTrue(
+                    shipmentRepository.findPage(
+                            organizationB,
+                            Optional.empty(),
+                            Optional.of("search-alpha"),
+                            100,
+                            0L
+                    ).isEmpty()
+            );
+
+            // Status and reference filters apply together.
+
+            assertTrue(
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.of(ShipmentStatus.CANCELLED),
+                            Optional.of("search-alpha"),
+                            100,
+                            0L
+                    ).isEmpty()
+            );
+
+            // Filtering precedes pagination.
+
+            assertEquals(
+                    1,
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.of("search-alpha"),
+                            1,
+                            0L
+                    ).size()
+            );
+
+            assertTrue(
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.of("search-alpha"),
+                            1,
+                            1L
+                    ).isEmpty()
+            );
+
+            // Surrounding whitespace is normalized.
+
+            assertEquals(
+                    shipmentA,
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.of("  search-alpha  "),
+                            100,
+                            0L
+                    ).getFirst().id()
+            );
+
+            // An empty filter behaves like no reference filter.
+
+            assertEquals(
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.empty(),
+                            100,
+                            0L
+                    ),
+                    shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.of("   "),
+                            100,
+                            0L
+                    )
+            );
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> shipmentRepository.findPage(
+                            organizationA,
+                            Optional.empty(),
+                            Optional.of("A".repeat(101)),
+                            100,
+                            0L
+                    )
+            );
+
+            return null;
+        });
+    }
 
     private UUID createLocation(UUID organizationId) {
 

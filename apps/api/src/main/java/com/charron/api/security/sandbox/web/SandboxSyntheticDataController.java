@@ -82,6 +82,20 @@ public class SandboxSyntheticDataController {
                 principal,
                 null,
                 sessionId,
+                OrganizationPermission.MANAGE_SHIPMENTS
+        );
+
+        authorizationService.requirePermission(
+                principal,
+                null,
+                sessionId,
+                OrganizationPermission.MANAGE_LOCATIONS
+        );
+
+        authorizationService.requirePermission(
+                principal,
+                null,
+                sessionId,
                 OrganizationPermission.MANAGE_MOVEMENTS
         );
 

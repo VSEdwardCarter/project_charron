@@ -8,6 +8,10 @@ public enum OrganizationPermission {
 
     MANAGE_CARGO,
 
+    MANAGE_SHIPMENTS,
+
+    MANAGE_LOCATIONS,
+
     MANAGE_MOVEMENTS,
 
     MANAGE_LOADING_PLANS,
