@@ -21,6 +21,7 @@
     import { ApiError } from '../../lib/api/apiError'
 
     import ShipmentDemandForm from './ShipmentDemandForm.svelte'
+    import ShipmentGeographicDiscovery from './ShipmentGeographicDiscovery.svelte'
 
     interface Props {
         canManage: boolean
@@ -908,6 +909,21 @@
                         </button>
 
                     </div>
+
+                {/if}
+
+                {#if selectedShipment.status === 'PENDING' && !pendingCancellation}
+
+                    {#key `${selectedShipment.id}:${selectedShipment.demandRevision}`}
+
+                        <ShipmentGeographicDiscovery
+                            shipmentId={selectedShipment.id}
+                            shipmentReference={selectedShipment.reference}
+                            deliveryWindowStart={selectedShipment.deliveryWindowStart}
+                            deliveryWindowEnd={selectedShipment.deliveryWindowEnd}
+                        />
+
+                    {/key}
 
                 {/if}
 

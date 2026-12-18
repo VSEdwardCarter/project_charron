@@ -2,19 +2,23 @@
 
     import ShipmentsPage from './ShipmentsPage.svelte'
     import LocationsPage from './LocationsPage.svelte'
+    import GeographicCompatibilitySettings from './GeographicCompatibilitySettings.svelte'
 
     interface Props {
         canManageShipments: boolean
         canManageLocations: boolean
+        canManageGeographicPolicy: boolean
     }
 
     type TransportSection =
         | 'shipments'
         | 'locations'
+        | 'geographic-compatibility'
 
     let {
         canManageShipments,
-        canManageLocations
+        canManageLocations,
+        canManageGeographicPolicy
     }: Props = $props()
 
     let activeSection =
@@ -31,6 +35,10 @@
         {
             id: 'locations',
             label: 'Locations'
+        },
+        {
+            id: 'geographic-compatibility',
+            label: 'Geographic Compatibility'
         }
     ]
 
@@ -75,6 +83,12 @@
 
         <LocationsPage
                 canManage={canManageLocations}
+        />
+
+    {:else if activeSection === 'geographic-compatibility'}
+
+        <GeographicCompatibilitySettings
+                canManage={canManageGeographicPolicy}
         />
 
     {/if}

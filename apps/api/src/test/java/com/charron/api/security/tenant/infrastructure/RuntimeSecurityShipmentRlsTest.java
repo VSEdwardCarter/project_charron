@@ -5,6 +5,9 @@ import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.security.tenant.domain.TenantContext;
 import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.shipment.application.ShipmentRepository;
+import com.charron.api.shipment.application.ShipmentGeographicRepository;
+import com.charron.api.shipment.domain.PendingShipmentGeographicSnapshot;
+import com.charron.api.shipment.domain.ShipmentGeographicDiscoveryPopulation;
 import com.charron.api.shipment.application.ShipmentService;
 import com.charron.api.shipment.domain.Shipment;
 import com.charron.api.shipment.domain.ShipmentCargo;
@@ -55,6 +58,9 @@ class RuntimeSecurityShipmentRlsTest {
 
     @Autowired
     private ShipmentService shipmentService;
+
+    @Autowired
+    private ShipmentGeographicRepository geographicRepository;
 
     private JdbcTemplate adminJdbc;
 
@@ -3311,6 +3317,728 @@ class RuntimeSecurityShipmentRlsTest {
 
             return null;
         });
+    }
+
+    // ========================================================
+    // Geographic shipment projection
+    // ========================================================
+
+    @Test
+    void geographicRepositoryReturnsShipmentEndpointSnapshot() {
+
+        adminJdbc.update("""
+                UPDATE public.operational_locations
+                SET latitude = 40.25,
+                    longitude = -105.50
+                WHERE id = ?
+                """,
+                destinationA
+        );
+
+        inTenant(contextA, () -> {
+
+            PendingShipmentGeographicSnapshot snapshot =
+                    geographicRepository.findPendingById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow();
+
+            Shipment shipment =
+                    shipmentRepository.findById(
+                            organizationA,
+                            shipmentA
+                    ).orElseThrow();
+
+            assertEquals(
+                    organizationA,
+                    snapshot.organizationId()
+            );
+
+            assertEquals(
+                    shipmentA,
+                    snapshot.shipmentId()
+            );
+
+            assertEquals(
+                    shipment.reference(),
+                    snapshot.reference()
+            );
+
+            assertEquals(
+                    shipment.demandRevision(),
+                    snapshot.demandRevision()
+            );
+
+            assertEquals(
+                    originA,
+                    snapshot.origin().locationId()
+            );
+
+            assertEquals(
+                    destinationA,
+                    snapshot.destination().locationId()
+            );
+
+            assertEquals(
+                    39.75,
+                    snapshot.origin().coordinates().latitude()
+            );
+
+            assertEquals(
+                    -104.95,
+                    snapshot.origin().coordinates().longitude()
+            );
+
+            assertEquals(
+                    40.25,
+                    snapshot.destination().coordinates().latitude()
+            );
+
+            assertEquals(
+                    -105.50,
+                    snapshot.destination().coordinates().longitude()
+            );
+
+            assertNotNull(
+                    snapshot.origin().locationUpdatedAt()
+            );
+
+            assertNotNull(
+                    snapshot.destination().locationUpdatedAt()
+            );
+
+            assertEquals(
+                    shipment.availableForPickupAt(),
+                    snapshot.availableForPickupAt()
+            );
+
+            assertEquals(
+                    shipment.deliveryWindowStart(),
+                    snapshot.deliveryWindowStart()
+            );
+
+            assertEquals(
+                    shipment.deliveryWindowEnd(),
+                    snapshot.deliveryWindowEnd()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void geographicRepositoryExcludesOtherOrganizations() {
+
+        inTenant(contextA, () -> {
+
+            assertTrue(
+                    geographicRepository.findPendingById(
+                            organizationB,
+                            shipmentB
+                    ).isEmpty()
+            );
+
+            assertTrue(
+                    geographicRepository.findPendingById(
+                            organizationA,
+                            shipmentB
+                    ).isEmpty()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void geographicRepositoryExcludesCancelledShipments() {
+
+        adminJdbc.update("""
+                UPDATE public.shipments
+                SET status = 'CANCELLED'
+                WHERE id = ?
+                """,
+                shipmentA
+        );
+
+        inTenant(contextA, () -> {
+
+            assertTrue(
+                    geographicRepository.findPendingById(
+                            organizationA,
+                            shipmentA
+                    ).isEmpty()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void geographicRepositorySelectsOverlappingPendingCandidates() {
+
+        Instant windowStart =
+                Instant.parse("2027-01-05T08:00:00Z");
+
+        Instant windowEnd =
+                Instant.parse("2027-01-05T17:00:00Z");
+
+        setGeographicDeliveryWindow(
+                shipmentA,
+                "2027-01-05T08:00:00Z",
+                "2027-01-05T17:00:00Z",
+                "PENDING"
+        );
+
+        setGeographicDeliveryWindow(
+                shipmentB,
+                "2027-01-05T08:00:00Z",
+                "2027-01-05T17:00:00Z",
+                "PENDING"
+        );
+
+        UUID overlappingEarlier =
+                createGeographicCandidate(
+                        "2027-01-05T07:00:00Z",
+                        "2027-01-05T09:00:00Z",
+                        "PENDING"
+                );
+
+        UUID withinWindow =
+                createGeographicCandidate(
+                        "2027-01-05T10:00:00Z",
+                        "2027-01-05T12:00:00Z",
+                        "PENDING"
+                );
+
+        UUID overlappingLater =
+                createGeographicCandidate(
+                        "2027-01-05T16:00:00Z",
+                        "2027-01-05T18:00:00Z",
+                        "PENDING"
+                );
+
+        createGeographicCandidate(
+                "2027-01-05T06:00:00Z",
+                "2027-01-05T08:00:00Z",
+                "PENDING"
+        );
+
+        createGeographicCandidate(
+                "2027-01-05T17:00:00Z",
+                "2027-01-05T19:00:00Z",
+                "PENDING"
+        );
+
+        createGeographicCandidate(
+                "2027-01-05T09:00:00Z",
+                "2027-01-05T11:00:00Z",
+                "CANCELLED"
+        );
+
+        inTenant(contextA, () -> {
+
+            List<PendingShipmentGeographicSnapshot> candidates =
+                    geographicRepository.findPendingCandidates(
+                            organizationA,
+                            shipmentA,
+                            windowStart,
+                            windowEnd,
+                            100
+                    );
+
+            assertEquals(
+                    List.of(
+                            overlappingEarlier,
+                            withinWindow,
+                            overlappingLater
+                    ),
+                    candidates.stream()
+                            .map(
+                                    PendingShipmentGeographicSnapshot::shipmentId
+                            )
+                            .toList()
+            );
+
+            assertTrue(
+                    candidates.stream().allMatch(candidate ->
+                            organizationA.equals(
+                                    candidate.organizationId()
+                            )
+                    )
+            );
+
+            List<PendingShipmentGeographicSnapshot> limited =
+                    geographicRepository.findPendingCandidates(
+                            organizationA,
+                            shipmentA,
+                            windowStart,
+                            windowEnd,
+                            2
+                    );
+
+            assertEquals(
+                    List.of(
+                            overlappingEarlier,
+                            withinWindow
+                    ),
+                    limited.stream()
+                            .map(
+                                    PendingShipmentGeographicSnapshot::shipmentId
+                            )
+                            .toList()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void geographicRepositoryRejectsInvalidQueryBounds() {
+
+        Instant start =
+                Instant.parse("2027-01-05T08:00:00Z");
+
+        Instant end =
+                Instant.parse("2027-01-05T17:00:00Z");
+
+        inTenant(contextA, () -> {
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> geographicRepository.findPendingCandidates(
+                            organizationA,
+                            shipmentA,
+                            end,
+                            start,
+                            100
+                    )
+            );
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> geographicRepository.findPendingCandidates(
+                            organizationA,
+                            shipmentA,
+                            start,
+                            end,
+                            0
+                    )
+            );
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> geographicRepository.findPendingCandidates(
+                            organizationA,
+                            shipmentA,
+                            start,
+                            end,
+                            ShipmentGeographicRepository.MAX_QUERY_ROWS + 1
+                    )
+            );
+
+            return null;
+        });
+    }
+
+    // ========================================================
+    // Consistent geographic discovery population
+    // ========================================================
+
+    @Test
+    void discoveryPopulationReturnsReferenceAndCandidates() {
+
+        Instant start =
+                Instant.parse("2027-01-05T08:00:00Z");
+
+        Instant end =
+                Instant.parse("2027-01-05T17:00:00Z");
+
+        setGeographicDeliveryWindow(
+                shipmentA,
+                "2027-01-05T08:00:00Z",
+                "2027-01-05T17:00:00Z",
+                "PENDING"
+        );
+
+        setGeographicDeliveryWindow(
+                shipmentB,
+                "2027-01-05T08:00:00Z",
+                "2027-01-05T17:00:00Z",
+                "PENDING"
+        );
+
+        UUID firstCandidate =
+                createGeographicCandidate(
+                        "2027-01-05T08:00:00Z",
+                        "2027-01-05T10:00:00Z",
+                        "PENDING"
+                );
+
+        UUID secondCandidate =
+                createGeographicCandidate(
+                        "2027-01-05T09:00:00Z",
+                        "2027-01-05T11:00:00Z",
+                        "PENDING"
+                );
+
+        createGeographicCandidate(
+                "2027-01-05T09:00:00Z",
+                "2027-01-05T11:00:00Z",
+                "CANCELLED"
+        );
+
+        createGeographicCandidate(
+                "2027-01-05T17:00:00Z",
+                "2027-01-05T19:00:00Z",
+                "PENDING"
+        );
+
+        inTenant(contextA, () -> {
+
+            ShipmentGeographicDiscoveryPopulation population =
+                    geographicRepository.findDiscoveryPopulation(
+                            organizationA,
+                            shipmentA,
+                            start,
+                            end,
+                            100
+                    ).orElseThrow();
+
+            assertEquals(
+                    shipmentA,
+                    population.referenceShipment().shipmentId()
+            );
+
+            assertEquals(
+                    organizationA,
+                    population.referenceShipment().organizationId()
+            );
+
+            assertEquals(
+                    0L,
+                    population.policySnapshot().policyRevision()
+            );
+
+            assertFalse(
+                    population.policySnapshot().isPersisted()
+            );
+
+            assertEquals(
+                    List.of(
+                            firstCandidate,
+                            secondCandidate
+                    ),
+                    population.candidates().stream()
+                            .map(
+                                    PendingShipmentGeographicSnapshot::shipmentId
+                            )
+                            .toList()
+            );
+
+            ShipmentGeographicDiscoveryPopulation limited =
+                    geographicRepository.findDiscoveryPopulation(
+                            organizationA,
+                            shipmentA,
+                            start,
+                            end,
+                            1
+                    ).orElseThrow();
+
+            assertEquals(
+                    shipmentA,
+                    limited.referenceShipment().shipmentId()
+            );
+
+            assertEquals(
+                    List.of(firstCandidate),
+                    limited.candidates().stream()
+                            .map(
+                                    PendingShipmentGeographicSnapshot::shipmentId
+                            )
+                            .toList()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void discoveryPopulationReturnsPersistedPolicy() {
+
+        Instant start =
+                Instant.parse("2027-01-05T08:00:00Z");
+
+        Instant end =
+                Instant.parse("2027-01-05T17:00:00Z");
+
+        assertEquals(
+                1,
+                adminJdbc.update("""
+                        INSERT INTO public.geographic_compatibility_policies (
+                            organization_id,
+                            maximum_additional_distance_meters,
+                            maximum_relative_distance_increase_fraction,
+                            maximum_empty_transfer_distance_meters
+                        )
+                        VALUES (?, 5000, 0.15, 0)
+                        """,
+                        organizationA
+                )
+        );
+
+        try {
+
+            createGeographicCandidate(
+                    "2027-01-05T08:00:00Z",
+                    "2027-01-05T10:00:00Z",
+                    "PENDING"
+            );
+
+            inTenant(contextA, () -> {
+
+                ShipmentGeographicDiscoveryPopulation population =
+                        geographicRepository.findDiscoveryPopulation(
+                                organizationA,
+                                shipmentA,
+                                start,
+                                end,
+                                100
+                        ).orElseThrow();
+
+                var snapshot =
+                        population.policySnapshot();
+
+                assertEquals(
+                        1L,
+                        snapshot.policyRevision()
+                );
+
+                assertTrue(snapshot.isPersisted());
+
+                assertEquals(
+                        organizationA,
+                        snapshot.policy().organizationId()
+                );
+
+                assertEquals(
+                        5000.0,
+                        snapshot.policy()
+                                .maximumAdditionalDistanceMeters()
+                                .orElseThrow()
+                );
+
+                assertEquals(
+                        0.15,
+                        snapshot.policy()
+                                .maximumRelativeDistanceIncreaseFraction()
+                                .orElseThrow()
+                );
+
+                assertTrue(
+                        snapshot.policy()
+                                .minimumConsolidationDistanceReductionMeters()
+                                .isEmpty()
+                );
+
+                assertEquals(
+                        0.0,
+                        snapshot.policy()
+                                .maximumEmptyTransferDistanceMeters()
+                                .orElseThrow()
+                );
+
+                assertEquals(
+                        1,
+                        population.candidates().size()
+                );
+
+                return null;
+            });
+
+        } finally {
+
+            adminJdbc.update("""
+                    DELETE FROM public.geographic_compatibility_policies
+                    WHERE organization_id = ?
+                    """,
+                    organizationA
+            );
+        }
+    }
+
+    @Test
+    void discoveryPopulationPreservesReferenceWithoutCandidates() {
+
+        Instant start =
+                Instant.parse("2027-01-05T08:00:00Z");
+
+        Instant end =
+                Instant.parse("2027-01-05T17:00:00Z");
+
+        inTenant(contextA, () -> {
+
+            ShipmentGeographicDiscoveryPopulation population =
+                    geographicRepository.findDiscoveryPopulation(
+                            organizationA,
+                            shipmentA,
+                            start,
+                            end,
+                            100
+                    ).orElseThrow();
+
+            assertEquals(
+                    shipmentA,
+                    population.referenceShipment().shipmentId()
+            );
+
+            assertTrue(
+                    population.candidates().isEmpty()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void discoveryPopulationRequiresExistingPendingReference() {
+
+        Instant start =
+                Instant.parse("2027-01-05T08:00:00Z");
+
+        Instant end =
+                Instant.parse("2027-01-05T17:00:00Z");
+
+        createGeographicCandidate(
+                "2027-01-05T08:00:00Z",
+                "2027-01-05T10:00:00Z",
+                "PENDING"
+        );
+
+        inTenant(contextA, () -> {
+
+            assertTrue(
+                    geographicRepository.findDiscoveryPopulation(
+                            organizationA,
+                            UUID.randomUUID(),
+                            start,
+                            end,
+                            100
+                    ).isEmpty()
+            );
+
+            assertTrue(
+                    geographicRepository.findDiscoveryPopulation(
+                            organizationA,
+                            shipmentB,
+                            start,
+                            end,
+                            100
+                    ).isEmpty()
+            );
+
+            assertTrue(
+                    geographicRepository.findDiscoveryPopulation(
+                            organizationB,
+                            shipmentB,
+                            start,
+                            end,
+                            100
+                    ).isEmpty()
+            );
+
+            return null;
+        });
+    }
+
+    @Test
+    void discoveryPopulationRejectsCancelledReference() {
+
+        adminJdbc.update("""
+                UPDATE public.shipments
+                SET status = 'CANCELLED'
+                WHERE id = ?
+                """,
+                shipmentA
+        );
+
+        Instant start =
+                Instant.parse("2027-01-05T08:00:00Z");
+
+        Instant end =
+                Instant.parse("2027-01-05T17:00:00Z");
+
+        inTenant(contextA, () -> {
+
+            assertTrue(
+                    geographicRepository.findDiscoveryPopulation(
+                            organizationA,
+                            shipmentA,
+                            start,
+                            end,
+                            100
+                    ).isEmpty()
+            );
+
+            return null;
+        });
+    }
+
+    private UUID createGeographicCandidate(
+            String windowStart,
+            String windowEnd,
+            String shipmentStatus
+    ) {
+
+        UUID shipmentId = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                insertShipment(
+                        adminJdbc,
+                        shipmentId,
+                        organizationA,
+                        originA,
+                        destinationA
+                )
+        );
+
+        setGeographicDeliveryWindow(
+                shipmentId,
+                windowStart,
+                windowEnd,
+                shipmentStatus
+        );
+
+        return shipmentId;
+    }
+
+    private void setGeographicDeliveryWindow(
+            UUID shipmentId,
+            String windowStart,
+            String windowEnd,
+            String shipmentStatus
+    ) {
+
+        assertEquals(
+                1,
+                adminJdbc.update("""
+                        UPDATE public.shipments
+                        SET available_for_pickup_at =
+                                CAST(? AS timestamptz) - INTERVAL '1 day',
+                            delivery_window_start =
+                                CAST(? AS timestamptz),
+                            delivery_window_end =
+                                CAST(? AS timestamptz),
+                            status = ?
+                        WHERE id = ?
+                        """,
+                        windowStart,
+                        windowStart,
+                        windowEnd,
+                        shipmentStatus,
+                        shipmentId
+                )
+        );
     }
 
     private UUID createLocation(UUID organizationId) {

@@ -12,6 +12,28 @@ export default defineConfig({
     svelte(),
     tailwindcss(),
   ],
+  optimizeDeps: {
+    include: [
+      'ol/Map.js',
+      'ol/View.js',
+      'ol/Feature.js',
+      'ol/Overlay.js',
+      'ol/layer/Tile.js',
+      'ol/layer/Vector.js',
+      'ol/source/OSM.js',
+      'ol/source/Vector.js',
+      'ol/geom/Point.js',
+      'ol/geom/Polygon.js',
+      'ol/geom/LineString.js',
+      'ol/style/Style.js',
+      'ol/style/Fill.js',
+      'ol/style/Stroke.js',
+      'ol/style/Circle.js',
+      'ol/style/RegularShape.js',
+      'ol/style/Text.js',
+      'ol/proj.js',
+    ],
+  },
   server: {
     proxy: {
       '/api': backend,

@@ -106,6 +106,17 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.shipment_cargo
     TO :"runtime_user";
 
+-- Organizational geographic compatibility policy.
+-- Runtime deletion is not permitted.
+
+GRANT SELECT, INSERT, UPDATE ON TABLE
+    public.geographic_compatibility_policies
+    TO :"runtime_user";
+
+REVOKE DELETE ON TABLE
+    public.geographic_compatibility_policies
+    FROM :"runtime_user";
+
 -- Shared geographic reference data is read-only.
 
 GRANT SELECT ON TABLE

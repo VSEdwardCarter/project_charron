@@ -177,6 +177,981 @@ class RuntimeSandboxCargoHttpIntegrationTest {
     // ========================================================
 
     @Test
+    void geographicDiscoveryRespectsExecutionModeAndPagination()
+            throws Exception {
+
+        UUID persistentReference =
+                seedGeographicDiscoveryShipment(
+                        persistentAdmin,
+                        organizationId,
+                        -105.0,
+                        -103.0
+                );
+
+        UUID consolidatedCandidate =
+                seedGeographicDiscoveryShipment(
+                        persistentAdmin,
+                        organizationId,
+                        -105.0,
+                        -103.0
+                );
+
+        UUID sequentialCandidate =
+                seedGeographicDiscoveryShipment(
+                        persistentAdmin,
+                        organizationId,
+                        -103.0,
+                        -101.0
+                );
+
+        seedGeographicDiscoveryShipment(
+                persistentAdmin,
+                organizationId,
+                -99.0,
+                -97.0
+        );
+
+        String policyRequest = """
+                {
+                    "expectedPolicyRevision": 0,
+                    "maximumAdditionalDistanceMeters": 0,
+                    "minimumConsolidationDistanceReductionMeters": 1,
+                    "maximumEmptyTransferDistanceMeters": 0
+                }
+                """;
+
+        String persistentBase =
+                "/api/organizations/" + organizationId;
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        persistentBase
+                                + "/geographic-compatibility-policy",
+                        csrfA,
+                        policyRequest
+                ),
+                200
+        );
+
+        String persistentDiscoveryPath =
+                persistentBase
+                        + "/shipments/"
+                        + persistentReference
+                        + "/geographic-discovery";
+
+        String window =
+                "?windowStart=2027-01-05T08:00:00Z"
+                        + "&windowEnd=2027-01-05T17:00:00Z";
+
+        // Consolidation opportunities, first response page.
+
+        JsonNode consolidated = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentDiscoveryPath
+                                + window
+                                + "&pattern=CONSOLIDATED"
+                                + "&limit=1&offset=0",
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(
+                persistentReference.toString(),
+                consolidated.path("referenceShipment")
+                        .path("shipmentId")
+                        .asText()
+        );
+
+        assertEquals(
+                1L,
+                consolidated.path("policy")
+                        .path("policyRevision")
+                        .asLong()
+        );
+
+        assertEquals(
+                3,
+                consolidated.path("totalCandidates")
+                        .asInt()
+        );
+
+        assertEquals(
+                1L,
+                consolidated.path("statusCounts")
+                        .path("satisfiesPolicy")
+                        .asLong()
+        );
+
+        assertEquals(
+                2L,
+                consolidated.path("statusCounts")
+                        .path("violatesPolicy")
+                        .asLong()
+        );
+
+        assertEquals(
+                1,
+                consolidated.path("candidates").size()
+        );
+
+        JsonNode first =
+                consolidated.path("candidates").get(0);
+
+        assertEquals(
+                consolidatedCandidate.toString(),
+                first.path("shipment")
+                        .path("shipmentId")
+                        .asText()
+        );
+
+        assertEquals(
+                "SATISFIES_POLICY",
+                first.path("status").asText()
+        );
+
+        assertEquals(
+                6,
+                first.path("sequences").size()
+        );
+
+        // Policy violations are retained on later pages.
+
+        JsonNode violatingPage = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentDiscoveryPath
+                                + window
+                                + "&pattern=CONSOLIDATED"
+                                + "&limit=2&offset=1",
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(
+                3,
+                violatingPage.path("totalCandidates")
+                        .asInt()
+        );
+
+        assertEquals(
+                2,
+                violatingPage.path("candidates").size()
+        );
+
+        for (JsonNode candidate :
+                violatingPage.path("candidates")) {
+
+            assertEquals(
+                    "VIOLATES_POLICY",
+                    candidate.path("status").asText()
+            );
+        }
+
+        // Sequential opportunity ordering is independent.
+
+        JsonNode sequential = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentDiscoveryPath
+                                + window
+                                + "&pattern=SEQUENTIAL"
+                                + "&limit=1&offset=0",
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(
+                sequentialCandidate.toString(),
+                sequential.path("candidates")
+                        .get(0)
+                        .path("shipment")
+                        .path("shipmentId")
+                        .asText()
+        );
+
+        assertEquals(
+                "SATISFIES_POLICY",
+                sequential.path("candidates")
+                        .get(0)
+                        .path("status")
+                        .asText()
+        );
+
+        // Pagination validation and unauthorized access.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentDiscoveryPath
+                                + window
+                                + "&limit=101",
+                        null,
+                        null
+                ),
+                400
+        );
+
+        assertPolicyAccessDenied(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        persistentDiscoveryPath + window,
+                        null,
+                        null
+                )
+        );
+
+        // Create an independently owned sandbox population.
+
+        UUID sessionId = createWorkspace();
+
+        UUID sandboxOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        UUID sandboxReference =
+                seedGeographicDiscoveryShipment(
+                        sandboxAdmin,
+                        sandboxOrganizationId,
+                        -105.0,
+                        -103.0
+                );
+
+        UUID sandboxCandidate =
+                seedGeographicDiscoveryShipment(
+                        sandboxAdmin,
+                        sandboxOrganizationId,
+                        -105.0,
+                        -103.0
+                );
+
+        String sandboxBase =
+                workspacePath(sessionId) + "/operations";
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        sandboxBase
+                                + "/geographic-compatibility-policy",
+                        csrfA,
+                        policyRequest
+                ),
+                200
+        );
+
+        String sandboxDiscoveryPath =
+                sandboxBase
+                        + "/shipments/"
+                        + sandboxReference
+                        + "/geographic-discovery";
+
+        JsonNode sandboxResult = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxDiscoveryPath + window,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(
+                1,
+                sandboxResult.path("totalCandidates").asInt()
+        );
+
+        assertEquals(
+                1L,
+                sandboxResult.path("policy")
+                        .path("policyRevision")
+                        .asLong()
+        );
+
+        assertEquals(
+                sandboxCandidate.toString(),
+                sandboxResult.path("candidates")
+                        .get(0)
+                        .path("shipment")
+                        .path("shipmentId")
+                        .asText()
+        );
+
+        // A persistent shipment cannot serve as a sandbox reference.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxBase
+                                + "/shipments/"
+                                + persistentReference
+                                + "/geographic-discovery"
+                                + window,
+                        null,
+                        null
+                ),
+                404
+        );
+
+        // A sandbox shipment cannot serve as a persistent reference.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentBase
+                                + "/shipments/"
+                                + sandboxReference
+                                + "/geographic-discovery"
+                                + window,
+                        null,
+                        null
+                ),
+                404
+        );
+
+        assertPolicyAccessDenied(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        sandboxDiscoveryPath + window,
+                        null,
+                        null
+                )
+        );
+
+        // Termination must immediately revoke discovery access.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfA,
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATING"
+        );
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxDiscoveryPath + window,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        var maintenance = maintenanceService.execute(
+                100,
+                1000
+        );
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                sandboxOrganizationId
+        );
+
+        // Sandbox termination does not affect the persistent population.
+
+        JsonNode persistentAfterCleanup = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentDiscoveryPath + window,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquals(
+                3,
+                persistentAfterCleanup.path("totalCandidates")
+                        .asInt()
+        );
+    }
+
+    private UUID seedGeographicDiscoveryShipment(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId,
+
+            double originLongitude,
+
+            double destinationLongitude
+
+    ) {
+
+        UUID originId =
+                seedGeographicDiscoveryLocation(
+                        template,
+                        ownerOrganizationId,
+                        originLongitude
+                );
+
+        UUID destinationId =
+                seedGeographicDiscoveryLocation(
+                        template,
+                        ownerOrganizationId,
+                        destinationLongitude
+                );
+
+        UUID shipmentId = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                template.update("""
+                        INSERT INTO public.shipments (
+                            id,
+                            organization_id,
+                            reference,
+                            origin_location_id,
+                            destination_location_id,
+                            available_for_pickup_at,
+                            delivery_window_start,
+                            delivery_window_end
+                        )
+                        VALUES (
+                            ?, ?, ?, ?, ?,
+                            TIMESTAMPTZ '2027-01-05 08:00:00+00',
+                            TIMESTAMPTZ '2027-01-05 09:00:00+00',
+                            TIMESTAMPTZ '2027-01-05 17:00:00+00'
+                        )
+                        """,
+                        shipmentId,
+                        ownerOrganizationId,
+                        "GEOGRAPHIC-DISCOVERY-" + shipmentId,
+                        originId,
+                        destinationId
+                )
+        );
+
+        return shipmentId;
+    }
+
+    private UUID seedGeographicDiscoveryLocation(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId,
+
+            double longitude
+
+    ) {
+
+        UUID locationId = UUID.randomUUID();
+
+        assertEquals(
+                1,
+                template.update("""
+                        INSERT INTO public.operational_locations (
+                            id,
+                            organization_id,
+                            name,
+                            location_type,
+                            country_code,
+                            latitude,
+                            longitude,
+                            coordinate_source
+                        )
+                        VALUES (
+                            ?, ?, ?,
+                            'WAREHOUSE',
+                            'US',
+                            39.75,
+                            ?,
+                            'SYNTHETIC'
+                        )
+                        """,
+                        locationId,
+                        ownerOrganizationId,
+                        "Geographic Discovery " + locationId,
+                        longitude
+                )
+        );
+
+        return locationId;
+    }
+
+    @Test
+    void geographicPolicyRespectsSecurityAndSandboxLifecycle()
+            throws Exception {
+
+        String persistentPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/geographic-compatibility-policy";
+
+        HttpResponse<String> initial = send(
+                clientA,
+                fixtureA,
+                "GET",
+                persistentPath,
+                null,
+                null
+        );
+
+        expectStatus(initial, 200);
+
+        JsonNode initialPolicy =
+                objectMapper.readTree(initial.body());
+
+        assertEquals(
+                0L,
+                initialPolicy.path("policyRevision").asLong()
+        );
+
+        assertFalse(
+                initialPolicy.path("persisted").asBoolean()
+        );
+
+        assertFalse(
+                initialPolicy.path("configured").asBoolean()
+        );
+
+        String persistentRequest = """
+                {
+                    "expectedPolicyRevision": 0,
+                    "maximumAdditionalDistanceMeters": 5000,
+                    "maximumRelativeDistanceIncreaseFraction": 0.15
+                }
+                """;
+
+        // Policy modifications require CSRF protection.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        persistentPath,
+                        null,
+                        persistentRequest
+                ),
+                403
+        );
+
+        assertEquals(
+                0,
+                countGeographicPolicies(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        // Persist an organization-owned policy.
+
+        HttpResponse<String> persistentSaved = send(
+                clientA,
+                fixtureA,
+                "PUT",
+                persistentPath,
+                csrfA,
+                persistentRequest
+        );
+
+        expectStatus(persistentSaved, 200);
+
+        JsonNode savedPolicy =
+                objectMapper.readTree(
+                        persistentSaved.body()
+                );
+
+        assertEquals(
+                1L,
+                savedPolicy.path("policyRevision").asLong()
+        );
+
+        assertTrue(
+                savedPolicy.path("persisted").asBoolean()
+        );
+
+        assertTrue(
+                savedPolicy.path("configured").asBoolean()
+        );
+
+        assertEquals(
+                5000.0,
+                savedPolicy.path(
+                        "maximumAdditionalDistanceMeters"
+                ).asDouble()
+        );
+
+        // Verify stale revisions produce an HTTP conflict.
+
+        HttpResponse<String> stale = send(
+                clientA,
+                fixtureA,
+                "PUT",
+                persistentPath,
+                csrfA,
+                persistentRequest
+        );
+
+        expectStatus(stale, 409);
+
+        JsonNode conflict =
+                objectMapper.readTree(stale.body());
+
+        assertEquals(
+                "GEOGRAPHIC_COMPATIBILITY_POLICY_REVISION_CHANGED",
+                conflict.path("code").asText()
+        );
+
+        assertTrue(
+                conflict.path("refreshRequired").asBoolean()
+        );
+
+        // Another authenticated user has no membership
+        // in this persistent organization.
+
+        assertPolicyAccessDenied(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        persistentPath,
+                        null,
+                        null
+                )
+        );
+
+        assertPolicyAccessDenied(
+                send(
+                        clientB,
+                        fixtureB,
+                        "PUT",
+                        persistentPath,
+                        csrfB,
+                        persistentRequest
+                )
+        );
+
+        // Create a sandbox workspace using the real lifecycle API.
+
+        UUID sessionId = createWorkspace();
+
+        UUID sandboxOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String sandboxPath =
+                workspacePath(sessionId)
+                        + "/operations/geographic-compatibility-policy";
+
+        HttpResponse<String> sandboxInitial = send(
+                clientA,
+                fixtureA,
+                "GET",
+                sandboxPath,
+                null,
+                null
+        );
+
+        expectStatus(sandboxInitial, 200);
+
+        JsonNode sandboxInitialPolicy =
+                objectMapper.readTree(
+                        sandboxInitial.body()
+                );
+
+        assertEquals(
+                0L,
+                sandboxInitialPolicy.path(
+                        "policyRevision"
+                ).asLong()
+        );
+
+        assertFalse(
+                sandboxInitialPolicy.path(
+                        "persisted"
+                ).asBoolean()
+        );
+
+        String sandboxRequest = """
+                {
+                    "expectedPolicyRevision": 0,
+                    "maximumAdditionalDistanceMeters": 10000,
+                    "maximumEmptyTransferDistanceMeters": 0
+                }
+                """;
+
+        HttpResponse<String> sandboxSaved = send(
+                clientA,
+                fixtureA,
+                "PUT",
+                sandboxPath,
+                csrfA,
+                sandboxRequest
+        );
+
+        expectStatus(sandboxSaved, 200);
+
+        JsonNode sandboxPolicy =
+                objectMapper.readTree(
+                        sandboxSaved.body()
+                );
+
+        assertEquals(
+                1L,
+                sandboxPolicy.path("policyRevision").asLong()
+        );
+
+        assertEquals(
+                10000.0,
+                sandboxPolicy.path(
+                        "maximumAdditionalDistanceMeters"
+                ).asDouble()
+        );
+
+        assertEquals(
+                0.0,
+                sandboxPolicy.path(
+                        "maximumEmptyTransferDistanceMeters"
+                ).asDouble()
+        );
+
+        // Verify independent physical database ownership.
+
+        assertEquals(
+                1,
+                countGeographicPolicies(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countGeographicPolicies(
+                        sandboxAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                1,
+                countGeographicPolicies(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countGeographicPolicies(
+                        persistentAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        // Another authenticated user cannot access the workspace.
+
+        assertPolicyAccessDenied(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        sandboxPath,
+                        null,
+                        null
+                )
+        );
+
+        assertPolicyAccessDenied(
+                send(
+                        clientB,
+                        fixtureB,
+                        "PUT",
+                        sandboxPath,
+                        csrfB,
+                        sandboxRequest
+                )
+        );
+
+        // Termination immediately revokes operational access.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfA,
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATING"
+        );
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxPath,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        sandboxPath,
+                        csrfA,
+                        sandboxRequest
+                ),
+                403
+        );
+
+        // Execute actual protected sandbox lifecycle cleanup.
+
+        var maintenance = maintenanceService.execute(
+                100,
+                1000
+        );
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                sandboxOrganizationId
+        );
+
+        assertEquals(
+                0,
+                countGeographicPolicies(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        // Persistent policy remains intact after sandbox cleanup.
+
+        HttpResponse<String> persistentAfterCleanup = send(
+                clientA,
+                fixtureA,
+                "GET",
+                persistentPath,
+                null,
+                null
+        );
+
+        expectStatus(
+                persistentAfterCleanup,
+                200
+        );
+
+        JsonNode retainedPolicy =
+                objectMapper.readTree(
+                        persistentAfterCleanup.body()
+                );
+
+        assertEquals(
+                1L,
+                retainedPolicy.path("policyRevision").asLong()
+        );
+
+        assertEquals(
+                5000.0,
+                retainedPolicy.path(
+                        "maximumAdditionalDistanceMeters"
+                ).asDouble()
+        );
+    }
+
+    private int countGeographicPolicies(
+            JdbcTemplate template,
+            UUID organizationId
+    ) {
+
+        return template.queryForObject("""
+                SELECT COUNT(*)
+                FROM public.geographic_compatibility_policies
+                WHERE organization_id = ?
+                """,
+                Integer.class,
+                organizationId
+        );
+    }
+
+    private void assertPolicyAccessDenied(
+            HttpResponse<String> response
+    ) {
+
+        assertTrue(
+                response.statusCode() == 403
+                        || response.statusCode() == 404,
+                "Expected access denial, received "
+                        + response.statusCode()
+                        + ": "
+                        + response.body()
+        );
+    }
+
+    @Test
     void persistentAndSandboxCargoRemainPhysicallyIsolated()
             throws Exception {
 
@@ -6911,6 +7886,13 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         cleanupUser(userB);
 
         if (organizationId != null) {
+
+            persistentAdmin.update("""
+                    DELETE FROM public.geographic_compatibility_policies
+                    WHERE organization_id = ?
+                    """,
+                    organizationId
+            );
 
             OrganizationTestFixture
                     .deleteOperationalFixtures(

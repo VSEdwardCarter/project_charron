@@ -4,6 +4,7 @@ import com.charron.api.security.authentication.domain.AuthenticationSessionIdent
 import com.charron.api.security.authentication.domain.CharronPrincipal;
 import com.charron.api.security.authentication.infrastructure.AuthenticationSessionBinding;
 import com.charron.api.security.organization.application.OrganizationAuthorizationService;
+import com.charron.api.security.organization.domain.OrganizationPermission;
 import com.charron.api.security.organization.domain.OrganizationRole;
 import com.charron.api.security.sandbox.application.SandboxLifecycleService;
 import com.charron.api.security.sandbox.domain.SandboxAuthorizationContext;
@@ -276,14 +277,26 @@ public final class TenantContextFilter
         OrganizationRole role =
                 OrganizationRole.OPERATOR;
 
+        var permissions =
+                OrganizationAuthorizationService
+                        .permissionsForRole(role);
+
+        // An authorized sandbox user may configure their own
+        // temporary geographic compatibility policy without
+        // receiving persistent organization administration rights.
+
+        permissions.add(
+                OrganizationPermission
+                        .MANAGE_GEOGRAPHIC_COMPATIBILITY_POLICY
+        );
+
         TenantContext context =
                 new TenantContext(
                         authorization.syntheticUserId(),
                         authorization.syntheticOrganizationId(),
                         authorization.syntheticMembershipId(),
                         role,
-                        OrganizationAuthorizationService
-                                .permissionsForRole(role),
+                        permissions,
                         ExecutionMode.SANDBOX
                 );
 

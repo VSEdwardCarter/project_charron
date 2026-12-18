@@ -1061,6 +1061,12 @@
                           sandbox !== null ||
                           organization?.permissions.includes('MANAGE_LOCATIONS') === true
                       }
+                      canManageGeographicPolicy={
+                          sandbox !== null ||
+                          organization?.permissions.includes(
+                              'MANAGE_GEOGRAPHIC_COMPATIBILITY_POLICY'
+                          ) === true
+                      }
               />
             {/key}
 

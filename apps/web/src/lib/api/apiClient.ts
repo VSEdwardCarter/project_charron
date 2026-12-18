@@ -142,7 +142,7 @@ export class ApiClient {
             /^\/api\/spatial-demand(?:\?|$)/.test(path)
 
         const transportManagementRequest =
-            /^\/api\/(locations|shipments)(?:\/|$|\?)/.test(path)
+            /^\/api\/(locations|shipments|geographic-compatibility-policy)(?:\/|$|\?)/.test(path)
 
         const operationalRequest =
             syntheticPopulationRequest ||
