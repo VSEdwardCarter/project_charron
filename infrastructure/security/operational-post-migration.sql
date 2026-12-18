@@ -117,6 +117,17 @@ REVOKE DELETE ON TABLE
     public.geographic_compatibility_policies
     FROM :"runtime_user";
 
+-- Organization and location handling duration profiles.
+-- Runtime deletion is not permitted.
+
+GRANT SELECT, INSERT, UPDATE ON TABLE
+    public.handling_duration_profiles
+    TO :"runtime_user";
+
+REVOKE DELETE, TRUNCATE ON TABLE
+    public.handling_duration_profiles
+    FROM :"runtime_user";
+
 -- Shared geographic reference data is read-only.
 
 GRANT SELECT ON TABLE

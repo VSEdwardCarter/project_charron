@@ -290,6 +290,14 @@ public final class TenantContextFilter
                         .MANAGE_GEOGRAPHIC_COMPATIBILITY_POLICY
         );
 
+        // Sandbox users may configure handling expectations
+        // within their own temporary operational workspace.
+
+        permissions.add(
+                OrganizationPermission
+                        .MANAGE_HANDLING_DURATION_PROFILES
+        );
+
         TenantContext context =
                 new TenantContext(
                         authorization.syntheticUserId(),

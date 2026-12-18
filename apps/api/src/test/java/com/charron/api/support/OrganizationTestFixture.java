@@ -34,6 +34,7 @@ public final class OrganizationTestFixture {
                     "shipment_cargo",
                     "shipments",
                     "cargo",
+                    "handling_duration_profiles",
                     "operational_locations"
             );
 

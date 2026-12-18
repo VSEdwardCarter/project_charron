@@ -1,6 +1,7 @@
 package com.charron.api.security.tenant.infrastructure;
 
 import com.charron.api.support.SandboxWorkspaceTestFixture;
+import com.charron.api.support.OrganizationTestFixture;
 import com.charron.api.security.organization.domain.OrganizationRole;
 import com.charron.api.security.tenant.application.TenantContextHolder;
 import com.charron.api.security.tenant.domain.ExecutionMode;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -807,6 +809,457 @@ class RuntimeSandboxDatabaseRoutingTest {
         // Admission must fail independently of cleanup.
 
         assertSandboxAdmissionDenied(sandboxContext);
+    }
+
+    @Test
+    void sandboxTerminationRemovesHandlingProfilesAndPreservesPersistentData() {
+
+        JdbcTemplate sandboxAdmin =
+                handlingProfileTestAdmin(SANDBOX_DATABASE);
+
+        JdbcTemplate persistentAdmin =
+                handlingProfileTestAdmin(PERSISTENT_DATABASE);
+
+        UUID persistentOrganizationId =
+                OrganizationTestFixture.create(persistentAdmin);
+
+        UUID sandboxOrganizationId =
+                sandboxContext.organizationId();
+
+        UUID sandboxLocationId = UUID.randomUUID();
+
+        UUID defaultProfileId = UUID.randomUUID();
+
+        UUID locationProfileId = UUID.randomUUID();
+
+        try {
+
+            // Deliberately reuse the default profile identifier
+            // in both physical databases.
+
+            assertEquals(
+
+                    1,
+
+                    persistentAdmin.update("""
+
+                            INSERT INTO public.handling_duration_profiles (
+                                id,
+                                organization_id,
+                                loading_minimum_seconds,
+                                loading_maximum_seconds
+                            )
+                            VALUES (?, ?, 2400, 3600)
+
+                            """,
+
+                            defaultProfileId,
+
+                            persistentOrganizationId
+                    )
+            );
+
+            TenantContextHolder.establish(
+
+                    sandboxContext,
+
+                    sandboxWorkspace.authorization()
+            );
+
+            try {
+
+                transaction().executeWithoutResult(status -> {
+
+                    assertEquals(
+
+                            SANDBOX_DATABASE,
+
+                            databaseName(operationalJdbc)
+                    );
+
+                    assertEquals(
+
+                            SANDBOX_RUNTIME_USER,
+
+                            databaseUser(operationalJdbc)
+                    );
+
+                    // Create the location through the actual
+                    // restricted sandbox runtime.
+
+                    assertEquals(
+
+                            1,
+
+                            operationalJdbc.update("""
+
+                                    INSERT INTO public.operational_locations (
+                                        id,
+                                        organization_id,
+                                        name,
+                                        location_type,
+                                        country_code,
+                                        latitude,
+                                        longitude,
+                                        coordinate_source
+                                    )
+                                    VALUES (
+                                        ?, ?,
+                                        'Handling Profile Test Location',
+                                        'WAREHOUSE',
+                                        'US',
+                                        39.7,
+                                        -104.9,
+                                        'USER_PROVIDED'
+                                    )
+
+                                    """,
+
+                                    sandboxLocationId,
+
+                                    sandboxOrganizationId
+                            )
+                    );
+
+                    // Organization-wide sandbox profile.
+
+                    assertEquals(
+
+                            1,
+
+                            operationalJdbc.update("""
+
+                                    INSERT INTO
+                                        public.handling_duration_profiles (
+                                            id,
+                                            organization_id,
+                                            loading_minimum_seconds,
+                                            loading_maximum_seconds
+                                        )
+                                    VALUES (?, ?, 1200, 1800)
+
+                                    """,
+
+                                    defaultProfileId,
+
+                                    sandboxOrganizationId
+                            )
+                    );
+
+                    // Location-specific sandbox profile.
+
+                    assertEquals(
+
+                            1,
+
+                            operationalJdbc.update("""
+
+                                    INSERT INTO
+                                        public.handling_duration_profiles (
+                                            id,
+                                            organization_id,
+                                            location_id,
+                                            loading_minimum_seconds,
+                                            loading_maximum_seconds
+                                        )
+                                    VALUES (?, ?, ?, 1800, 2700)
+
+                                    """,
+
+                                    locationProfileId,
+
+                                    sandboxOrganizationId,
+
+                                    sandboxLocationId
+                            )
+                    );
+
+                    assertEquals(
+
+                            2,
+
+                            handlingProfileCount(
+
+                                    operationalJdbc,
+
+                                    sandboxOrganizationId
+                            )
+                    );
+                });
+
+            } finally {
+
+                TenantContextHolder.clear();
+            }
+
+            // Verify that the sandbox writes were committed
+            // to their intended physical database.
+
+            assertEquals(
+
+                    2,
+
+                    handlingProfileCount(
+
+                            sandboxAdmin,
+
+                            sandboxOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    0,
+
+                    handlingProfileCount(
+
+                            persistentAdmin,
+
+                            sandboxOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    1,
+
+                    handlingProfileCount(
+
+                            persistentAdmin,
+
+                            persistentOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    0,
+
+                    handlingProfileCount(
+
+                            sandboxAdmin,
+
+                            persistentOrganizationId
+                    )
+            );
+
+            // Execute the controlled lifecycle operation.
+
+            sandboxWorkspace.close();
+
+            // Administrative verification of physical deletion.
+
+            assertEquals(
+
+                    0,
+
+                    handlingProfileCount(
+
+                            sandboxAdmin,
+
+                            sandboxOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    0,
+
+                    sandboxAdmin.queryForObject("""
+
+                            SELECT COUNT(*)::integer
+                            FROM public.operational_locations
+                            WHERE id = ?
+                              AND organization_id = ?
+
+                            """,
+
+                            Integer.class,
+
+                            sandboxLocationId,
+
+                            sandboxOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    0,
+
+                    sandboxAdmin.queryForObject("""
+
+                            SELECT COUNT(*)::integer
+                            FROM public.organizations
+                            WHERE id = ?
+
+                            """,
+
+                            Integer.class,
+
+                            sandboxOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    0,
+
+                    sandboxAdmin.queryForObject("""
+
+                            SELECT COUNT(*)::integer
+                            FROM public.sandbox_workspaces
+                            WHERE session_id = ?
+
+                            """,
+
+                            Integer.class,
+
+                            sandboxWorkspace.sessionId()
+                    )
+            );
+
+            // Persistent data must remain intact, even though
+            // the profile identifier was shared across databases.
+
+            assertEquals(
+
+                    1,
+
+                    handlingProfileCount(
+
+                            persistentAdmin,
+
+                            persistentOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    2400L,
+
+                    persistentAdmin.queryForObject("""
+
+                            SELECT loading_minimum_seconds
+                            FROM public.handling_duration_profiles
+                            WHERE id = ?
+                              AND organization_id = ?
+
+                            """,
+
+                            Long.class,
+
+                            defaultProfileId,
+
+                            persistentOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    3600L,
+
+                    persistentAdmin.queryForObject("""
+
+                            SELECT loading_maximum_seconds
+                            FROM public.handling_duration_profiles
+                            WHERE id = ?
+                              AND organization_id = ?
+
+                            """,
+
+                            Long.class,
+
+                            defaultProfileId,
+
+                            persistentOrganizationId
+                    )
+            );
+
+            assertSandboxAdmissionDenied(sandboxContext);
+
+        } finally {
+
+            TenantContextHolder.clear();
+
+            OrganizationTestFixture.deleteOperationalFixtures(
+
+                    persistentAdmin,
+
+                    persistentOrganizationId
+            );
+        }
+    }
+
+    private JdbcTemplate handlingProfileTestAdmin(
+            String database
+    ) {
+
+        assertTrue(
+
+                Set.of(
+
+                        PERSISTENT_DATABASE,
+
+                        SANDBOX_DATABASE
+
+                ).contains(database)
+        );
+
+        DriverManagerDataSource source =
+                new DriverManagerDataSource();
+
+        source.setUrl(
+
+                "jdbc:postgresql://127.0.0.1:5435/"
+
+                        + database
+
+                        + "?connectTimeout=5&socketTimeout=30"
+        );
+
+        source.setUsername("charron_test");
+
+        source.setPassword("charron_test_only");
+
+        JdbcTemplate admin = new JdbcTemplate(source);
+
+        assertEquals(
+
+                database,
+
+                databaseName(admin)
+        );
+
+        assertEquals(
+
+                "charron_test",
+
+                databaseUser(admin)
+        );
+
+        return admin;
+    }
+
+    private int handlingProfileCount(
+
+            JdbcTemplate template,
+
+            UUID organizationId
+
+    ) {
+
+        return template.queryForObject("""
+
+                SELECT COUNT(*)::integer
+                FROM public.handling_duration_profiles
+                WHERE organization_id = ?
+
+                """,
+
+                Integer.class,
+
+                organizationId
+        );
     }
 
     @Test

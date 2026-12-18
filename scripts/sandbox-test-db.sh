@@ -164,10 +164,10 @@ BEGIN
           AND c.relkind = 'r'
           AND c.relrowsecurity
           AND c.relforcerowsecurity
-    ) <> 23 THEN
+    ) <> 24 THEN
 
         RAISE EXCEPTION
-            'Expected 23 forced RLS tables';
+            'Expected 24 forced RLS tables';
 
     END IF;
 
@@ -211,6 +211,49 @@ BEGIN
 
         RAISE EXCEPTION
             'Unexpected geographic policy runtime privileges';
+
+    END IF;
+
+    -- Handling duration profile security.
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_class
+        WHERE oid =
+            'public.handling_duration_profiles'::regclass
+          AND relrowsecurity
+          AND relforcerowsecurity
+    ) THEN
+
+        RAISE EXCEPTION
+            'Handling profiles require forced RLS';
+
+    END IF;
+
+    IF NOT has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.handling_duration_profiles',
+        'SELECT'
+    ) OR NOT has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.handling_duration_profiles',
+        'INSERT'
+    ) OR NOT has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.handling_duration_profiles',
+        'UPDATE'
+    ) OR has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.handling_duration_profiles',
+        'DELETE'
+    ) OR has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.handling_duration_profiles',
+        'TRUNCATE'
+    ) THEN
+
+        RAISE EXCEPTION
+            'Unexpected handling profile runtime privileges';
 
     END IF;
 

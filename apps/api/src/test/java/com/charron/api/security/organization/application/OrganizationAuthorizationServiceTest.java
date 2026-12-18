@@ -26,6 +26,42 @@ import static org.mockito.Mockito.*;
 
 class OrganizationAuthorizationServiceTest {
 
+    @org.junit.jupiter.api.Test
+    void handlingProfileManagementRequiresAdministrativeAuthority() {
+
+        var permission =
+                OrganizationPermission.MANAGE_HANDLING_DURATION_PROFILES;
+
+        org.junit.jupiter.api.Assertions.assertTrue(
+
+                OrganizationAuthorizationService.permissionsForRole(
+                        OrganizationRole.OWNER
+                ).contains(permission)
+        );
+
+        org.junit.jupiter.api.Assertions.assertTrue(
+
+                OrganizationAuthorizationService.permissionsForRole(
+                        OrganizationRole.ADMIN
+                ).contains(permission)
+        );
+
+        org.junit.jupiter.api.Assertions.assertFalse(
+
+                OrganizationAuthorizationService.permissionsForRole(
+                        OrganizationRole.OPERATOR
+                ).contains(permission)
+        );
+
+        org.junit.jupiter.api.Assertions.assertFalse(
+
+                OrganizationAuthorizationService.permissionsForRole(
+                        OrganizationRole.VIEWER
+                ).contains(permission)
+        );
+    }
+
+
     private OrganizationCreationAuthorizationRepository
             creationAuthorizationRepository;
 
@@ -337,6 +373,7 @@ class OrganizationAuthorizationServiceTest {
                 OrganizationPermission.MANAGE_SHIPMENTS,
                 OrganizationPermission.MANAGE_LOCATIONS,
                 OrganizationPermission.MANAGE_GEOGRAPHIC_COMPATIBILITY_POLICY,
+                OrganizationPermission.MANAGE_HANDLING_DURATION_PROFILES,
                 OrganizationPermission.MANAGE_MOVEMENTS,
                 OrganizationPermission.MANAGE_LOADING_PLANS,
                 OrganizationPermission.ISSUE_MANIFESTS,
@@ -354,6 +391,7 @@ class OrganizationAuthorizationServiceTest {
                 OrganizationPermission.MANAGE_SHIPMENTS,
                 OrganizationPermission.MANAGE_LOCATIONS,
                 OrganizationPermission.MANAGE_GEOGRAPHIC_COMPATIBILITY_POLICY,
+                OrganizationPermission.MANAGE_HANDLING_DURATION_PROFILES,
                 OrganizationPermission.MANAGE_MOVEMENTS,
                 OrganizationPermission.MANAGE_LOADING_PLANS,
                 OrganizationPermission.ISSUE_MANIFESTS,

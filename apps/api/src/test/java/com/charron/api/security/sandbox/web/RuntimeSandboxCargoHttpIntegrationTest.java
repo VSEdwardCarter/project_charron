@@ -1122,6 +1122,783 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         );
     }
 
+
+    // ========================================================
+    // Handling duration profile HTTP integration
+    // ========================================================
+
+    @Test
+    void handlingProfilesRespectSecurityAndSandboxLifecycle()
+            throws Exception {
+
+        String persistentPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/handling-duration-profile";
+
+        UUID persistentLocation = createShipmentLocation(
+                persistentAdmin,
+                organizationId
+        );
+
+        String persistentLocationPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/locations/"
+                        + persistentLocation
+                        + "/handling-duration-profile";
+
+        // Missing profiles must not contain invented estimates.
+
+        JsonNode initial = expectJson(
+                send(clientA, fixtureA, "GET",
+                        persistentPath, null, null),
+                200
+        );
+
+        assertEquals(0L, initial.path("profileRevision").asLong());
+
+        assertFalse(initial.path("persisted").asBoolean());
+
+        assertFalse(initial.path("configured").asBoolean());
+
+        assertFalse(initial.hasNonNull("loading"));
+
+        JsonNode initialLocation = expectJson(
+                send(clientA, fixtureA, "GET",
+                        persistentLocationPath, null, null),
+                200
+        );
+
+        assertEquals(
+                persistentLocation.toString(),
+                initialLocation.path("locationId").asText()
+        );
+
+        assertEquals(
+                0L,
+                initialLocation.path("profileRevision").asLong()
+        );
+
+        assertFalse(
+                initialLocation.path("persisted").asBoolean()
+        );
+
+        // Configuration changes require CSRF protection.
+
+        String defaultRequest =
+                handlingProfileRequest(0, 1800, 2700);
+
+        expectStatus(
+                send(clientA, fixtureA, "PUT",
+                        persistentPath, null, defaultRequest),
+                403
+        );
+
+        assertEquals(
+                0,
+                countHandlingProfiles(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        // Invalid and incomplete configurations must be rejected.
+
+        expectStatus(
+                send(clientA, fixtureA, "PUT",
+                        persistentPath, csrfA,
+                        handlingProfileRequest(0, 2700, 1800)),
+                400
+        );
+
+        String fractionalRequest = """
+                {
+                    "expectedProfileRevision": 0,
+                    "loading": {
+                        "minimumSeconds": 30.5,
+                        "maximumSeconds": 60
+                    }
+                }
+                """;
+
+        expectStatus(
+                send(clientA, fixtureA, "PUT",
+                        persistentPath, csrfA, fractionalRequest),
+                400
+        );
+
+        expectStatus(
+                send(clientA, fixtureA, "PUT",
+                        persistentPath, csrfA, "{}"),
+                400
+        );
+
+        assertEquals(
+                0,
+                countHandlingProfiles(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        // Save the organization default.
+
+        JsonNode persistentDefault = expectJson(
+                send(clientA, fixtureA, "PUT",
+                        persistentPath, csrfA, defaultRequest),
+                200
+        );
+
+        assertHandlingProfile(
+                persistentDefault,
+                1,
+                1800,
+                2700
+        );
+
+        // Persist an independent location override.
+
+        JsonNode persistentOverride = expectJson(
+                send(clientA, fixtureA, "PUT",
+                        persistentLocationPath, csrfA,
+                        handlingProfileRequest(0, 600, 1200)),
+                200
+        );
+
+        assertHandlingProfile(
+                persistentOverride,
+                1,
+                600,
+                1200
+        );
+
+        assertNotEquals(
+                persistentDefault.path("profileId").asText(),
+                persistentOverride.path("profileId").asText()
+        );
+
+        assertEquals(
+                persistentLocation.toString(),
+                persistentOverride.path("locationId").asText()
+        );
+
+        // Updating one scope must not change the other.
+
+        JsonNode revisedOverride = expectJson(
+                send(clientA, fixtureA, "PUT",
+                        persistentLocationPath, csrfA,
+                        handlingProfileRequest(1, 0, 900)),
+                200
+        );
+
+        assertHandlingProfile(
+                revisedOverride,
+                2,
+                0,
+                900
+        );
+
+        assertEquals(
+                persistentOverride.path("profileId").asText(),
+                revisedOverride.path("profileId").asText()
+        );
+
+        assertEquals(
+                persistentDefault,
+                expectJson(
+                        send(clientA, fixtureA, "GET",
+                                persistentPath, null, null),
+                        200
+                )
+        );
+
+        // Stale revisions must produce meaningful conflicts.
+
+        JsonNode conflict = expectJson(
+                send(clientA, fixtureA, "PUT",
+                        persistentLocationPath, csrfA,
+                        handlingProfileRequest(1, 1200, 1800)),
+                409
+        );
+
+        assertEquals(
+                "HANDLING_PROFILE_REVISION_CHANGED",
+                conflict.path("code").asText()
+        );
+
+        assertTrue(
+                conflict.path("refreshRequired").asBoolean()
+        );
+
+        assertFalse(
+                conflict.path("retryable").asBoolean(true)
+        );
+
+        // A missing location is not an unconfigured profile.
+
+        String missingLocationPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/locations/"
+                        + UUID.randomUUID()
+                        + "/handling-duration-profile";
+
+        expectStatus(
+                send(clientA, fixtureA, "GET",
+                        missingLocationPath, null, null),
+                404
+        );
+
+        expectStatus(
+                send(clientA, fixtureA, "PUT",
+                        missingLocationPath, csrfA,
+                        defaultRequest),
+                404
+        );
+
+        // Another organization's location must be inaccessible.
+
+        UUID otherOrganization =
+                OrganizationTestFixture.create(persistentAdmin);
+
+        try {
+
+            UUID otherLocation = createShipmentLocation(
+                    persistentAdmin,
+                    otherOrganization
+            );
+
+            String otherLocationPath =
+                    "/api/organizations/"
+                            + organizationId
+                            + "/locations/"
+                            + otherLocation
+                            + "/handling-duration-profile";
+
+            expectStatus(
+                    send(clientA, fixtureA, "GET",
+                            otherLocationPath, null, null),
+                    404
+            );
+
+            expectStatus(
+                    send(clientA, fixtureA, "PUT",
+                            otherLocationPath, csrfA,
+                            defaultRequest),
+                    404
+            );
+
+        } finally {
+
+            OrganizationTestFixture.deleteOperationalFixtures(
+                    persistentAdmin,
+                    otherOrganization
+            );
+        }
+
+        // User B has no persistent organization membership.
+
+        for (String path : java.util.List.of(
+                persistentPath,
+                persistentLocationPath
+        )) {
+
+            assertPolicyAccessDenied(
+                    send(clientB, fixtureB, "GET",
+                            path, null, null)
+            );
+
+            assertPolicyAccessDenied(
+                    send(clientB, fixtureB, "PUT",
+                            path, csrfB, defaultRequest)
+            );
+        }
+
+        // Establish a real authorized sandbox workspace.
+
+        UUID sessionId = createWorkspace();
+
+        UUID sandboxOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        UUID sandboxLocation = createShipmentLocation(
+                sandboxAdmin,
+                sandboxOrganizationId
+        );
+
+        String sandboxPath =
+                workspacePath(sessionId)
+                        + "/operations/handling-duration-profile";
+
+        String sandboxLocationPath =
+                workspacePath(sessionId)
+                        + "/operations/locations/"
+                        + sandboxLocation
+                        + "/handling-duration-profile";
+
+        JsonNode sandboxInitial = expectJson(
+                send(clientA, fixtureA, "GET",
+                        sandboxPath, null, null),
+                200
+        );
+
+        assertEquals(
+                0L,
+                sandboxInitial.path("profileRevision").asLong()
+        );
+
+        assertFalse(
+                sandboxInitial.path("persisted").asBoolean()
+        );
+
+        // Sandbox modifications require CSRF protection too.
+
+        expectStatus(
+                send(clientA, fixtureA, "PUT",
+                        sandboxPath, null, defaultRequest),
+                403
+        );
+
+        JsonNode sandboxDefault = expectJson(
+                send(clientA, fixtureA, "PUT",
+                        sandboxPath, csrfA,
+                        handlingProfileRequest(0, 3600, 5400)),
+                200
+        );
+
+        assertHandlingProfile(
+                sandboxDefault,
+                1,
+                3600,
+                5400
+        );
+
+        JsonNode sandboxOverride = expectJson(
+                send(clientA, fixtureA, "PUT",
+                        sandboxLocationPath, csrfA,
+                        handlingProfileRequest(0, 120, 600)),
+                200
+        );
+
+        assertHandlingProfile(
+                sandboxOverride,
+                1,
+                120,
+                600
+        );
+
+        // Persistent locations cannot be resolved inside a sandbox.
+
+        String inaccessibleSandboxLocation =
+                workspacePath(sessionId)
+                        + "/operations/locations/"
+                        + persistentLocation
+                        + "/handling-duration-profile";
+
+        expectStatus(
+                send(clientA, fixtureA, "GET",
+                        inaccessibleSandboxLocation, null, null),
+                404
+        );
+
+        // Verify physical database separation.
+
+        assertEquals(
+                2,
+                countHandlingProfiles(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countHandlingProfiles(
+                        sandboxAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                2,
+                countHandlingProfiles(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countHandlingProfiles(
+                        persistentAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        // Another user cannot access either sandbox profile.
+
+        for (String path : java.util.List.of(
+                sandboxPath,
+                sandboxLocationPath
+        )) {
+
+            assertPolicyAccessDenied(
+                    send(clientB, fixtureB, "GET",
+                            path, null, null)
+            );
+
+            assertPolicyAccessDenied(
+                    send(clientB, fixtureB, "PUT",
+                            path, csrfB, defaultRequest)
+            );
+        }
+
+        // Termination must immediately revoke operational access.
+
+        expectStatus(
+                send(clientA, fixtureA, "DELETE",
+                        workspacePath(sessionId), csrfA, null),
+                202
+        );
+
+        assertSessionStatus(sessionId, "TERMINATING");
+
+        for (String path : java.util.List.of(
+                sandboxPath,
+                sandboxLocationPath
+        )) {
+
+            expectStatus(
+                    send(clientA, fixtureA, "GET",
+                            path, null, null),
+                    403
+            );
+
+            expectStatus(
+                    send(clientA, fixtureA, "PUT",
+                            path, csrfA, defaultRequest),
+                    403
+            );
+        }
+
+        // Execute protected workspace cleanup.
+
+        var maintenance = maintenanceService.execute(
+                100,
+                1000
+        );
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(sessionId, "TERMINATED");
+
+        assertWorkspaceRemoved(
+                sessionId,
+                sandboxOrganizationId
+        );
+
+        assertEquals(
+                0,
+                countHandlingProfiles(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        // Persistent configuration and revisions remain identical.
+
+        assertEquals(
+                persistentDefault,
+                expectJson(
+                        send(clientA, fixtureA, "GET",
+                                persistentPath, null, null),
+                        200
+                )
+        );
+
+        assertEquals(
+                revisedOverride,
+                expectJson(
+                        send(clientA, fixtureA, "GET",
+                                persistentLocationPath, null, null),
+                        200
+                )
+        );
+
+        // Clearing a persisted profile does not delete its identity.
+
+        String clearRequest = """
+                {
+                    "expectedProfileRevision": 2
+                }
+                """;
+
+        JsonNode cleared = expectJson(
+                send(clientA, fixtureA, "PUT",
+                        persistentLocationPath, csrfA, clearRequest),
+                200
+        );
+
+        assertEquals(
+                3L,
+                cleared.path("profileRevision").asLong()
+        );
+
+        assertTrue(cleared.path("persisted").asBoolean());
+
+        assertFalse(cleared.path("configured").asBoolean());
+
+        assertFalse(cleared.hasNonNull("loading"));
+
+        assertEquals(
+                revisedOverride.path("profileId").asText(),
+                cleared.path("profileId").asText()
+        );
+
+        assertEquals(
+                2,
+                countHandlingProfiles(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+    }
+
+    @Test
+    void administratorCanConfigureHandlingProfiles()
+            throws Exception {
+
+        assertHandlingProfileRole("ADMIN", true);
+    }
+
+    @Test
+    void operatorCanReadButCannotConfigureHandlingProfiles()
+            throws Exception {
+
+        assertHandlingProfileRole("OPERATOR", false);
+    }
+
+    @Test
+    void viewerCanReadButCannotConfigureHandlingProfiles()
+            throws Exception {
+
+        assertHandlingProfileRole("VIEWER", false);
+    }
+
+    // ========================================================
+    // Role authorization and profile assertions
+    // ========================================================
+
+    private void assertHandlingProfileRole(
+
+            String role,
+
+            boolean canManage
+
+    ) throws Exception {
+
+        assertEquals(
+                1,
+                persistentAdmin.update("""
+                        INSERT INTO public.organization_memberships (
+                            id,
+                            organization_id,
+                            user_id,
+                            role,
+                            status,
+                            joined_at,
+                            updated_at
+                        )
+                        VALUES (
+                            ?, ?, ?, ?, 'ACTIVE',
+                            CURRENT_TIMESTAMP,
+                            CURRENT_TIMESTAMP
+                        )
+                        """,
+                        UUID.randomUUID(),
+                        organizationId,
+                        userB,
+                        role
+                )
+        );
+
+        UUID location = createShipmentLocation(
+                persistentAdmin,
+                organizationId
+        );
+
+        String defaultPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/handling-duration-profile";
+
+        String locationPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/locations/"
+                        + location
+                        + "/handling-duration-profile";
+
+        for (String path : java.util.List.of(
+                defaultPath,
+                locationPath
+        )) {
+
+            JsonNode initial = expectJson(
+                    send(clientB, fixtureB, "GET",
+                            path, null, null),
+                    200
+            );
+
+            assertEquals(
+                    0L,
+                    initial.path("profileRevision").asLong()
+            );
+
+            assertFalse(
+                    initial.path("persisted").asBoolean()
+            );
+
+            HttpResponse<String> modification = send(
+                    clientB,
+                    fixtureB,
+                    "PUT",
+                    path,
+                    csrfB,
+                    handlingProfileRequest(0, 300, 600)
+            );
+
+            if (canManage) {
+
+                assertHandlingProfile(
+                        expectJson(modification, 200),
+                        1,
+                        300,
+                        600
+                );
+
+            } else {
+
+                expectStatus(modification, 403);
+
+                JsonNode unchanged = expectJson(
+                        send(clientB, fixtureB, "GET",
+                                path, null, null),
+                        200
+                );
+
+                assertEquals(initial, unchanged);
+            }
+        }
+
+        assertEquals(
+                canManage ? 2 : 0,
+                countHandlingProfiles(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+    }
+
+    private void assertHandlingProfile(
+
+            JsonNode profile,
+
+            long revision,
+
+            long minimumSeconds,
+
+            long maximumSeconds
+
+    ) {
+
+        assertTrue(profile.hasNonNull("profileId"));
+
+        assertEquals(
+                revision,
+                profile.path("profileRevision").asLong()
+        );
+
+        assertTrue(profile.path("persisted").asBoolean());
+
+        assertTrue(profile.path("configured").asBoolean());
+
+        assertTrue(profile.path("loading").isObject());
+
+        assertTrue(
+                profile.path("loading")
+                        .path("minimumSeconds")
+                        .isIntegralNumber()
+        );
+
+        assertTrue(
+                profile.path("loading")
+                        .path("maximumSeconds")
+                        .isIntegralNumber()
+        );
+
+        assertEquals(
+                minimumSeconds,
+                profile.path("loading")
+                        .path("minimumSeconds")
+                        .asLong()
+        );
+
+        assertEquals(
+                maximumSeconds,
+                profile.path("loading")
+                        .path("maximumSeconds")
+                        .asLong()
+        );
+    }
+
+    private String handlingProfileRequest(
+
+            long revision,
+
+            long minimumSeconds,
+
+            long maximumSeconds
+
+    ) {
+
+        return """
+                {
+                    "expectedProfileRevision": %d,
+                    "loading": {
+                        "minimumSeconds": %d,
+                        "maximumSeconds": %d
+                    }
+                }
+                """.formatted(
+                        revision,
+                        minimumSeconds,
+                        maximumSeconds
+                );
+    }
+
+    private int countHandlingProfiles(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId
+
+    ) {
+
+        return template.queryForObject("""
+                SELECT COUNT(*)
+                FROM public.handling_duration_profiles
+                WHERE organization_id = ?
+                """,
+                Integer.class,
+                ownerOrganizationId
+        );
+    }
+
     private int countGeographicPolicies(
             JdbcTemplate template,
             UUID organizationId
