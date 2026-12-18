@@ -1072,6 +1072,12 @@
                               'MANAGE_GEOGRAPHIC_COMPATIBILITY_POLICY'
                           ) === true
                       }
+                      canManageHandlingProfiles={
+                          sandbox !== null ||
+                          organization?.permissions.includes(
+                              'MANAGE_HANDLING_DURATION_PROFILES'
+                          ) === true
+                      }
               />
             {/key}
 

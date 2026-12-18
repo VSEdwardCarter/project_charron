@@ -8,6 +8,7 @@
         canManageShipments: boolean
         canManageLocations: boolean
         canManageGeographicPolicy: boolean
+        canManageHandlingProfiles: boolean
     }
 
     type TransportSection =
@@ -18,7 +19,8 @@
     let {
         canManageShipments,
         canManageLocations,
-        canManageGeographicPolicy
+        canManageGeographicPolicy,
+        canManageHandlingProfiles
     }: Props = $props()
 
     let activeSection =
@@ -83,6 +85,7 @@
 
         <LocationsPage
                 canManage={canManageLocations}
+                canManageHandlingProfiles={canManageHandlingProfiles}
         />
 
     {:else if activeSection === 'geographic-compatibility'}
