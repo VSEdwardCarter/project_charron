@@ -6,9 +6,17 @@
     } from '../../auth/session'
 
     import CharronBrand from '../branding/CharronBrand.svelte'
+    import MobileNavigation from './MobileNavigation.svelte'
+
+    import type {
+        Section
+    } from '../../navigation/sections'
 
     interface Props {
         session: Session
+        activeSection: Section
+        onNavigate: (section: Section) => void
+        navigationEnabled: boolean
         organization: OrganizationAccess | null
         sandbox: SandboxWorkspace | null
         onExitSandbox: () => void
@@ -20,6 +28,9 @@
 
     let {
         session,
+        activeSection,
+        onNavigate,
+        navigationEnabled,
         organization,
         sandbox,
         onExitSandbox,
@@ -31,15 +42,30 @@
 </script>
 
 <header
-        class="flex h-16 items-center justify-between
+        class="flex flex-wrap items-center justify-between gap-3
            border-b border-border-default
-           bg-surface-panel px-6"
+           bg-surface-panel px-3 py-3
+           lg:h-16 lg:flex-nowrap lg:px-6 lg:py-0"
 >
-    <CharronBrand size="sm" />
+    <div class="flex min-w-0 items-center gap-3">
 
-    <div class="flex items-center gap-4">
+        {#if navigationEnabled}
 
-        <div class="hidden text-right sm:block">
+            <MobileNavigation
+                {activeSection}
+                {onNavigate}
+            />
+
+        {/if}
+
+        <CharronBrand size="sm" />
+
+    </div>
+
+    <div class="flex w-full flex-wrap items-center gap-2
+                lg:w-auto lg:flex-nowrap lg:gap-4">
+
+        <div class="hidden text-right lg:block">
             <p class="text-sm font-medium text-content-primary">
                 {session.displayName}
             </p>
@@ -85,7 +111,7 @@
 
         <select
                 id="active-organization"
-                class="max-w-56 rounded-lg border border-border-strong
+                class="min-w-0 max-w-full rounded-lg border border-border-strong sm:max-w-56
                    bg-surface-base px-3 py-2 text-sm
                    text-content-primary
                    focus:border-action-primary focus:outline-none"

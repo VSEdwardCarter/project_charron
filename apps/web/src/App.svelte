@@ -815,6 +815,9 @@
 <div class="min-h-screen bg-surface-base text-content-primary">
   <Header
           {session}
+          {activeSection}
+          onNavigate={navigate}
+          navigationEnabled={!sandbox || (!exitingSandbox && !sandboxError)}
           {organization}
           {sandbox}
           {exitingSandbox}
@@ -827,8 +830,9 @@
   {#if sandbox}
     <div
             class="border-b border-amber-500/30
-               bg-amber-500/10 px-6 py-3
-               text-sm text-amber-200"
+               bg-amber-500/10 px-3 py-3
+               text-xs text-amber-200
+               sm:px-6 sm:text-sm"
     >
       You are exploring a temporary demonstration workspace.
       Do not enter sensitive or actual business information.
@@ -859,7 +863,7 @@
             onNavigate={navigate}
     />
 
-    <main class="min-w-0 flex-1 p-8">
+    <main class="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">
       <div
               class={activeSection === 'transport' ||
                      activeSection === 'movements' ||
@@ -868,7 +872,7 @@
                     : 'mx-auto max-w-6xl'}
       >
         {#if activeSection !== 'about'}
-          <h2 class="text-3xl font-semibold tracking-tight">
+          <h2 class="text-2xl font-semibold tracking-tight lg:text-3xl">
             {titles[activeSection]}
           </h2>
 
@@ -878,8 +882,9 @@
         {/if}
 
         <div
-                class="mt-8 rounded-xl border border-border-default
-                           bg-surface-panel p-6"
+                class="mt-4 rounded-xl border border-border-default
+                           bg-surface-panel p-3
+                           sm:p-4 lg:mt-8 lg:p-6"
         >
           {#if activeSection === 'overview'}
             <section class="space-y-4 pb-8">

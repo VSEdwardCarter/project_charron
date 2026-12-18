@@ -7,18 +7,20 @@
     interface Props {
         activeSection: Section
         onNavigate: (section: Section) => void
+        drawer?: boolean
     }
 
     let {
         activeSection,
-        onNavigate
+        onNavigate,
+        drawer = false
     }: Props = $props()
 </script>
 
 <aside
-        class="w-60 shrink-0
-        border-r border-border-default
-        bg-surface-panel p-4"
+        class={drawer
+            ? 'w-full bg-surface-panel p-4'
+            : 'hidden w-60 shrink-0 border-r border-border-default bg-surface-panel p-4 lg:block'}
 >
     <nav
             aria-label="Main navigation"
