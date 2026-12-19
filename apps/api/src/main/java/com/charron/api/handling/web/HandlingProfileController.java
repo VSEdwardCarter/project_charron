@@ -111,6 +111,61 @@ public class HandlingProfileController {
     }
 
     // ========================================================
+    // Effective handling profile retrieval
+    // ========================================================
+
+    @GetMapping(params = "view=effective")
+    public EffectiveHandlingProfileResponse getEffective(
+
+            @PathVariable(
+                    name = "organizationId",
+                    required = false
+            )
+            UUID requestedOrganizationId,
+
+            @PathVariable(
+                    name = "sessionId",
+                    required = false
+            )
+            UUID requestedSandboxSessionId,
+
+            @PathVariable(
+                    name = "locationId",
+                    required = false
+            )
+            UUID requestedLocationId,
+
+            @AuthenticationPrincipal
+            CharronPrincipal principal
+
+    ) {
+
+        UUID organizationId =
+                authorizationService.requirePermission(
+
+                        principal,
+
+                        requestedOrganizationId,
+
+                        requestedSandboxSessionId,
+
+                        OrganizationPermission.READ_OPERATIONAL_DATA
+                );
+
+        return EffectiveHandlingProfileResponse.from(
+
+                requestedLocationId,
+
+                service.getEffective(
+
+                        organizationId,
+
+                        Optional.ofNullable(requestedLocationId)
+                )
+        );
+    }
+
+    // ========================================================
     // Handling profile replacement
     // ========================================================
 

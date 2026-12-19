@@ -51,6 +51,32 @@ export interface HandlingDurationProfile
 }
 
 // ============================================================
+// Effective handling profile
+// ============================================================
+
+export interface EffectiveHandlingDuration
+    extends HandlingDurationRange {
+
+    source:
+        | 'ORGANIZATION_PROVIDED'
+        | 'CHARRON_ESTIMATED'
+        | 'HISTORICALLY_DERIVED'
+
+    resolutionLevel:
+        | 'LOCATION_SPECIFIC'
+        | 'ORGANIZATION_DEFAULT'
+        | 'FALLBACK'
+
+    basisReference: string
+}
+
+export type EffectiveHandlingDurationProfile =
+    Record<HandlingDurationActivity, EffectiveHandlingDuration>
+    & {
+        locationId: string | null
+    }
+
+// ============================================================
 // Full profile replacement request
 // ============================================================
 
@@ -99,6 +125,31 @@ export function getHandlingDurationProfile(
 
             fallbackMessage:
                 'Unable to retrieve handling duration profile'
+        }
+    )
+}
+
+// ============================================================
+// Effective profile retrieval
+// ============================================================
+
+export function getEffectiveHandlingDurationProfile(
+
+    locationId: string | null = null,
+
+    signal?: AbortSignal
+
+): Promise<EffectiveHandlingDurationProfile> {
+
+    return apiClient.get<EffectiveHandlingDurationProfile>(
+
+        `${profilePath(locationId)}?view=effective`,
+
+        {
+            signal,
+
+            fallbackMessage:
+                'Unable to retrieve effective handling durations'
         }
     )
 }

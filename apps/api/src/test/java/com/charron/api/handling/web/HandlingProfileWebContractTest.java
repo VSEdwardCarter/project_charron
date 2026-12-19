@@ -6,6 +6,10 @@ import com.charron.api.handling.application.HandlingProfileService;
 
 import com.charron.api.handling.domain.HandlingProfileConfiguration;
 import com.charron.api.handling.domain.HandlingProfileSnapshot;
+import com.charron.api.handling.domain.HandlingDurationProfile;
+import com.charron.api.handling.domain.HandlingDurationRangeEstimate;
+import com.charron.api.handling.domain.StopHandlingRangeEstimate;
+import com.charron.api.handling.domain.SystemHandlingDurationDefaults;
 
 import com.charron.api.handling.domain
         .StopHandlingDurationEstimate.Activity;
@@ -70,6 +74,213 @@ class HandlingProfileWebContractTest {
 
                 authorizationService
         );
+    }
+
+    // ========================================================
+    // Effective handling profile contract
+    // ========================================================
+
+    @Test
+    void effectiveOrganizationProfileRequiresReadPermission() {
+
+        when(authorizationService.requirePermission(
+
+                principal,
+                ORGANIZATION,
+                null,
+                OrganizationPermission.READ_OPERATIONAL_DATA
+
+        )).thenReturn(ORGANIZATION);
+
+        var resolved = StopHandlingRangeEstimate.resolve(
+
+                java.util.EnumSet.allOf(Activity.class),
+
+                HandlingDurationProfile.empty(),
+
+                HandlingDurationProfile.empty(),
+
+                SystemHandlingDurationDefaults.profile()
+        );
+
+        when(service.getEffective(
+
+                ORGANIZATION,
+
+                Optional.empty()
+
+        )).thenReturn(resolved);
+
+        var response = controller.getEffective(
+
+                ORGANIZATION,
+
+                null,
+
+                null,
+
+                principal
+        );
+
+        assertNull(response.locationId());
+
+        assertEquals(600L, response.locationProcessing().minimumSeconds());
+        assertEquals(1200L, response.locationProcessing().maximumSeconds());
+
+        assertEquals(1200L, response.unloading().minimumSeconds());
+        assertEquals(2700L, response.unloading().maximumSeconds());
+
+        assertEquals(600L, response.loadReconfiguration().minimumSeconds());
+        assertEquals(1800L, response.loadReconfiguration().maximumSeconds());
+
+        assertEquals(1800L, response.loading().minimumSeconds());
+        assertEquals(3600L, response.loading().maximumSeconds());
+
+        assertEquals(
+
+                HandlingDurationRangeEstimate.Source.CHARRON_ESTIMATED,
+
+                response.loading().source()
+        );
+
+        assertEquals(
+
+                StopHandlingRangeEstimate.ResolutionLevel.FALLBACK,
+
+                response.loading().resolutionLevel()
+        );
+
+        assertEquals(
+
+                SystemHandlingDurationDefaults.BASIS_REFERENCE,
+
+                response.loading().basisReference()
+        );
+
+        verify(service).getEffective(
+
+                ORGANIZATION,
+
+                Optional.empty()
+        );
+
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void effectiveSandboxLocationUsesAuthorizedOrganization() {
+
+        when(authorizationService.requirePermission(
+
+                principal,
+                null,
+                SESSION,
+                OrganizationPermission.READ_OPERATIONAL_DATA
+
+        )).thenReturn(ORGANIZATION);
+
+        var resolved = StopHandlingRangeEstimate.resolve(
+
+                java.util.EnumSet.allOf(Activity.class),
+
+                new HandlingDurationProfile(
+
+                        Map.of(
+
+                                Activity.LOADING,
+
+                                HandlingDurationRangeEstimate
+                                        .organizationProvided(
+
+                                                DurationRange.zero(),
+
+                                                "location-profile"
+                                        )
+                        )
+                ),
+
+                HandlingDurationProfile.empty(),
+
+                SystemHandlingDurationDefaults.profile()
+        );
+
+        when(service.getEffective(
+
+                ORGANIZATION,
+
+                Optional.of(LOCATION)
+
+        )).thenReturn(resolved);
+
+        var response = controller.getEffective(
+
+                null,
+
+                SESSION,
+
+                LOCATION,
+
+                principal
+        );
+
+        assertEquals(LOCATION, response.locationId());
+
+        assertEquals(0L, response.loading().minimumSeconds());
+        assertEquals(0L, response.loading().maximumSeconds());
+
+        assertEquals(
+
+                StopHandlingRangeEstimate.ResolutionLevel.LOCATION_SPECIFIC,
+
+                response.loading().resolutionLevel()
+        );
+
+        assertEquals(
+
+                "location-profile",
+
+                response.loading().basisReference()
+        );
+
+        verify(service).getEffective(
+
+                ORGANIZATION,
+
+                Optional.of(LOCATION)
+        );
+
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void effectiveProfileDoesNotResolveWithoutAuthorization() {
+
+        when(authorizationService.requirePermission(
+
+                principal,
+                ORGANIZATION,
+                null,
+                OrganizationPermission.READ_OPERATIONAL_DATA
+
+        )).thenThrow(new AccessDeniedException("Access denied"));
+
+        assertThrows(
+
+                AccessDeniedException.class,
+
+                () -> controller.getEffective(
+
+                        ORGANIZATION,
+
+                        null,
+
+                        LOCATION,
+
+                        principal
+                )
+        );
+
+        verifyNoInteractions(service);
     }
 
     // ========================================================

@@ -3,6 +3,9 @@
 
     import {
         getHandlingDurationProfile,
+        getEffectiveHandlingDurationProfile,
+        type EffectiveHandlingDuration,
+        type EffectiveHandlingDurationProfile,
         saveHandlingDurationProfile,
         type HandlingDurationActivity,
         type HandlingDurationConfiguration,
@@ -82,8 +85,8 @@
     let profile =
         $state<HandlingDurationProfile | null>(null)
 
-    let organizationDefault =
-        $state<HandlingDurationProfile | null>(null)
+    let effectiveProfile =
+        $state<EffectiveHandlingDurationProfile | null>(null)
 
     let draft = $state<ProfileDraft>(
         createDraft(null)
@@ -191,6 +194,37 @@
         )
     }
 
+    function effectiveSource(
+        value: EffectiveHandlingDuration
+    ): string {
+
+        switch (value.resolutionLevel) {
+
+            case 'LOCATION_SPECIFIC':
+                return 'Location override'
+
+            case 'ORGANIZATION_DEFAULT':
+                return 'Organization configuration'
+
+            case 'FALLBACK':
+                return 'CHARRON system default'
+        }
+    }
+
+    function validateEffectiveProfile(
+        snapshot: EffectiveHandlingDurationProfile
+    ): void {
+
+        if (snapshot.locationId !== locationId) {
+            throw new Error('Unexpected effective profile scope.')
+        }
+
+        for (const activity of activities) {
+
+            formatRange(snapshot[activity.key])
+        }
+    }
+
     function toCanonicalRange(
         value: DurationDraft,
         label: string
@@ -294,10 +328,11 @@
         loading = true
         error = null
         notice = null
+        effectiveProfile = null
 
         try {
 
-            const [snapshot, defaultSnapshot] =
+            const [snapshot, effectiveSnapshot] =
                 await Promise.all([
 
                     getHandlingDurationProfile(
@@ -305,14 +340,10 @@
                         controller.signal
                     ),
 
-                    locationId === null
-
-                        ? Promise.resolve(null)
-
-                        : getHandlingDurationProfile(
-                            null,
-                            controller.signal
-                        )
+                    getEffectiveHandlingDurationProfile(
+                        locationId,
+                        controller.signal
+                    )
                 ])
 
             if (
@@ -326,13 +357,11 @@
 
             // Validate display precision before applying state.
 
-            if (defaultSnapshot !== null) {
-                createDraft(defaultSnapshot)
-            }
+            validateEffectiveProfile(effectiveSnapshot)
 
             applyProfile(snapshot)
 
-            organizationDefault = defaultSnapshot
+            effectiveProfile = effectiveSnapshot
 
         } catch (failure) {
 
@@ -357,6 +386,53 @@
             if (active && loadController === controller) {
 
                 loading = false
+                loadController = null
+            }
+        }
+    }
+
+    // ========================================================
+    // Refresh effective durations after saving
+    // ========================================================
+
+    async function refreshEffectiveAfterSave(): Promise<void> {
+
+        effectiveProfile = null
+
+        const controller = new AbortController()
+
+        loadController = controller
+
+        try {
+
+            const snapshot =
+                await getEffectiveHandlingDurationProfile(
+
+                    locationId,
+
+                    controller.signal
+                )
+
+            if (!active || controller.signal.aborted) return
+
+            validateEffectiveProfile(snapshot)
+
+            effectiveProfile = snapshot
+
+        } catch (failure) {
+
+            if (!active || controller.signal.aborted) return
+
+            refreshRequired = true
+
+            error =
+                'The profile was saved, but effective durations ' +
+                'could not be refreshed. Reload the profile.'
+
+        } finally {
+
+            if (loadController === controller) {
+
                 loadController = null
             }
         }
@@ -444,6 +520,8 @@
             applyProfile(updated)
 
             notice = 'Handling duration profile saved successfully.'
+
+            await refreshEffectiveAfterSave()
 
         } catch (failure) {
 
@@ -600,7 +678,7 @@
 
                     {profile.configured
                         ? 'Configured profile'
-                        : 'No configured durations'}
+                        : 'No configured overrides'}
 
                 </p>
 
@@ -643,8 +721,8 @@
 
                 {#each activities as activity (activity.key)}
 
-                    {@const inherited =
-                        organizationDefault?.[activity.key] ?? null}
+                    {@const effective =
+                        effectiveProfile?.[activity.key] ?? null}
 
                     {@const empty =
                         draft[activity.key].minimum.trim() === '' &&
@@ -671,8 +749,8 @@
                                 >
 
                                     {locationId === null
-                                        ? 'Clear'
-                                        : 'Use default'}
+                                        ? 'Use system default'
+                                        : 'Inherit default'}
 
                                 </button>
 
@@ -726,47 +804,34 @@
 
                         </div>
 
-                        {#if locationId !== null}
-
-                            <div class="rounded-lg bg-surface-elevated/50
-                                        p-3 text-xs text-content-secondary">
-
-                                {#if inherited}
-
-                                    Organization default:
-                                    <span class="text-white">
-                                        {formatRange(inherited)}
-                                    </span>
-
-                                    {#if empty}
-
-                                        <p class="mt-1 text-emerald-400">
-                                            Inherited
-                                        </p>
-
-                                    {:else}
-
-                                        <p class="mt-1">
-                                            Location override
-                                        </p>
-
-                                    {/if}
-
-                                {:else}
-
-                                    No organization default configured.
-
-                                {/if}
-
-                            </div>
-
-                        {:else if empty}
+                        <div class="rounded-lg bg-surface-elevated/50
+                                    p-3 space-y-1">
 
                             <p class="text-xs text-content-secondary">
-                                Not configured
+                                Effective duration (MM:SS)
                             </p>
 
-                        {/if}
+                            {#if effective}
+
+                                <p class="text-base font-semibold text-white">
+                                    {formatRange(effective)}
+                                </p>
+
+                                <p class="text-xs text-emerald-400">
+                                    {effectiveSource(effective)}
+                                </p>
+
+                            {:else}
+
+                                <p class="text-sm text-content-secondary">
+                                    {loading || saving
+                                        ? 'Refreshing effective values…'
+                                        : 'Effective duration unavailable'}
+                                </p>
+
+                            {/if}
+
+                        </div>
 
                     </div>
 
@@ -777,8 +842,8 @@
             <p class="text-xs text-content-secondary">
 
                 {locationId === null
-                    ? 'Leave both fields blank to keep an activity unconfigured.'
-                    : 'Leave both fields blank to inherit the organizational default, if available.'}
+                    ? 'Leave both fields blank to inherit CHARRON system defaults.'
+                    : 'Leave both fields blank to inherit organization or CHARRON system defaults.'}
 
             </p>
 
@@ -806,7 +871,7 @@
                     {#if dirty}
 
                         <p class="text-sm text-amber-300">
-                            Unsaved changes
+                            Unsaved changes. Effective values reflect saved configuration.
                         </p>
 
                     {/if}

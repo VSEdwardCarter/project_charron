@@ -1184,6 +1184,46 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 initialLocation.path("persisted").asBoolean()
         );
 
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                persistentPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                1800L,
+
+                3600L,
+
+                "FALLBACK"
+        );
+
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                persistentLocationPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                1800L,
+
+                3600L,
+
+                "FALLBACK"
+        );
+
         // Configuration changes require CSRF protection.
 
         String defaultRequest =
@@ -1257,6 +1297,26 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 2700
         );
 
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                persistentLocationPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                1800L,
+
+                2700L,
+
+                "ORGANIZATION_DEFAULT"
+        );
+
         // Persist an independent location override.
 
         JsonNode persistentOverride = expectJson(
@@ -1313,6 +1373,26 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 )
         );
 
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                persistentLocationPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                0L,
+
+                900L,
+
+                "LOCATION_SPECIFIC"
+        );
+
         // Stale revisions must produce meaningful conflicts.
 
         JsonNode conflict = expectJson(
@@ -1357,6 +1437,13 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 404
         );
 
+        expectStatus(
+                send(clientA, fixtureA, "GET",
+                        missingLocationPath + "?view=effective",
+                        null, null),
+                404
+        );
+
         // Another organization's location must be inaccessible.
 
         UUID otherOrganization =
@@ -1379,6 +1466,13 @@ class RuntimeSandboxCargoHttpIntegrationTest {
             expectStatus(
                     send(clientA, fixtureA, "GET",
                             otherLocationPath, null, null),
+                    404
+            );
+
+            expectStatus(
+                    send(clientA, fixtureA, "GET",
+                            otherLocationPath + "?view=effective",
+                            null, null),
                     404
             );
 
@@ -1407,6 +1501,12 @@ class RuntimeSandboxCargoHttpIntegrationTest {
             assertPolicyAccessDenied(
                     send(clientB, fixtureB, "GET",
                             path, null, null)
+            );
+
+            assertPolicyAccessDenied(
+                    send(clientB, fixtureB, "GET",
+                            path + "?view=effective",
+                            null, null)
             );
 
             assertPolicyAccessDenied(
@@ -1452,6 +1552,54 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 sandboxInitial.path("persisted").asBoolean()
         );
 
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                sandboxPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                1800L,
+
+                3600L,
+
+                "FALLBACK"
+        );
+
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                sandboxLocationPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                1800L,
+
+                3600L,
+
+                "FALLBACK"
+        );
+
+        assertEquals(
+                0,
+                countHandlingProfiles(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
         // Sandbox modifications require CSRF protection too.
 
         expectStatus(
@@ -1488,6 +1636,46 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 600
         );
 
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                sandboxPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                3600L,
+
+                5400L,
+
+                "ORGANIZATION_DEFAULT"
+        );
+
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                sandboxLocationPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                120L,
+
+                600L,
+
+                "LOCATION_SPECIFIC"
+        );
+
         // Persistent locations cannot be resolved inside a sandbox.
 
         String inaccessibleSandboxLocation =
@@ -1499,6 +1687,13 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         expectStatus(
                 send(clientA, fixtureA, "GET",
                         inaccessibleSandboxLocation, null, null),
+                404
+        );
+
+        expectStatus(
+                send(clientA, fixtureA, "GET",
+                        inaccessibleSandboxLocation + "?view=effective",
+                        null, null),
                 404
         );
 
@@ -1549,6 +1744,12 @@ class RuntimeSandboxCargoHttpIntegrationTest {
             );
 
             assertPolicyAccessDenied(
+                    send(clientB, fixtureB, "GET",
+                            path + "?view=effective",
+                            null, null)
+            );
+
+            assertPolicyAccessDenied(
                     send(clientB, fixtureB, "PUT",
                             path, csrfB, defaultRequest)
             );
@@ -1582,6 +1783,19 @@ class RuntimeSandboxCargoHttpIntegrationTest {
             );
         }
 
+        for (String path : java.util.List.of(
+                sandboxPath,
+                sandboxLocationPath
+        )) {
+
+            expectStatus(
+                    send(clientA, fixtureA, "GET",
+                            path + "?view=effective",
+                            null, null),
+                    403
+            );
+        }
+
         // Execute protected workspace cleanup.
 
         var maintenance = maintenanceService.execute(
@@ -1608,6 +1822,19 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         sandboxOrganizationId
                 )
         );
+
+        for (String path : java.util.List.of(
+                sandboxPath,
+                sandboxLocationPath
+        )) {
+
+            expectStatus(
+                    send(clientA, fixtureA, "GET",
+                            path + "?view=effective",
+                            null, null),
+                    403
+            );
+        }
 
         // Persistent configuration and revisions remain identical.
 
@@ -1651,6 +1878,26 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         assertTrue(cleared.path("persisted").asBoolean());
 
         assertFalse(cleared.path("configured").asBoolean());
+
+        assertEffectiveLoading(
+
+                expectJson(
+
+                        send(clientA, fixtureA, "GET",
+
+                                persistentLocationPath + "?view=effective",
+
+                                null, null),
+
+                        200
+                ),
+
+                1800L,
+
+                2700L,
+
+                "ORGANIZATION_DEFAULT"
+        );
 
         assertFalse(cleared.hasNonNull("loading"));
 
@@ -1763,6 +2010,43 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                     initial.path("persisted").asBoolean()
             );
 
+            boolean inheritsOrganization =
+                    canManage && path.equals(locationPath);
+
+            JsonNode effectiveBefore = expectJson(
+
+                    send(clientB, fixtureB, "GET",
+
+                            path + "?view=effective",
+
+                            null, null),
+
+                    200
+            );
+
+            assertEffectiveLoading(
+
+                    effectiveBefore,
+
+                    inheritsOrganization ? 300L : 1800L,
+
+                    inheritsOrganization ? 600L : 3600L,
+
+                    inheritsOrganization
+                            ? "ORGANIZATION_DEFAULT"
+                            : "FALLBACK"
+            );
+
+            assertEquals(
+
+                    inheritsOrganization ? 1 : 0,
+
+                    countHandlingProfiles(
+                            persistentAdmin,
+                            organizationId
+                    )
+            );
+
             HttpResponse<String> modification = send(
                     clientB,
                     fixtureB,
@@ -1781,6 +2065,30 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         600
                 );
 
+                JsonNode effectiveAfter = expectJson(
+
+                        send(clientB, fixtureB, "GET",
+
+                                path + "?view=effective",
+
+                                null, null),
+
+                        200
+                );
+
+                assertEffectiveLoading(
+
+                        effectiveAfter,
+
+                        300L,
+
+                        600L,
+
+                        path.equals(locationPath)
+                                ? "LOCATION_SPECIFIC"
+                                : "ORGANIZATION_DEFAULT"
+                );
+
             } else {
 
                 expectStatus(modification, 403);
@@ -1792,6 +2100,19 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 );
 
                 assertEquals(initial, unchanged);
+
+                JsonNode effectiveAfter = expectJson(
+
+                        send(clientB, fixtureB, "GET",
+
+                                path + "?view=effective",
+
+                                null, null),
+
+                        200
+                );
+
+                assertEquals(effectiveBefore, effectiveAfter);
             }
         }
 
@@ -1802,6 +2123,62 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         organizationId
                 )
         );
+    }
+
+    private void assertEffectiveLoading(
+
+            JsonNode profile,
+
+            long minimumSeconds,
+
+            long maximumSeconds,
+
+            String resolutionLevel
+
+    ) {
+
+        var loading = profile.path("loading");
+
+        assertEquals(
+
+                minimumSeconds,
+
+                loading.path("minimumSeconds").asLong()
+        );
+
+        assertEquals(
+
+                maximumSeconds,
+
+                loading.path("maximumSeconds").asLong()
+        );
+
+        assertEquals(
+
+                resolutionLevel,
+
+                loading.path("resolutionLevel").asText()
+        );
+
+        assertEquals(
+
+                "FALLBACK".equals(resolutionLevel)
+                        ? "CHARRON_ESTIMATED"
+                        : "ORGANIZATION_PROVIDED",
+
+                loading.path("source").asText()
+        );
+
+        String basis = loading.path("basisReference").asText();
+
+        if ("FALLBACK".equals(resolutionLevel)) {
+
+            assertEquals("charron:handling-defaults:v1", basis);
+
+        } else {
+
+            assertTrue(basis.startsWith("handling-profile:"));
+        }
     }
 
     private void assertHandlingProfile(

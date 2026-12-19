@@ -2,6 +2,12 @@ package com.charron.api.handling.application;
 
 import com.charron.api.handling.domain.HandlingProfileConfiguration;
 import com.charron.api.handling.domain.HandlingProfileSnapshot;
+import com.charron.api.handling.domain.HandlingDurationProfile;
+import com.charron.api.handling.domain.StopHandlingRangeEstimate;
+import com.charron.api.handling.domain.SystemHandlingDurationDefaults;
+
+import com.charron.api.handling.domain
+        .StopHandlingDurationEstimate.Activity;
 
 import com.charron.api.location.application.OperationalLocationRepository;
 
@@ -10,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.EnumSet;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
@@ -84,6 +91,63 @@ public class HandlingProfileService {
 
                         locationId
                 )
+        );
+    }
+
+    // ========================================================
+    // Effective handling profile retrieval
+    // ========================================================
+
+    @Transactional(
+            readOnly = true,
+            isolation = Isolation.READ_COMMITTED
+    )
+    public StopHandlingRangeEstimate getEffective(
+
+            UUID organizationId,
+
+            Optional<UUID> locationId
+
+    ) {
+
+        Objects.requireNonNull(
+
+                organizationId,
+
+                "Organization ID is required"
+        );
+
+        Objects.requireNonNull(
+
+                locationId,
+
+                "Handling profile scope is required"
+        );
+
+        var locationProfile = locationId.isPresent()
+
+                ? get(organizationId, locationId)
+                        .toHandlingDurationProfile()
+
+                : HandlingDurationProfile.empty();
+
+        var organizationProfile = get(
+
+                organizationId,
+
+                Optional.empty()
+
+        ).toHandlingDurationProfile();
+
+        return StopHandlingRangeEstimate.resolve(
+
+                EnumSet.allOf(Activity.class),
+
+                locationProfile,
+
+                organizationProfile,
+
+                SystemHandlingDurationDefaults.profile()
         );
     }
 
