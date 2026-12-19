@@ -933,6 +933,7 @@
                         <ShipmentGeographicDiscovery
                             shipmentId={selectedShipment.id}
                             shipmentReference={selectedShipment.reference}
+                            availableForPickupAt={selectedShipment.availableForPickupAt}
                             deliveryWindowStart={selectedShipment.deliveryWindowStart}
                             deliveryWindowEnd={selectedShipment.deliveryWindowEnd}
                         />

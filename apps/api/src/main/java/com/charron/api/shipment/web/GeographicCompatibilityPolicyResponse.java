@@ -20,7 +20,14 @@ public record GeographicCompatibilityPolicyResponse(
 
         Double minimumConsolidationDistanceReductionMeters,
 
-        Double maximumEmptyTransferDistanceMeters
+        Double maximumEmptyTransferDistanceMeters,
+
+        GeographicCompatibilityPolicySnapshot.ResolutionLevel
+                resolutionLevel,
+
+        String basisReference,
+
+        EffectiveCriteria effectiveCriteria
 
 ) {
 
@@ -50,8 +57,55 @@ public record GeographicCompatibilityPolicyResponse(
 
                 nullable(policy.minimumConsolidationDistanceReductionMeters()),
 
-                nullable(policy.maximumEmptyTransferDistanceMeters())
+                nullable(policy.maximumEmptyTransferDistanceMeters()),
+
+                snapshot.resolutionLevel(),
+
+                snapshot.basisReference(),
+
+                EffectiveCriteria.from(
+                        snapshot.effectivePolicy()
+                )
         );
+    }
+
+    public record EffectiveCriteria(
+
+            Double maximumAdditionalDistanceMeters,
+
+            Double maximumRelativeDistanceIncreaseFraction,
+
+            Double minimumConsolidationDistanceReductionMeters,
+
+            Double maximumEmptyTransferDistanceMeters
+
+    ) {
+
+        public static EffectiveCriteria from(
+                GeographicCompatibilityPolicy policy
+        ) {
+
+            Objects.requireNonNull(policy);
+
+            return new EffectiveCriteria(
+
+                    nullable(
+                            policy.maximumAdditionalDistanceMeters()
+                    ),
+
+                    nullable(
+                            policy.maximumRelativeDistanceIncreaseFraction()
+                    ),
+
+                    nullable(
+                            policy.minimumConsolidationDistanceReductionMeters()
+                    ),
+
+                    nullable(
+                            policy.maximumEmptyTransferDistanceMeters()
+                    )
+            );
+        }
     }
 
     private static Double nullable(OptionalDouble value) {

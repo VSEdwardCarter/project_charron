@@ -50,4 +50,53 @@ public record GeographicCompatibilityPolicySnapshot(
 
         return policyRevision > 0L;
     }
+
+    // ========================================================
+    // Effective planning policy
+    // ========================================================
+
+    public enum ResolutionLevel {
+
+        ORGANIZATION_DEFAULT,
+
+        SYSTEM_DEFAULT
+    }
+
+    public GeographicCompatibilityPolicy effectivePolicy() {
+
+        if (policy.hasConfiguredCriteria()) {
+
+            return policy;
+        }
+
+        return SystemGeographicCompatibilityDefaults.policy(
+                policy.organizationId()
+        );
+    }
+
+    public ResolutionLevel resolutionLevel() {
+
+        return policy.hasConfiguredCriteria()
+
+                ? ResolutionLevel.ORGANIZATION_DEFAULT
+
+                : ResolutionLevel.SYSTEM_DEFAULT;
+    }
+
+    public String basisReference() {
+
+        if (resolutionLevel() == ResolutionLevel.SYSTEM_DEFAULT) {
+
+            return SystemGeographicCompatibilityDefaults
+                    .BASIS_REFERENCE;
+        }
+
+        return "geographic-compatibility-policy:"
+
+                + policy.organizationId()
+
+                + ":revision:"
+
+                + policyRevision;
+    }
 }

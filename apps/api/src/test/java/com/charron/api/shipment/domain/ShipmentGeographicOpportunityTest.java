@@ -195,7 +195,7 @@ class ShipmentGeographicOpportunityTest {
     }
 
     @Test
-    void retainsCandidatesWhenPolicyIsUnconfigured() {
+    void prioritizesCandidatesUsingInheritedSystemPolicy() {
 
         GeographicCompatibilityPolicySnapshot unconfigured =
                 GeographicCompatibilityPolicySnapshot
@@ -240,7 +240,14 @@ class ShipmentGeographicOpportunityTest {
             );
 
             assertEquals(
-                    GeographicCompatibilityEvaluation.Status.UNCONFIGURED,
+
+                    pattern == CONSOLIDATED
+
+                            ? GeographicCompatibilityEvaluation
+                                    .Status.SATISFIES_POLICY
+
+                            : GeographicCompatibilityEvaluation
+                                    .Status.VIOLATES_POLICY,
 
                     opportunities.getFirst()
                             .representativeEvaluation()

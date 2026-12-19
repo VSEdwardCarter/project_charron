@@ -64,13 +64,16 @@ public final class ShipmentGeographicCandidateAssessment {
                         candidateShipment.destination().coordinates()
                 );
 
+        GeographicCompatibilityPolicy effectivePolicy =
+                policySnapshot.effectivePolicy();
+
         this.sequenceEvaluations =
                 ShipmentGeographicSequenceAssessment
                         .assessAll(relationship)
                         .stream()
                         .map(assessment ->
                                 new GeographicCompatibilityEvaluation(
-                                        policySnapshot.policy(),
+                                        effectivePolicy,
                                         assessment
                                 )
                         )

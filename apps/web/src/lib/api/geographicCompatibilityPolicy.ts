@@ -30,6 +30,14 @@ export interface GeographicCompatibilityPolicy
     persisted: boolean
 
     configured: boolean
+
+    resolutionLevel:
+        | 'SYSTEM_DEFAULT'
+        | 'ORGANIZATION_DEFAULT'
+
+    basisReference: string
+
+    effectiveCriteria: GeographicCompatibilityCriteria
 }
 
 // ============================================================

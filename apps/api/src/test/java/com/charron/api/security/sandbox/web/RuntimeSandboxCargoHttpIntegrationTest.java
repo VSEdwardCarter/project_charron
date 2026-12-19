@@ -177,6 +177,945 @@ class RuntimeSandboxCargoHttpIntegrationTest {
     // ========================================================
 
     @Test
+    void transportationAssessmentRespectsExecutionModeAndLifecycle()
+            throws Exception {
+
+        UUID persistentReference =
+                seedGeographicDiscoveryShipment(
+                        persistentAdmin,
+                        organizationId,
+                        -105.0,
+                        -104.8
+                );
+
+        UUID persistentCandidate =
+                seedGeographicDiscoveryShipment(
+                        persistentAdmin,
+                        organizationId,
+                        -104.9,
+                        -104.7
+                );
+
+        String persistentBase =
+                "/api/organizations/" + organizationId;
+
+        String persistentHandlingPath =
+                persistentBase + "/handling-duration-profile";
+
+        String persistentAssessmentPath =
+                persistentBase
+                        + "/shipments/"
+                        + persistentReference
+                        + "/transportation-opportunities";
+
+        String query =
+                "?windowStart=2027-01-05T08:00:00Z"
+                        + "&windowEnd=2027-01-05T17:00:00Z"
+                        + "&initialArrivalAt=2027-01-05T08:00:00Z"
+                        + "&pattern=CONSOLIDATED"
+                        + "&limit=25&offset=0";
+
+        // Establish independent persistent handling assumptions.
+
+        JsonNode persistentProfile = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        persistentHandlingPath,
+                        csrfA,
+                        handlingProfileRequest(0, 600, 900)
+                ),
+                200
+        );
+
+        assertHandlingProfile(
+                persistentProfile,
+                1,
+                600,
+                900
+        );
+
+        Integer persistentShipmentCount =
+                persistentAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipments
+                        WHERE organization_id = ?
+                        """,
+                        Integer.class,
+                        organizationId
+                );
+
+        JsonNode persistentResult = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentAssessmentPath + query,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertTransportationAssessment(
+                persistentResult,
+                persistentReference,
+                persistentCandidate,
+                persistentProfile,
+                600,
+                900
+        );
+
+        // Repeated assessment must not modify operational records.
+
+        assertEquals(
+                persistentResult,
+                expectJson(
+                        send(
+                                clientA,
+                                fixtureA,
+                                "GET",
+                                persistentAssessmentPath + query,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+
+        assertEquals(
+                persistentProfile,
+                expectJson(
+                        send(
+                                clientA,
+                                fixtureA,
+                                "GET",
+                                persistentHandlingPath,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+
+        assertEquals(
+                persistentShipmentCount,
+                persistentAdmin.queryForObject("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipments
+                        WHERE organization_id = ?
+                        """,
+                        Integer.class,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                1,
+                countHandlingProfiles(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        // Request validation and cross-user authorization.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentAssessmentPath
+                                + query.replace("limit=25", "limit=101"),
+                        null,
+                        null
+                ),
+                400
+        );
+
+        assertPolicyAccessDenied(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        persistentAssessmentPath + query,
+                        null,
+                        null
+                )
+        );
+
+        // Establish an independently owned sandbox population.
+
+        UUID sessionId =
+                createWorkspace();
+
+        UUID sandboxOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        UUID sandboxReference =
+                seedGeographicDiscoveryShipment(
+                        sandboxAdmin,
+                        sandboxOrganizationId,
+                        -105.0,
+                        -104.8
+                );
+
+        UUID sandboxCandidate =
+                seedGeographicDiscoveryShipment(
+                        sandboxAdmin,
+                        sandboxOrganizationId,
+                        -104.9,
+                        -104.7
+                );
+
+        String sandboxBase =
+                workspacePath(sessionId) + "/operations";
+
+        String sandboxHandlingPath =
+                sandboxBase + "/handling-duration-profile";
+
+        String sandboxAssessmentPath =
+                sandboxBase
+                        + "/shipments/"
+                        + sandboxReference
+                        + "/transportation-opportunities";
+
+        // Sandbox handling assumptions differ from the persistent
+        // organization despite using identical geography.
+
+        JsonNode sandboxProfile = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        sandboxHandlingPath,
+                        csrfA,
+                        handlingProfileRequest(0, 120, 240)
+                ),
+                200
+        );
+
+        assertHandlingProfile(
+                sandboxProfile,
+                1,
+                120,
+                240
+        );
+
+        JsonNode sandboxResult = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxAssessmentPath + query,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertTransportationAssessment(
+                sandboxResult,
+                sandboxReference,
+                sandboxCandidate,
+                sandboxProfile,
+                120,
+                240
+        );
+
+        assertEquals(
+                1,
+                countHandlingProfiles(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countHandlingProfiles(
+                        sandboxAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countHandlingProfiles(
+                        persistentAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        // Configure independent travel estimation policies.
+
+        String persistentTravelPath =
+                persistentBase + "/travel-estimation-policy";
+
+        String sandboxTravelPath =
+                sandboxBase + "/travel-estimation-policy";
+
+        String persistentTravelRequest = """
+                {
+                    "expectedPolicyRevision": 0,
+                    "parameters": {
+                        "minimumEffectiveSpeedMetersPerSecond": 10.0,
+                        "maximumEffectiveSpeedMetersPerSecond": 20.0,
+                        "minimumRoadDistanceMultiplier": 1.1,
+                        "maximumRoadDistanceMultiplier": 1.4
+                    }
+                }
+                """;
+
+        String sandboxTravelRequest = """
+                {
+                    "expectedPolicyRevision": 0,
+                    "parameters": {
+                        "minimumEffectiveSpeedMetersPerSecond": 5.0,
+                        "maximumEffectiveSpeedMetersPerSecond": 10.0,
+                        "minimumRoadDistanceMultiplier": 1.5,
+                        "maximumRoadDistanceMultiplier": 1.8
+                    }
+                }
+                """;
+
+        JsonNode persistentTravelPolicy = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        persistentTravelPath,
+                        csrfA,
+                        persistentTravelRequest
+                ),
+                200
+        );
+
+        JsonNode sandboxTravelPolicy = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        sandboxTravelPath,
+                        csrfA,
+                        sandboxTravelRequest
+                ),
+                200
+        );
+
+        assertEquals(
+                1L,
+                persistentTravelPolicy
+                        .path("policyRevision")
+                        .asLong()
+        );
+
+        assertEquals(
+                1L,
+                sandboxTravelPolicy
+                        .path("policyRevision")
+                        .asLong()
+        );
+
+        JsonNode persistentConfiguredResult = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentAssessmentPath + query,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        JsonNode sandboxConfiguredResult = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxAssessmentPath + query,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        String persistentTravelBasis =
+                "travel-estimation-policy:"
+                        + organizationId
+                        + ":revision:1";
+
+        String sandboxTravelBasis =
+                "travel-estimation-policy:"
+                        + sandboxOrganizationId
+                        + ":revision:1";
+
+        assertEquals(
+                persistentTravelBasis,
+                persistentConfiguredResult
+                        .path("travelPolicy")
+                        .path("basisReference")
+                        .asText()
+        );
+
+        assertEquals(
+                sandboxTravelBasis,
+                sandboxConfiguredResult
+                        .path("travelPolicy")
+                        .path("basisReference")
+                        .asText()
+        );
+
+        assertTrue(
+                persistentConfiguredResult
+                        .path("travelPolicy")
+                        .path("persisted")
+                        .asBoolean()
+        );
+
+        assertTrue(
+                sandboxConfiguredResult
+                        .path("travelPolicy")
+                        .path("persisted")
+                        .asBoolean()
+        );
+
+        JsonNode persistentTransfer =
+                firstConsolidatedTransportationTransfer(
+                        persistentConfiguredResult
+                );
+
+        JsonNode sandboxTransfer =
+                firstConsolidatedTransportationTransfer(
+                        sandboxConfiguredResult
+                );
+
+        assertEquals(
+                persistentTravelBasis,
+                persistentTransfer.path("basisReference").asText()
+        );
+
+        assertEquals(
+                sandboxTravelBasis,
+                sandboxTransfer.path("basisReference").asText()
+        );
+
+        assertEquals(
+                "GEOGRAPHIC_APPROXIMATION",
+                persistentTransfer.path("source").asText()
+        );
+
+        assertEquals(
+                "GEOGRAPHIC_APPROXIMATION",
+                sandboxTransfer.path("source").asText()
+        );
+
+        // Identical geography with a slower travel policy must
+        // produce greater travel duration estimates.
+
+        assertTrue(
+                sandboxTransfer.path("duration")
+                        .path("minimumSeconds").asDouble()
+                        >
+                        persistentTransfer.path("duration")
+                                .path("minimumSeconds").asDouble()
+        );
+
+        assertTrue(
+                sandboxTransfer.path("duration")
+                        .path("maximumSeconds").asDouble()
+                        >
+                        persistentTransfer.path("duration")
+                                .path("maximumSeconds").asDouble()
+        );
+
+        assertEquals(
+                1,
+                countTravelPolicies(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                1,
+                countTravelPolicies(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countTravelPolicies(
+                        persistentAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        assertEquals(
+                0,
+                countTravelPolicies(
+                        sandboxAdmin,
+                        organizationId
+                )
+        );
+
+        // Cross-database shipment identifiers are inaccessible.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxBase
+                                + "/shipments/"
+                                + persistentReference
+                                + "/transportation-opportunities"
+                                + query,
+                        null,
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentBase
+                                + "/shipments/"
+                                + sandboxReference
+                                + "/transportation-opportunities"
+                                + query,
+                        null,
+                        null
+                ),
+                404
+        );
+
+        assertPolicyAccessDenied(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        sandboxAssessmentPath + query,
+                        null,
+                        null
+                )
+        );
+
+        // Termination immediately revokes transportation assessment.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfA,
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATING"
+        );
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxAssessmentPath + query,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        var maintenance =
+                maintenanceService.execute(
+                        100,
+                        1000
+                );
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                sandboxOrganizationId
+        );
+
+        // Sandbox termination removes its travel configuration.
+
+        assertEquals(
+                0,
+                countTravelPolicies(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        // Persistent travel configuration is unaffected.
+
+        assertEquals(
+                persistentTravelPolicy,
+                expectJson(
+                        send(
+                                clientA,
+                                fixtureA,
+                                "GET",
+                                persistentTravelPath,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+
+        // Persistent transportation assessment is unchanged.
+
+        assertEquals(
+                persistentConfiguredResult,
+                expectJson(
+                        send(
+                                clientA,
+                                fixtureA,
+                                "GET",
+                                persistentAssessmentPath + query,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+    }
+
+    private JsonNode firstConsolidatedTransportationTransfer(
+            JsonNode response
+    ) {
+
+        for (JsonNode sequence :
+                response.path("candidates")
+                        .get(0)
+                        .path("sequences")) {
+
+            if ("FIRST_PICKUP_SECOND_PICKUP_FIRST_DELIVERY_SECOND_DELIVERY"
+                    .equals(sequence.path("sequence").asText())) {
+
+                JsonNode estimate =
+                        sequence.path("transfers")
+                                .get(0)
+                                .path("estimate");
+
+                assertTrue(estimate.isObject());
+
+                return estimate;
+            }
+        }
+
+        throw new AssertionError(
+                "Consolidated transportation sequence was not returned"
+        );
+    }
+
+    private void assertTransportationAssessment(
+
+            JsonNode response,
+
+            UUID referenceId,
+
+            UUID candidateId,
+
+            JsonNode handlingProfile,
+
+            long minimumLoadingSeconds,
+
+            long maximumLoadingSeconds
+
+    ) {
+
+        assertEquals(
+                referenceId.toString(),
+                response.path("referenceShipment")
+                        .path("shipmentId")
+                        .asText()
+        );
+
+        assertEquals(
+                1,
+                response.path("totalCandidates").asInt()
+        );
+
+        assertEquals(
+                1,
+                response.path("candidates").size()
+        );
+
+        assertEquals(
+                "charron:preliminary-transportation-scenario:v1",
+                response.path("scenarioBasisReference").asText()
+        );
+
+        assertEquals(
+                1L,
+                response.path("organizationHandlingProfileRevision")
+                        .asLong()
+        );
+
+        assertFalse(
+                response.path("travelPolicy")
+                        .path("persisted")
+                        .asBoolean(true)
+        );
+
+        assertEquals(
+                "charron:geographic-travel-defaults:v1",
+                response.path("travelPolicy")
+                        .path("basisReference")
+                        .asText()
+        );
+
+        JsonNode candidate =
+                response.path("candidates").get(0);
+
+        assertEquals(
+                candidateId.toString(),
+                candidate.path("shipment")
+                        .path("shipmentId")
+                        .asText()
+        );
+
+        assertEquals(
+                6,
+                candidate.path("sequences").size()
+        );
+
+        JsonNode consolidated = null;
+
+        for (JsonNode sequence : candidate.path("sequences")) {
+
+            if ("FIRST_PICKUP_SECOND_PICKUP_FIRST_DELIVERY_SECOND_DELIVERY"
+                    .equals(sequence.path("sequence").asText())) {
+
+                consolidated = sequence;
+
+                break;
+            }
+        }
+
+        assertNotNull(consolidated);
+
+        assertEquals(
+                "SATISFIES_POLICY",
+                consolidated.path("geographicAssessment")
+                        .path("status")
+                        .asText()
+        );
+
+        // System geographic defaults are effective without
+        // creating an organizational configuration record.
+
+        JsonNode geographicPolicy =
+                response.path("geographicPolicy");
+
+        assertFalse(
+                geographicPolicy.path("configured")
+                        .asBoolean(true)
+        );
+
+        assertFalse(
+                geographicPolicy.path("persisted")
+                        .asBoolean(true)
+        );
+
+        assertEquals(
+                0L,
+                geographicPolicy.path("policyRevision")
+                        .asLong(-1L)
+        );
+
+        assertEquals(
+                "SYSTEM_DEFAULT",
+                geographicPolicy.path("resolutionLevel")
+                        .asText()
+        );
+
+        assertEquals(
+                "charron:geographic-compatibility-defaults:v1",
+                geographicPolicy.path("basisReference")
+                        .asText()
+        );
+
+        JsonNode effectiveCriteria =
+                geographicPolicy.path("effectiveCriteria");
+
+        assertTrue(effectiveCriteria.isObject());
+
+        assertEquals(
+                40_233.6,
+                effectiveCriteria.path("maximumAdditionalDistanceMeters")
+                        .asDouble(Double.NaN),
+                0.000001
+        );
+
+        assertEquals(
+                0.15,
+                effectiveCriteria.path("maximumRelativeDistanceIncreaseFraction")
+                        .asDouble(Double.NaN),
+                0.000001
+        );
+
+        assertEquals(
+                0.0,
+                effectiveCriteria.path("minimumConsolidationDistanceReductionMeters")
+                        .asDouble(Double.NaN),
+                0.000001
+        );
+
+        assertEquals(
+                80_467.2,
+                effectiveCriteria.path("maximumEmptyTransferDistanceMeters")
+                        .asDouble(Double.NaN),
+                0.000001
+        );
+
+        assertEquals(
+                "ROBUSTLY_FEASIBLE",
+                consolidated.path("temporalStatus").asText()
+        );
+
+        assertEquals(
+                4,
+                consolidated.path("stops").size()
+        );
+
+        assertEquals(
+                3,
+                consolidated.path("transfers").size()
+        );
+
+        JsonNode schedule =
+                consolidated.path("schedule");
+
+        assertTrue(schedule.isObject());
+
+        assertEquals(
+                4,
+                schedule.path("minimumDurationScenario")
+                        .path("stops")
+                        .size()
+        );
+
+        assertEquals(
+                4,
+                schedule.path("maximumDurationScenario")
+                        .path("stops")
+                        .size()
+        );
+
+        assertTrue(
+                schedule.path("elapsedDuration")
+                        .path("minimumSeconds")
+                        .isNumber()
+        );
+
+        JsonNode firstStop =
+                consolidated.path("stops").get(0);
+
+        assertEquals(
+                "FIRST_PICKUP",
+                firstStop.path("stopReference").asText()
+        );
+
+        JsonNode loading = null;
+
+        for (JsonNode activity : firstStop.path("handlingActivities")) {
+
+            if ("LOADING".equals(
+                    activity.path("activity").asText()
+            )) {
+
+                loading = activity;
+
+                break;
+            }
+        }
+
+        assertNotNull(loading);
+
+        assertEquals(
+                minimumLoadingSeconds,
+                loading.path("duration")
+                        .path("minimumSeconds")
+                        .asLong()
+        );
+
+        assertEquals(
+                maximumLoadingSeconds,
+                loading.path("duration")
+                        .path("maximumSeconds")
+                        .asLong()
+        );
+
+        assertEquals(
+                "ORGANIZATION_DEFAULT",
+                loading.path("resolutionLevel").asText()
+        );
+
+        assertEquals(
+                "ORGANIZATION_PROVIDED",
+                loading.path("source").asText()
+        );
+
+        assertEquals(
+                "handling-profile:"
+                        + handlingProfile.path("profileId").asText()
+                        + ":revision:1",
+                loading.path("basisReference").asText()
+        );
+
+        assertEquals(
+                "charron:geographic-travel-defaults:v1",
+                consolidated.path("transfers")
+                        .get(0)
+                        .path("estimate")
+                        .path("basisReference")
+                        .asText()
+        );
+
+        assertEquals(
+                0,
+                consolidated.path("missingTransferEstimates").size()
+        );
+
+        assertEquals(
+                0,
+                consolidated.path("missingHandlingEstimates").size()
+        );
+
+        assertEquals(
+                0,
+                consolidated.path("undeterminedHandlingActivities").size()
+        );
+    }
+
+
+    @Test
     void geographicDiscoveryRespectsExecutionModeAndPagination()
             throws Exception {
 
@@ -756,6 +1695,8 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 initialPolicy.path("configured").asBoolean()
         );
 
+        assertGeographicSystemDefaults(initialPolicy);
+
         String persistentRequest = """
                 {
                     "expectedPolicyRevision": 0,
@@ -822,6 +1763,47 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 savedPolicy.path(
                         "maximumAdditionalDistanceMeters"
                 ).asDouble()
+        );
+
+        assertEquals(
+                "ORGANIZATION_DEFAULT",
+                savedPolicy.path("resolutionLevel").asText()
+        );
+
+        assertEquals(
+                "geographic-compatibility-policy:"
+                        + organizationId
+                        + ":revision:1",
+                savedPolicy.path("basisReference").asText()
+        );
+
+        JsonNode persistentEffective =
+                savedPolicy.path("effectiveCriteria");
+
+        assertEquals(
+                5000.0,
+                persistentEffective.path(
+                        "maximumAdditionalDistanceMeters"
+                ).asDouble()
+        );
+
+        assertEquals(
+                0.15,
+                persistentEffective.path(
+                        "maximumRelativeDistanceIncreaseFraction"
+                ).asDouble()
+        );
+
+        assertFalse(
+                persistentEffective.hasNonNull(
+                        "minimumConsolidationDistanceReductionMeters"
+                )
+        );
+
+        assertFalse(
+                persistentEffective.hasNonNull(
+                        "maximumEmptyTransferDistanceMeters"
+                )
         );
 
         // Verify stale revisions produce an HTTP conflict.
@@ -914,6 +1896,16 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 ).asBoolean()
         );
 
+        assertGeographicSystemDefaults(sandboxInitialPolicy);
+
+        assertEquals(
+                0,
+                countGeographicPolicies(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
         String sandboxRequest = """
                 {
                     "expectedPolicyRevision": 0,
@@ -955,6 +1947,46 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 sandboxPolicy.path(
                         "maximumEmptyTransferDistanceMeters"
                 ).asDouble()
+        );
+
+        assertEquals(
+                "ORGANIZATION_DEFAULT",
+                sandboxPolicy.path("resolutionLevel").asText()
+        );
+
+        JsonNode sandboxEffective =
+                sandboxPolicy.path("effectiveCriteria");
+
+        assertEquals(
+                10000.0,
+                sandboxEffective.path(
+                        "maximumAdditionalDistanceMeters"
+                ).asDouble()
+        );
+
+        assertTrue(
+                sandboxEffective.path(
+                        "maximumEmptyTransferDistanceMeters"
+                ).isNumber()
+        );
+
+        assertEquals(
+                0.0,
+                sandboxEffective.path(
+                        "maximumEmptyTransferDistanceMeters"
+                ).asDouble()
+        );
+
+        assertFalse(
+                sandboxEffective.hasNonNull(
+                        "maximumRelativeDistanceIncreaseFraction"
+                )
+        );
+
+        assertFalse(
+                sandboxEffective.hasNonNull(
+                        "minimumConsolidationDistanceReductionMeters"
+                )
         );
 
         // Verify independent physical database ownership.
@@ -1012,6 +2044,65 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         sandboxPath,
                         csrfB,
                         sandboxRequest
+                )
+        );
+
+        // Clearing the policy restores system defaults
+        // without removing its persisted revision history.
+
+        String clearRequest = """
+                {
+                    "expectedPolicyRevision": 1,
+                    "maximumAdditionalDistanceMeters": null,
+                    "maximumRelativeDistanceIncreaseFraction": null,
+                    "minimumConsolidationDistanceReductionMeters": null,
+                    "maximumEmptyTransferDistanceMeters": null
+                }
+                """;
+
+        JsonNode clearedPolicy = expectJson(
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        sandboxPath,
+                        csrfA,
+                        clearRequest
+                ),
+                200
+        );
+
+        assertEquals(
+                2L,
+                clearedPolicy.path("policyRevision").asLong()
+        );
+
+        assertTrue(
+                clearedPolicy.path("persisted").asBoolean()
+        );
+
+        assertGeographicSystemDefaults(clearedPolicy);
+
+        assertEquals(
+                1,
+                countGeographicPolicies(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        assertEquals(
+                clearedPolicy,
+                expectJson(
+                        send(
+                                clientA,
+                                fixtureA,
+                                "GET",
+                                sandboxPath,
+                                null,
+                                null
+                        ),
+                        200
                 )
         );
 
@@ -1109,6 +2200,8 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         persistentAfterCleanup.body()
                 );
 
+        assertEquals(savedPolicy, retainedPolicy);
+
         assertEquals(
                 1L,
                 retainedPolicy.path("policyRevision").asLong()
@@ -1122,6 +2215,60 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         );
     }
 
+
+
+    private void assertGeographicSystemDefaults(
+            JsonNode policy
+    ) {
+
+        assertFalse(policy.path("configured").asBoolean());
+
+        assertEquals(
+                "SYSTEM_DEFAULT",
+                policy.path("resolutionLevel").asText()
+        );
+
+        assertEquals(
+                "charron:geographic-compatibility-defaults:v1",
+                policy.path("basisReference").asText()
+        );
+
+        JsonNode effective = policy.path("effectiveCriteria");
+
+        assertTrue(effective.isObject());
+
+        java.util.Map<String, Double> defaults =
+                java.util.Map.of(
+                        "maximumAdditionalDistanceMeters",
+                        40233.6,
+                        "maximumRelativeDistanceIncreaseFraction",
+                        0.15,
+                        "minimumConsolidationDistanceReductionMeters",
+                        0.0,
+                        "maximumEmptyTransferDistanceMeters",
+                        80467.2
+                );
+
+        defaults.forEach((criterion, expected) -> {
+
+            assertFalse(
+                    policy.hasNonNull(criterion),
+                    criterion
+            );
+
+            assertTrue(
+                    effective.path(criterion).isNumber(),
+                    criterion
+            );
+
+            assertEquals(
+                    expected.doubleValue(),
+                    effective.path(criterion).asDouble(),
+                    0.000001,
+                    criterion
+            );
+        });
+    }
 
     // ========================================================
     // Handling duration profile HTTP integration
@@ -9837,6 +10984,8 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         cleanupUser(userB);
 
         if (organizationId != null) {
+
+            deletePersistentTravelPolicy();
 
             persistentAdmin.update("""
                     DELETE FROM public.geographic_compatibility_policies

@@ -135,7 +135,7 @@ class ShipmentGeographicCandidateAssessmentTest {
     }
 
     @Test
-    void unconfiguredPolicyDoesNotDeclareCandidateCompatible() {
+    void unconfiguredOrganizationPolicyUsesSystemDefaults() {
 
         ShipmentGeographicCandidateAssessment assessment =
                 new ShipmentGeographicCandidateAssessment(
@@ -145,16 +145,58 @@ class ShipmentGeographicCandidateAssessmentTest {
                                 .unconfigured(organizationId)
                 );
 
-        assertFalse(
+        assertTrue(
                 assessment.hasSequenceSatisfyingPolicy()
         );
 
+        assertFalse(
+                assessment.policySnapshot()
+                        .policy()
+                        .hasConfiguredCriteria()
+        );
+
+        assertEquals(
+                GeographicCompatibilityPolicySnapshot
+                        .ResolutionLevel.SYSTEM_DEFAULT,
+                assessment.policySnapshot().resolutionLevel()
+        );
+
+        assertEquals(
+                SystemGeographicCompatibilityDefaults.BASIS_REFERENCE,
+                assessment.policySnapshot().basisReference()
+        );
+
+        assertEquals(
+                6,
+                assessment.sequenceEvaluations().size()
+        );
+
+        for (var evaluation : assessment.sequenceEvaluations()) {
+
+            var expected = new GeographicCompatibilityEvaluation(
+                    SystemGeographicCompatibilityDefaults
+                            .policy(organizationId),
+                    evaluation.assessment()
+            );
+
+            assertEquals(
+                    expected.status(),
+                    evaluation.status()
+            );
+
+            assertEquals(
+                    expected.criterionResults(),
+                    evaluation.criterionResults()
+            );
+        }
+
         assertTrue(
-                assessment.sequenceEvaluations().stream()
-                        .allMatch(evaluation ->
+                assessment.sequenceEvaluations()
+                        .stream()
+                        .anyMatch(evaluation ->
                                 evaluation.status()
                                         == GeographicCompatibilityEvaluation
-                                        .Status.UNCONFIGURED
+                                        .Status.VIOLATES_POLICY
                         )
         );
     }

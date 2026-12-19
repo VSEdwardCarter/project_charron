@@ -3,6 +3,7 @@
         title: string
         description: string
         release: string
+        workspace?: string
     }
 
     const availableCapabilities: RoadmapCapability[] = [
@@ -10,7 +11,36 @@
             title: 'Geographic Operations & Shipment Intelligence',
             description:
                 'Explore shipment demand through interactive geographic visualization, identify concentrations of delivery activity, and evaluate inbound and outbound shipment demand across operational locations.',
-            release: '3.x.x'
+            release: 'Current Beta',
+            workspace: 'Demand Analysis'
+        },
+        {
+            title: 'Geographic Transportation Opportunities',
+            description:
+                'Discover compatible shipment demand, identify consolidation and sequential transportation opportunities, compare alternative pickup and delivery sequences, and explore their geographic relationships through interactive maps.',
+            release: 'Current Beta',
+            workspace: 'Transportation Planning'
+        },
+        {
+            title: 'Preliminary Transportation Assessment',
+            description:
+                'Evaluate shipment sequences against service windows using travel and handling duration estimates. Review temporal feasibility, estimated schedules, maximum lateness, and the evidence supporting each assessment.',
+            release: 'Current Beta',
+            workspace: 'Transportation Planning'
+        },
+        {
+            title: 'Handling Duration Configuration',
+            description:
+                'Use CHARRON system handling estimates or configure organization-wide and location-specific duration ranges for processing, unloading, load reconfiguration, and loading.',
+            release: 'Current Beta',
+            workspace: 'Handling Durations'
+        },
+        {
+            title: 'Travel Estimation Policies',
+            description:
+                'Estimate transportation durations using CHARRON system assumptions or organization-defined effective travel speeds and road distance multipliers, with traceable estimation provenance.',
+            release: 'Current Beta',
+            workspace: 'Travel Estimation'
         }
     ]
 
@@ -49,34 +79,52 @@
 
     const advancedCapabilities: RoadmapCapability[] = [
         {
-            title: 'Shipment Consolidation & Capacity Planning',
+            title: 'Geographic Compatibility System Defaults',
             description:
-                'Evaluate compatible shipment requirements, cargo composition, equipment suitability, available capacity, and delivery constraints to support efficient and feasible distribution planning.',
-            release: '3.x.x'
+                'Provide configurable system-wide geographic compatibility criteria so organizations can begin preliminary transportation planning without first establishing their own geographic policies.',
+            release: 'Target v1.0.0'
+        },
+        {
+            title: 'Integrated Shipment & Capacity Feasibility',
+            description:
+                'Extend existing geographic and temporal transportation assessments to account for cargo composition, equipment suitability, available capacity, loading feasibility, and operational resource constraints.',
+            release: 'Target v1.0.0'
+        },
+        {
+            title: 'Multi-Shipment Route Optimization',
+            description:
+                'Evaluate and optimize transportation plans involving multiple shipments, pickup and delivery sequences, available transportation resources, and competing operational objectives.',
+            release: 'Target v1.0.0'
+        },
+        {
+            title: 'Transportation Cost Estimation',
+            description:
+                'Estimate transportation operating costs using proposed movement distances, travel and handling durations, fuel consumption, equipment expenses, labor, and other configurable cost assumptions.',
+            release: 'Future Release'
         },
         {
             title: 'Recurring Route & Distribution Scheduling',
             description:
                 'Create reusable routes, recurring delivery schedules, multi-stop distribution operations, vendor delivery windows, and scheduled milk runs.',
-            release: '3.x.x'
+            release: 'Future Release'
         },
         {
             title: 'Dynamic Route Capacity Management',
             description:
                 'Evaluate changing weight, volume, pallet capacity, and available equipment capacity throughout multi-stop delivery and collection operations.',
-            release: '3.x.x'
+            release: 'Target v1.0.0'
         },
         {
             title: 'Operational Cost & Profitability Analysis',
             description:
                 'Compare anticipated and actual delivery costs, evaluate customer and vendor profitability, assess route expansion opportunities, and monitor operational margins.',
-            release: '3.x.x'
+            release: 'Future Release'
         },
         {
             title: 'Financial & Accounting Interoperability',
             description:
                 'Capture operational revenue, expenses, labor, fuel, equipment costs, and billable services. Support accounting-ready exports, financial reconciliation, and future integration with external accounting platforms.',
-            release: '3.x.x'
+            release: 'Future Release'
         }
     ]
 </script>
@@ -123,7 +171,7 @@
                         </span>
 
                         <span class="text-xs text-content-muted">
-                            Version {capability.release}
+                            {capability.release}
                         </span>
 
                     </div>
@@ -136,9 +184,13 @@
                         {capability.description}
                     </p>
 
-                    <p class="mt-4 text-xs text-green-400">
-                        Available in Operations
-                    </p>
+                    {#if capability.workspace}
+
+                        <p class="mt-4 text-xs text-green-400">
+                            Available in {capability.workspace}
+                        </p>
+
+                    {/if}
 
                 </article>
 
@@ -155,7 +207,7 @@
         </h4>
 
         <p class="mt-1 text-sm text-content-muted">
-            Planned for the CHARRON 3.x.x release series.
+            Planned capabilities supporting the first full CHARRON release and subsequent operational enhancements.
         </p>
 
         <div class="mt-4 grid gap-4 lg:grid-cols-2">
@@ -175,7 +227,7 @@
                         </span>
 
                         <span class="text-xs text-content-muted">
-                            Version {capability.release}
+                            {capability.release}
                         </span>
 
                     </div>

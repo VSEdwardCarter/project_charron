@@ -164,7 +164,7 @@ class ShipmentGeographicDiscoveryServiceTest {
     }
 
     @Test
-    void evaluatesCandidatesWhenPolicyIsUnconfigured() {
+    void evaluatesCandidatesUsingInheritedSystemPolicy() {
 
         GeographicCompatibilityPolicySnapshot unconfigured =
                 GeographicCompatibilityPolicySnapshot.unconfigured(
@@ -184,8 +184,28 @@ class ShipmentGeographicDiscoveryServiceTest {
         assertEquals(1, result.candidateCount());
 
         assertEquals(
-                0L,
+                1L,
                 result.policySatisfyingCandidateCount()
+        );
+
+        assertEquals(
+                GeographicCompatibilityPolicySnapshot
+                        .ResolutionLevel.SYSTEM_DEFAULT,
+                result.policySnapshot().resolutionLevel()
+        );
+
+        assertEquals(
+                "charron:geographic-compatibility-defaults:v1",
+                result.policySnapshot().basisReference()
+        );
+
+        assertFalse(
+                result.policySnapshot().isPersisted()
+        );
+
+        assertEquals(
+                0L,
+                result.policySnapshot().policyRevision()
         );
 
         assertFalse(

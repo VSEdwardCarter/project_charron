@@ -912,18 +912,20 @@
               </p>
 
               <p class="max-w-4xl leading-relaxed text-content-secondary">
-                CHARRON is a unified logistics management
-                and resource orchestration platform designed
-                to help organizations plan, coordinate,
-                validate, and execute the movement of cargo.
+                CHARRON is a unified logistics management, operational
+                decision-support, and resource orchestration platform
+                designed to help organizations understand shipment demand,
+                discover transportation opportunities, assess preliminary
+                schedules, coordinate resources, and execute the
+                movement of cargo.
               </p>
 
               <p class="max-w-4xl leading-relaxed text-content-secondary">
-                From independent operators to complex
-                distribution networks, CHARRON is designed
-                to connect equipment, cargo, loading plans,
-                manifests, and movement execution within
-                a single scalable operational environment.
+                From independent operators to complex distribution networks,
+                CHARRON connects shipments, operational locations,
+                geographic and temporal planning, fleet, cargo,
+                loading plans, manifests, and dispatch execution
+                within a single scalable operational environment.
               </p>
 
               <button
@@ -937,6 +939,19 @@
                                        hover:bg-action-primary/20"
               >
                 Learn more about CHARRON
+                <span aria-hidden="true">→</span>
+              </button>
+
+              <button
+                      type="button"
+                      onclick={() => navigate('transportation-planning')}
+                      class="ml-2 inline-flex items-center gap-2
+                             rounded-lg border border-border-strong
+                             px-4 py-2 text-sm font-medium
+                             text-content-primary
+                             hover:bg-surface-hover"
+              >
+                Explore transportation planning
                 <span aria-hidden="true">→</span>
               </button>
             </section>

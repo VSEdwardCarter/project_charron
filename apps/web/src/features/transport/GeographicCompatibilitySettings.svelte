@@ -228,6 +228,21 @@
             return policy[criterion.key]
         }
 
+        // Preserve canonical system defaults when copied
+        // into an organization policy without modification.
+
+        if (
+            policy?.resolutionLevel === 'SYSTEM_DEFAULT' &&
+            value === toDisplayValue(
+                policy.effectiveCriteria[criterion.key],
+                criterion,
+                unit
+            )
+        ) {
+
+            return policy.effectiveCriteria[criterion.key]
+        }
+
         const converted = criterion.percentage
 
             ? value / 100
@@ -300,6 +315,101 @@
                 event.currentTarget as HTMLSelectElement
             ).value = distanceUnit
         }
+    }
+
+    // ========================================================
+    // Effective policy presentation
+    // ========================================================
+
+    const effectiveValueFormatter = new Intl.NumberFormat(
+        undefined,
+        {
+            maximumSignificantDigits: 10
+        }
+    )
+
+    function formatEffectiveValue(
+        value: number | null,
+        criterion: CriterionDefinition
+    ): string {
+
+        const displayed = toDisplayValue(
+            value,
+            criterion,
+            distanceUnit
+        )
+
+        if (displayed === undefined) {
+
+            return 'Not evaluated'
+        }
+
+        const unit = criterion.percentage
+            ? '%'
+            : distanceUnit === 'MI'
+                ? 'mi'
+                : 'km'
+
+        return `${effectiveValueFormatter.format(displayed)} ${unit}`
+    }
+
+    function copySystemDefaults(): void {
+
+        if (
+            !canManage ||
+            !policy ||
+            policy.resolutionLevel !== 'SYSTEM_DEFAULT' ||
+            loading ||
+            saving ||
+            refreshRequired
+        ) {
+
+            return
+        }
+
+        const next = { ...draft }
+
+        for (const criterion of criteria) {
+
+            next[criterion.key] = toDisplayValue(
+                policy.effectiveCriteria[criterion.key],
+                criterion,
+                distanceUnit
+            )
+        }
+
+        draft = next
+
+        error = null
+
+        notice = null
+    }
+
+    function useSystemDefaults(): void {
+
+        if (
+            !canManage ||
+            !policy ||
+            loading ||
+            saving ||
+            refreshRequired
+        ) {
+
+            return
+        }
+
+        const next = { ...draft }
+
+        for (const criterion of criteria) {
+
+            next[criterion.key] = undefined
+        }
+
+        draft = next
+
+        error = null
+
+        notice = null
     }
 
     // ========================================================
@@ -641,9 +751,9 @@
 
                 <p class="text-sm font-medium text-white">
 
-                    {policy.configured
-                        ? 'Configured policy'
-                        : 'No configured criteria'}
+                    {policy.resolutionLevel === 'SYSTEM_DEFAULT'
+                        ? 'CHARRON system defaults active'
+                        : 'Organization policy active'}
 
                 </p>
 
@@ -725,7 +835,7 @@
                                     type="number"
                                     min="0"
                                     step="any"
-                                    placeholder="Not configured"
+                                    placeholder="No override"
                                     bind:value={draft[criterion.key]}
                                     class="min-w-0 flex-1 rounded-lg
                                        border border-border-strong
@@ -747,6 +857,32 @@
 
                         </div>
 
+                        <div class="space-y-1 rounded-lg
+                                    bg-surface-elevated/50 p-3">
+
+                            <p class="text-xs text-content-secondary">
+                                Effective threshold
+                            </p>
+
+                            <p class="text-sm font-medium text-white">
+
+                                {formatEffectiveValue(
+                                    policy.effectiveCriteria[criterion.key],
+                                    criterion
+                                )}
+
+                            </p>
+
+                            <p class="text-xs text-emerald-400">
+
+                                {policy.resolutionLevel === 'SYSTEM_DEFAULT'
+                                    ? 'CHARRON system default'
+                                    : 'Organization policy'}
+
+                            </p>
+
+                        </div>
+
                     </div>
 
                 {/each}
@@ -760,8 +896,22 @@
             >
 
                 <p>
-                    Leave a criterion blank to exclude it from
-                    policy evaluation. Zero is a valid threshold.
+                    Leave all four criteria blank to use CHARRON
+                    system defaults. When an organization policy
+                    contains at least one configured criterion,
+                    blank criteria are excluded from evaluation.
+                    Zero is a valid threshold.
+                </p>
+
+                <p>
+                    Effective thresholds reflect the saved policy.
+                    Changes take effect only after saving.
+                </p>
+
+                <p>
+                    CHARRON system defaults are preliminary planning
+                    assumptions and may be adjusted to reflect
+                    organizational operating requirements.
                 </p>
 
                 <p>
@@ -778,6 +928,44 @@
             </div>
 
             {#if canManage}
+
+                <div class="flex flex-wrap items-center gap-3">
+
+                    {#if policy.resolutionLevel === 'SYSTEM_DEFAULT'}
+
+                        <button
+                                type="button"
+                                onclick={copySystemDefaults}
+                                disabled={loading ||
+                                saving ||
+                                refreshRequired}
+                                class="rounded-lg border border-border-strong
+                                   px-4 py-2 text-sm text-white
+                                   hover:bg-surface-hover
+                                   disabled:opacity-50"
+                        >
+                            Copy system defaults
+                        </button>
+
+                    {/if}
+
+                    <button
+                            type="button"
+                            onclick={useSystemDefaults}
+                            disabled={loading ||
+                            saving ||
+                            refreshRequired ||
+                            criteria.every(criterion =>
+                                draft[criterion.key] === undefined)}
+                            class="rounded-lg border border-border-strong
+                               px-4 py-2 text-sm text-white
+                               hover:bg-surface-hover
+                               disabled:opacity-50"
+                    >
+                        Use system defaults
+                    </button>
+
+                </div>
 
                 <div class="flex flex-wrap items-center gap-4">
 

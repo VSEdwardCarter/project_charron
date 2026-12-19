@@ -167,7 +167,7 @@ class ShipmentTransportationOpportunityAssessmentTest {
     }
 
     @Test
-    void unconfiguredGeographicPolicyDoesNotBlockTemporalAssessment() {
+    void inheritedGeographicPolicyDoesNotBlockTemporalAssessment() {
 
         var assessment = evaluate(
 
@@ -184,7 +184,7 @@ class ShipmentTransportationOpportunityAssessmentTest {
         assertEquals(
 
                 GeographicCompatibilityEvaluation
-                        .Status.UNCONFIGURED,
+                        .Status.SATISFIES_POLICY,
 
                 sequence.geographicStatus()
         );
