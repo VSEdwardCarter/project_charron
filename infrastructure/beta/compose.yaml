@@ -80,5 +80,37 @@ services:
 
     mem_limit: 896m
 
+
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted@sha256:3a25135ec6f548812f558310a64accb5667e4b2668352d2d0a307f4c2e8c9f14
+    container_name: charron-beta-valhalla
+    restart: unless-stopped
+
+    entrypoint:
+      - valhalla_service
+
+    command:
+      - /custom_files/valhalla-runtime.json
+      - "1"
+
+    volumes:
+      - type: bind
+        source: ${CHARRON_ROUTING_DATA_DIR:-/home/ubuntu/charron-routing/colorado}
+        target: /custom_files
+        read_only: true
+        bind:
+          create_host_path: false
+
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.5
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+
 volumes:
   charron_beta_postgres_data:
