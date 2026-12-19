@@ -1915,6 +1915,803 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         );
     }
 
+    // ========================================================
+    // Travel estimation policy lifecycle
+    // ========================================================
+
+    @Test
+    void travelEstimationPoliciesRespectSecurityAndSandboxLifecycle()
+            throws Exception {
+
+        String persistentPath =
+                "/api/organizations/"
+                        + organizationId
+                        + "/travel-estimation-policy";
+
+        try {
+
+            JsonNode initial = expectJson(
+
+                    send(clientA, fixtureA, "GET",
+                            persistentPath, null, null),
+
+                    200
+            );
+
+            assertTravelSystemDefaults(initial, 0L);
+
+            assertFalse(initial.path("persisted").asBoolean());
+
+            assertEquals(
+                    0,
+                    countTravelPolicies(
+                            persistentAdmin,
+                            organizationId
+                    )
+            );
+
+            String request =
+                    travelPolicyRequest(0, 10, 20);
+
+            // Modifications require CSRF protection.
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "PUT",
+                            persistentPath, null, request),
+
+                    403
+            );
+
+            // Reject invalid and incomplete requests.
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "PUT",
+                            persistentPath, csrfA,
+                            travelPolicyRequest(0, 30, 20)),
+
+                    400
+            );
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "PUT",
+                            persistentPath, csrfA,
+                            """
+                            {
+                                "expectedPolicyRevision": 0,
+                                "parameters": {}
+                            }
+                            """),
+
+                    400
+            );
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "PUT",
+                            persistentPath, csrfA,
+                            """
+                            {
+                                "expectedPolicyRevision": 0
+                            }
+                            """),
+
+                    400
+            );
+
+            assertEquals(
+                    0,
+                    countTravelPolicies(
+                            persistentAdmin,
+                            organizationId
+                    )
+            );
+
+            // Owner persists the initial policy.
+
+            JsonNode persistent = expectJson(
+
+                    send(clientA, fixtureA, "PUT",
+                            persistentPath, csrfA, request),
+
+                    200
+            );
+
+            assertConfiguredTravelPolicy(
+                    persistent, 1L, 10.0, 20.0
+            );
+
+            assertEquals(
+
+                    persistent,
+
+                    expectJson(
+
+                            send(clientA, fixtureA, "GET",
+                                    persistentPath, null, null),
+
+                            200
+                    )
+            );
+
+            // A stale revision cannot overwrite configuration.
+
+            JsonNode conflict = expectJson(
+
+                    send(clientA, fixtureA, "PUT",
+                            persistentPath, csrfA,
+                            travelPolicyRequest(0, 12, 24)),
+
+                    409
+            );
+
+            assertEquals(
+
+                    "TRAVEL_ESTIMATION_POLICY_REVISION_CHANGED",
+
+                    conflict.path("code").asText()
+            );
+
+            assertTrue(
+                    conflict.path("refreshRequired").asBoolean()
+            );
+
+            assertFalse(
+                    conflict.path("retryable").asBoolean(true)
+            );
+
+            // User B has no membership in the organization.
+
+            assertPolicyAccessDenied(
+
+                    send(clientB, fixtureB, "GET",
+                            persistentPath, null, null)
+            );
+
+            assertPolicyAccessDenied(
+
+                    send(clientB, fixtureB, "PUT",
+                            persistentPath, csrfB, request)
+            );
+
+            // Create an authorized sandbox workspace.
+
+            UUID sessionId = createWorkspace();
+
+            UUID sandboxOrganizationId =
+                    findSyntheticOrganization(sessionId);
+
+            String sandboxPath =
+                    workspacePath(sessionId)
+                            + "/operations/travel-estimation-policy";
+
+            JsonNode sandboxInitial = expectJson(
+
+                    send(clientA, fixtureA, "GET",
+                            sandboxPath, null, null),
+
+                    200
+            );
+
+            assertTravelSystemDefaults(
+                    sandboxInitial, 0L
+            );
+
+            assertEquals(
+
+                    0,
+
+                    countTravelPolicies(
+                            sandboxAdmin,
+                            sandboxOrganizationId
+                    )
+            );
+
+            // Sandbox configuration requires CSRF protection.
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "PUT",
+                            sandboxPath, null, request),
+
+                    403
+            );
+
+            JsonNode sandboxPolicy = expectJson(
+
+                    send(clientA, fixtureA, "PUT",
+                            sandboxPath, csrfA,
+                            travelPolicyRequest(0, 15, 25)),
+
+                    200
+            );
+
+            assertConfiguredTravelPolicy(
+                    sandboxPolicy, 1L, 15.0, 25.0
+            );
+
+            // Physical database separation.
+
+            assertEquals(
+
+                    1,
+
+                    countTravelPolicies(
+                            persistentAdmin,
+                            organizationId
+                    )
+            );
+
+            assertEquals(
+
+                    0,
+
+                    countTravelPolicies(
+                            sandboxAdmin,
+                            organizationId
+                    )
+            );
+
+            assertEquals(
+
+                    1,
+
+                    countTravelPolicies(
+                            sandboxAdmin,
+                            sandboxOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    0,
+
+                    countTravelPolicies(
+                            persistentAdmin,
+                            sandboxOrganizationId
+                    )
+            );
+
+            assertEquals(
+
+                    persistent,
+
+                    expectJson(
+
+                            send(clientA, fixtureA, "GET",
+                                    persistentPath, null, null),
+
+                            200
+                    )
+            );
+
+            // A different user cannot access the workspace.
+
+            assertPolicyAccessDenied(
+
+                    send(clientB, fixtureB, "GET",
+                            sandboxPath, null, null)
+            );
+
+            assertPolicyAccessDenied(
+
+                    send(clientB, fixtureB, "PUT",
+                            sandboxPath, csrfB, request)
+            );
+
+            // Termination immediately revokes access.
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "DELETE",
+                            workspacePath(sessionId),
+                            csrfA, null),
+
+                    202
+            );
+
+            assertSessionStatus(sessionId, "TERMINATING");
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "GET",
+                            sandboxPath, null, null),
+
+                    403
+            );
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "PUT",
+                            sandboxPath, csrfA, request),
+
+                    403
+            );
+
+            // Protected cleanup removes the sandbox policy.
+
+            var maintenance =
+                    maintenanceService.execute(100, 1000);
+
+            assertTrue(
+
+                    maintenance.successful(),
+
+                    maintenance.toString()
+            );
+
+            assertSessionStatus(sessionId, "TERMINATED");
+
+            assertWorkspaceRemoved(
+                    sessionId,
+                    sandboxOrganizationId
+            );
+
+            assertEquals(
+
+                    0,
+
+                    countTravelPolicies(
+                            sandboxAdmin,
+                            sandboxOrganizationId
+                    )
+            );
+
+            expectStatus(
+
+                    send(clientA, fixtureA, "GET",
+                            sandboxPath, null, null),
+
+                    403
+            );
+
+            assertEquals(
+
+                    persistent,
+
+                    expectJson(
+
+                            send(clientA, fixtureA, "GET",
+                                    persistentPath, null, null),
+
+                            200
+                    )
+            );
+
+            // Clearing the persistent policy restores defaults.
+
+            JsonNode cleared = expectJson(
+
+                    send(clientA, fixtureA, "PUT",
+                            persistentPath, csrfA,
+                            """
+                            {
+                                "expectedPolicyRevision": 1,
+                                "parameters": null
+                            }
+                            """),
+
+                    200
+            );
+
+            assertTravelSystemDefaults(cleared, 2L);
+
+            assertTrue(cleared.path("persisted").asBoolean());
+
+            assertEquals(
+
+                    1,
+
+                    countTravelPolicies(
+                            persistentAdmin,
+                            organizationId
+                    )
+            );
+
+        } finally {
+
+            deletePersistentTravelPolicy();
+        }
+    }
+
+    @Test
+    void administratorCanConfigureTravelEstimationPolicies()
+            throws Exception {
+
+        assertTravelPolicyRole("ADMIN", true);
+    }
+
+    @Test
+    void operatorCanReadButCannotConfigureTravelEstimationPolicies()
+            throws Exception {
+
+        assertTravelPolicyRole("OPERATOR", false);
+    }
+
+    @Test
+    void viewerCanReadButCannotConfigureTravelEstimationPolicies()
+            throws Exception {
+
+        assertTravelPolicyRole("VIEWER", false);
+    }
+
+    private void assertTravelPolicyRole(
+
+            String role,
+
+            boolean canManage
+
+    ) throws Exception {
+
+        assertEquals(
+
+                1,
+
+                persistentAdmin.update("""
+                        INSERT INTO public.organization_memberships (
+
+                            id,
+
+                            organization_id,
+
+                            user_id,
+
+                            role,
+
+                            status,
+
+                            joined_at,
+
+                            updated_at
+                        )
+
+                        VALUES (
+
+                            ?, ?, ?, ?, 'ACTIVE',
+
+                            CURRENT_TIMESTAMP,
+
+                            CURRENT_TIMESTAMP
+                        )
+                        """,
+
+                        UUID.randomUUID(),
+
+                        organizationId,
+
+                        userB,
+
+                        role
+                )
+        );
+
+        String path =
+                "/api/organizations/"
+                        + organizationId
+                        + "/travel-estimation-policy";
+
+        try {
+
+            JsonNode initial = expectJson(
+
+                    send(clientB, fixtureB, "GET",
+                            path, null, null),
+
+                    200
+            );
+
+            assertTravelSystemDefaults(initial, 0L);
+
+            HttpResponse<String> modification = send(
+
+                    clientB,
+
+                    fixtureB,
+
+                    "PUT",
+
+                    path,
+
+                    csrfB,
+
+                    travelPolicyRequest(0, 10, 20)
+            );
+
+            if (canManage) {
+
+                assertConfiguredTravelPolicy(
+
+                        expectJson(modification, 200),
+
+                        1L,
+
+                        10.0,
+
+                        20.0
+                );
+
+            } else {
+
+                expectStatus(modification, 403);
+
+                assertEquals(
+
+                        initial,
+
+                        expectJson(
+
+                                send(clientB, fixtureB, "GET",
+                                        path, null, null),
+
+                                200
+                        )
+                );
+            }
+
+            assertEquals(
+
+                    canManage ? 1 : 0,
+
+                    countTravelPolicies(
+                            persistentAdmin,
+                            organizationId
+                    )
+            );
+
+        } finally {
+
+            deletePersistentTravelPolicy();
+        }
+    }
+
+    // ========================================================
+    // Travel estimation policy assertions
+    // ========================================================
+
+    private void assertTravelSystemDefaults(
+
+            JsonNode policy,
+
+            long revision
+
+    ) {
+
+        assertEquals(
+                revision,
+                policy.path("policyRevision").asLong()
+        );
+
+        assertFalse(
+                policy.path("configured").asBoolean()
+        );
+
+        assertFalse(
+                policy.hasNonNull("parameters")
+        );
+
+        assertEquals(
+
+                "SYSTEM_DEFAULT",
+
+                policy.path("resolutionLevel").asText()
+        );
+
+        assertEquals(
+
+                "charron:geographic-travel-defaults:v1",
+
+                policy.path("basisReference").asText()
+        );
+
+        var effective =
+                policy.path("effectiveParameters");
+
+        assertTrue(effective.isObject());
+
+        assertEquals(
+
+                15.6464,
+
+                effective.path(
+                        "minimumEffectiveSpeedMetersPerSecond"
+                ).asDouble(),
+
+                1.0e-9
+        );
+
+        assertEquals(
+
+                24.5872,
+
+                effective.path(
+                        "maximumEffectiveSpeedMetersPerSecond"
+                ).asDouble(),
+
+                1.0e-9
+        );
+
+        assertEquals(
+
+                1.15,
+
+                effective.path(
+                        "minimumRoadDistanceMultiplier"
+                ).asDouble(),
+
+                1.0e-9
+        );
+
+        assertEquals(
+
+                1.45,
+
+                effective.path(
+                        "maximumRoadDistanceMultiplier"
+                ).asDouble(),
+
+                1.0e-9
+        );
+    }
+
+    private void assertConfiguredTravelPolicy(
+
+            JsonNode policy,
+
+            long revision,
+
+            double minimumSpeed,
+
+            double maximumSpeed
+
+    ) {
+
+        assertTrue(policy.path("persisted").asBoolean());
+
+        assertTrue(policy.path("configured").asBoolean());
+
+        assertEquals(
+
+                revision,
+
+                policy.path("policyRevision").asLong()
+        );
+
+        assertEquals(
+
+                "ORGANIZATION_DEFAULT",
+
+                policy.path("resolutionLevel").asText()
+        );
+
+        assertTrue(
+
+                policy.path("basisReference")
+                        .asText()
+                        .startsWith("travel-estimation-policy:")
+        );
+
+        var effective =
+                policy.path("effectiveParameters");
+
+        assertEquals(
+
+                policy.path("parameters"),
+
+                effective
+        );
+
+        assertEquals(
+
+                minimumSpeed,
+
+                effective.path(
+                        "minimumEffectiveSpeedMetersPerSecond"
+                ).asDouble(),
+
+                1.0e-9
+        );
+
+        assertEquals(
+
+                maximumSpeed,
+
+                effective.path(
+                        "maximumEffectiveSpeedMetersPerSecond"
+                ).asDouble(),
+
+                1.0e-9
+        );
+
+        assertEquals(
+
+                1.1,
+
+                effective.path(
+                        "minimumRoadDistanceMultiplier"
+                ).asDouble(),
+
+                1.0e-9
+        );
+
+        assertEquals(
+
+                1.6,
+
+                effective.path(
+                        "maximumRoadDistanceMultiplier"
+                ).asDouble(),
+
+                1.0e-9
+        );
+    }
+
+    private String travelPolicyRequest(
+
+            long revision,
+
+            long minimumSpeed,
+
+            long maximumSpeed
+
+    ) {
+
+        return """
+                {
+                    "expectedPolicyRevision": %d,
+                    "parameters": {
+                        "minimumEffectiveSpeedMetersPerSecond": %d,
+                        "maximumEffectiveSpeedMetersPerSecond": %d,
+                        "minimumRoadDistanceMultiplier": 1.1,
+                        "maximumRoadDistanceMultiplier": 1.6
+                    }
+                }
+                """.formatted(
+
+                        revision,
+
+                        minimumSpeed,
+
+                        maximumSpeed
+                );
+    }
+
+    private int countTravelPolicies(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId
+
+    ) {
+
+        return template.queryForObject("""
+                SELECT COUNT(*)
+
+                FROM public.travel_estimation_policies
+
+                WHERE organization_id = ?
+                """,
+
+                Integer.class,
+
+                ownerOrganizationId
+        );
+    }
+
+    private void deletePersistentTravelPolicy() {
+
+        persistentAdmin.update("""
+                DELETE FROM public.travel_estimation_policies
+
+                WHERE organization_id = ?
+                """,
+
+                organizationId
+        );
+    }
+
+
     @Test
     void administratorCanConfigureHandlingProfiles()
             throws Exception {

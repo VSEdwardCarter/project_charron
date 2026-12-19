@@ -59,6 +59,7 @@ export type Section =
     | 'shipments'
     | 'transportation-planning'
     | 'handling-durations'
+    | 'travel-estimation'
     | 'locations'
     | 'geographic-compatibility'
     | 'movements'
@@ -152,6 +153,10 @@ export const navigationGroups: NavigationGroup[] = [
             {
                 id: 'handling-durations',
                 label: 'Handling Durations'
+            },
+            {
+                id: 'travel-estimation',
+                label: 'Travel Estimation'
             }
         ]
     },
@@ -189,6 +194,7 @@ export const titles: Record<Section, string> = {
     shipments: 'Shipments',
     'transportation-planning': 'Transportation Planning',
     'handling-durations': 'Handling Durations',
+    'travel-estimation': 'Travel Estimation',
     locations: 'Locations',
     'geographic-compatibility': 'Geographic Compatibility',
     movements: 'Movements',
@@ -220,6 +226,8 @@ export const descriptions: Record<Section, string> = {
         'Evaluate transportation opportunities across pending shipments.',
     'handling-durations':
         'Configure organization defaults and location-specific handling times.',
+    'travel-estimation':
+        'Configure travel speed and road distance estimation assumptions.',
     locations: 'Manage origins, destinations, and logistics facilities.',
     'geographic-compatibility':
         'Configure how CHARRON evaluates geographic compatibility.',

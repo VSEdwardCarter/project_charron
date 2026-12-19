@@ -298,6 +298,14 @@ public final class TenantContextFilter
                         .MANAGE_HANDLING_DURATION_PROFILES
         );
 
+        // Sandbox users may configure travel estimation
+        // assumptions within their temporary workspace.
+
+        permissions.add(
+                OrganizationPermission
+                        .MANAGE_TRAVEL_ESTIMATION_POLICY
+        );
+
         TenantContext context =
                 new TenantContext(
                         authorization.syntheticUserId(),

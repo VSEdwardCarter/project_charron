@@ -565,6 +565,8 @@
   import LocationsPage from './features/transport/LocationsPage.svelte'
   import HandlingDurationsPage
     from './features/transport/HandlingDurationsPage.svelte'
+  import TravelEstimationSettings
+    from './features/transport/TravelEstimationSettings.svelte'
   import GeographicCompatibilitySettings
     from './features/transport/GeographicCompatibilitySettings.svelte'
   import MovementsPage from './features/movements/MovementsPage.svelte'
@@ -1120,6 +1122,18 @@
                           sandbox !== null ||
                           organization?.permissions.includes(
                               'MANAGE_HANDLING_DURATION_PROFILES'
+                          ) === true
+                      }
+              />
+            {/key}
+
+          {:else if activeSection === 'travel-estimation'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              <TravelEstimationSettings
+                      canManage={
+                          sandbox !== null ||
+                          organization?.permissions.includes(
+                              'MANAGE_TRAVEL_ESTIMATION_POLICY'
                           ) === true
                       }
               />

@@ -126,6 +126,17 @@ REVOKE DELETE, TRUNCATE ON TABLE
     public.handling_duration_profiles
     FROM :"runtime_user";
 
+-- Organization travel estimation policies.
+-- Runtime deletion is not permitted.
+
+GRANT SELECT, INSERT, UPDATE ON TABLE
+    public.travel_estimation_policies
+    TO :"runtime_user";
+
+REVOKE DELETE, TRUNCATE ON TABLE
+    public.travel_estimation_policies
+    FROM :"runtime_user";
+
 -- Shared geographic reference data is read-only.
 
 GRANT SELECT ON TABLE

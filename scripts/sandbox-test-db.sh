@@ -164,10 +164,10 @@ BEGIN
           AND c.relkind = 'r'
           AND c.relrowsecurity
           AND c.relforcerowsecurity
-    ) <> 24 THEN
+    ) <> 25 THEN
 
         RAISE EXCEPTION
-            'Expected 24 forced RLS tables';
+            'Expected 25 forced RLS tables';
 
     END IF;
 
@@ -211,6 +211,49 @@ BEGIN
 
         RAISE EXCEPTION
             'Unexpected geographic policy runtime privileges';
+
+    END IF;
+
+    -- Travel estimation policy security.
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_class
+        WHERE oid =
+            'public.travel_estimation_policies'::regclass
+          AND relrowsecurity
+          AND relforcerowsecurity
+    ) THEN
+
+        RAISE EXCEPTION
+            'Travel estimation policy requires forced RLS';
+
+    END IF;
+
+    IF NOT has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.travel_estimation_policies',
+        'SELECT'
+    ) OR NOT has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.travel_estimation_policies',
+        'INSERT'
+    ) OR NOT has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.travel_estimation_policies',
+        'UPDATE'
+    ) OR has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.travel_estimation_policies',
+        'DELETE'
+    ) OR has_table_privilege(
+        'charron_test_sandbox_runtime',
+        'public.travel_estimation_policies',
+        'TRUNCATE'
+    ) THEN
+
+        RAISE EXCEPTION
+            'Unexpected travel estimation policy runtime privileges';
 
     END IF;
 
