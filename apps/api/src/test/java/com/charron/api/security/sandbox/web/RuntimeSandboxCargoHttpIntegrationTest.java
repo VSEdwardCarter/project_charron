@@ -176,6 +176,1193 @@ class RuntimeSandboxCargoHttpIntegrationTest {
     // Complete authenticated cargo workflow
     // ========================================================
 
+    // ========================================================
+    // Equipment-specific transportation assessment
+    // ========================================================
+
+    @Test
+    void equipmentAssessmentRespectsCapacityIsolationAndLifecycle()
+            throws Exception {
+
+        String persistentBase =
+                "/api/organizations/" + organizationId;
+
+        var persistent = seedEquipmentAssessmentFixture(
+
+                persistentAdmin,
+                organizationId,
+                persistentBase,
+                12_000_000L
+        );
+
+        UUID sessionId = createWorkspace();
+
+        UUID sandboxOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String sandboxBase =
+                workspacePath(sessionId) + "/operations";
+
+        var sandbox = seedEquipmentAssessmentFixture(
+
+                sandboxAdmin,
+                sandboxOrganizationId,
+                sandboxBase,
+                8_000_000L
+        );
+
+        String persistentPath =
+                equipmentAssessmentPath(persistentBase, persistent);
+
+        String sandboxPath =
+                equipmentAssessmentPath(sandboxBase, sandbox);
+
+        String persistentQuery = equipmentAssessmentQuery(
+
+                persistent,
+                persistent.equipmentId(),
+                persistent.cargoSpaceId(),
+                persistent.referenceRevision()
+        );
+
+        String sandboxQuery = equipmentAssessmentQuery(
+
+                sandbox,
+                sandbox.equipmentId(),
+                sandbox.cargoSpaceId(),
+                sandbox.referenceRevision()
+        );
+
+        var persistentBefore =
+                equipmentAssessmentDatabaseState(
+                        persistentAdmin,
+                        organizationId
+                );
+
+        var sandboxBefore =
+                equipmentAssessmentDatabaseState(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                );
+
+        // Identical cargo, different equipment capacity.
+
+        JsonNode persistentResult = expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentPath + persistentQuery,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        JsonNode sandboxResult = expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxPath + sandboxQuery,
+                        null,
+                        null
+                ),
+                200
+        );
+
+        assertEquipmentAssessmentResponse(
+
+                persistentResult,
+                persistent,
+                "12000000",
+                "FEASIBLE",
+                "SATISFIES_MODELED_CONSTRAINTS"
+        );
+
+        assertEquipmentAssessmentResponse(
+
+                sandboxResult,
+                sandbox,
+                "8000000",
+                "EXCEEDS_CAPACITY",
+                "EXCEEDS_MODELED_CONSTRAINTS"
+        );
+
+        assertEquals(
+
+                "1000000",
+
+                persistentResult.path("payload")
+                        .path("minimumRemainingPayloadGrams")
+                        .asText()
+        );
+
+        assertTrue(
+
+                sandboxResult.path("payload")
+                        .path("minimumRemainingPayloadGrams")
+                        .isNull()
+        );
+
+        assertEquals(
+
+                1,
+
+                sandboxResult.path("payload")
+                        .path("overloadedStops")
+                        .size()
+        );
+
+        assertEquals(
+
+                "SECOND_PICKUP",
+
+                sandboxResult.path("payload")
+                        .path("overloadedStops")
+                        .get(0)
+                        .asText()
+        );
+
+        // Repeated assessments do not modify database records.
+
+        assertEquals(
+
+                persistentResult,
+
+                expectJson(
+                        send(
+                                clientA,
+                                fixtureA,
+                                "GET",
+                                persistentPath + persistentQuery,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+
+        assertEquals(
+
+                sandboxResult,
+
+                expectJson(
+                        send(
+                                clientA,
+                                fixtureA,
+                                "GET",
+                                sandboxPath + sandboxQuery,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+
+        // Stale shipment demand revision.
+
+        String staleQuery = equipmentAssessmentQuery(
+
+                persistent,
+                persistent.equipmentId(),
+                persistent.cargoSpaceId(),
+                persistent.referenceRevision() + 1L
+        );
+
+        JsonNode conflict = expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentPath + staleQuery,
+                        null,
+                        null
+                ),
+                409
+        );
+
+        assertEquals(
+
+                "TRANSPORTATION_SHIPMENT_DEMAND_REVISION_CHANGED",
+
+                conflict.path("code").asText()
+        );
+
+        assertTrue(
+                conflict.path("refreshRequired").asBoolean()
+        );
+
+        // Missing equipment and cargo space.
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentPath + equipmentAssessmentQuery(
+
+                                persistent,
+                                UUID.randomUUID(),
+                                persistent.cargoSpaceId(),
+                                persistent.referenceRevision()
+                        ),
+                        null,
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentPath + equipmentAssessmentQuery(
+
+                                persistent,
+                                persistent.equipmentId(),
+                                UUID.randomUUID(),
+                                persistent.referenceRevision()
+                        ),
+                        null,
+                        null
+                ),
+                404
+        );
+
+        // Equipment from the persistent database cannot be
+        // evaluated against sandbox shipments.
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxPath + equipmentAssessmentQuery(
+
+                                sandbox,
+                                persistent.equipmentId(),
+                                persistent.cargoSpaceId(),
+                                sandbox.referenceRevision()
+                        ),
+                        null,
+                        null
+                ),
+                404
+        );
+
+        // Sandbox equipment cannot be evaluated against
+        // persistent organization shipments.
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        persistentPath + equipmentAssessmentQuery(
+
+                                persistent,
+                                sandbox.equipmentId(),
+                                sandbox.cargoSpaceId(),
+                                persistent.referenceRevision()
+                        ),
+                        null,
+                        null
+                ),
+                404
+        );
+
+        // Cross-database cargo space identifiers are inaccessible.
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxPath + equipmentAssessmentQuery(
+
+                                sandbox,
+                                sandbox.equipmentId(),
+                                persistent.cargoSpaceId(),
+                                sandbox.referenceRevision()
+                        ),
+                        null,
+                        null
+                ),
+                404
+        );
+
+        // Unauthorized users cannot assess either environment.
+
+        assertPolicyAccessDenied(
+
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        persistentPath + persistentQuery,
+                        null,
+                        null
+                )
+        );
+
+        assertPolicyAccessDenied(
+
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        sandboxPath + sandboxQuery,
+                        null,
+                        null
+                )
+        );
+
+        // Verify complete operational record contents remain
+        // unchanged, rather than checking only record counts.
+
+        assertEquals(
+
+                persistentBefore,
+
+                equipmentAssessmentDatabaseState(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+
+                sandboxBefore,
+
+                equipmentAssessmentDatabaseState(
+                        sandboxAdmin,
+                        sandboxOrganizationId
+                )
+        );
+
+        // Sandbox termination immediately revokes access.
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfA,
+                        null
+                ),
+                202
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATING"
+        );
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "GET",
+                        sandboxPath + sandboxQuery,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        var maintenance =
+                maintenanceService.execute(
+                        100,
+                        1000
+                );
+
+        assertTrue(
+                maintenance.successful(),
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                sandboxOrganizationId
+        );
+
+        // All participating sandbox operational data is removed.
+
+        for (String records : equipmentAssessmentDatabaseState(
+
+                sandboxAdmin,
+
+                sandboxOrganizationId
+
+        ).values()) {
+
+            assertEquals("[]", records);
+        }
+
+        // Persistent equipment, cargo and shipment data survive
+        // sandbox termination without modification.
+
+        assertEquals(
+
+                persistentBefore,
+
+                equipmentAssessmentDatabaseState(
+                        persistentAdmin,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+
+                persistentResult,
+
+                expectJson(
+                        send(
+                                clientA,
+                                fixtureA,
+                                "GET",
+                                persistentPath + persistentQuery,
+                                null,
+                                null
+                        ),
+                        200
+                )
+        );
+    }
+
+    // ========================================================
+    // Equipment assessment fixture
+    // ========================================================
+
+    private record EquipmentAssessmentFixture(
+
+            UUID referenceShipmentId,
+
+            long referenceRevision,
+
+            UUID candidateShipmentId,
+
+            long candidateRevision,
+
+            UUID equipmentId,
+
+            UUID cargoSpaceId
+
+    ) {
+    }
+
+    private EquipmentAssessmentFixture seedEquipmentAssessmentFixture(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId,
+
+            String base,
+
+            long availablePayloadGrams
+
+    ) throws Exception {
+
+        UUID referenceShipmentId =
+                seedGeographicDiscoveryShipment(
+
+                        template,
+                        ownerOrganizationId,
+                        -105.0,
+                        -104.8
+                );
+
+        UUID candidateShipmentId =
+                seedGeographicDiscoveryShipment(
+
+                        template,
+                        ownerOrganizationId,
+                        -104.9,
+                        -104.7
+                );
+
+        // Native cargo registration followed by deterministic
+        // physical characteristics for the test fixture.
+
+        UUID firstCargo = seedEquipmentAssessmentCargo(
+
+                template,
+                ownerOrganizationId,
+                base,
+                3_000_000L
+        );
+
+        UUID secondCargo = seedEquipmentAssessmentCargo(
+
+                template,
+                ownerOrganizationId,
+                base,
+                5_000_000L
+        );
+
+        insertEquipmentAssessmentCargoLine(
+
+                template,
+                ownerOrganizationId,
+                referenceShipmentId,
+                firstCargo,
+                2
+        );
+
+        insertEquipmentAssessmentCargoLine(
+
+                template,
+                ownerOrganizationId,
+                candidateShipmentId,
+                secondCargo,
+                1
+        );
+
+        // Register actual organization-owned equipment.
+
+        JsonNode equipment = expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        base + "/equipment",
+                        csrfA,
+                        """
+                        {
+                            "name": "Assessment Test Truck",
+                            "category": "STRAIGHT_TRUCK"
+                        }
+                        """
+                ),
+                201
+        );
+
+        UUID equipmentId =
+                UUID.fromString(
+                        equipment.path("id").asText()
+                );
+
+        String equipmentPath =
+                base + "/equipment/" + equipmentId;
+
+        long emptyWeightGrams = 8_000_000L;
+
+        long grossWeightRatingGrams =
+                Math.addExact(
+                        emptyWeightGrams,
+                        availablePayloadGrams
+                );
+
+        String specifications =
+                objectMapper.createObjectNode()
+
+                        .put("lengthMm", 8000L)
+                        .put("widthMm", 2500L)
+                        .put("heightMm", 3500L)
+
+                        .put("weightSpecificationsPresent", true)
+
+                        .put("emptyWeightGrams", emptyWeightGrams)
+
+                        .put(
+                                "grossWeightRatingGrams",
+                                grossWeightRatingGrams
+                        )
+
+                        .put(
+                                "ratedPayloadCapacityGrams",
+                                availablePayloadGrams
+                        )
+
+                        .toString();
+
+        expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "PUT",
+                        equipmentPath + "/specifications",
+                        csrfA,
+                        specifications
+                ),
+                200
+        );
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        equipmentPath + "/capabilities",
+                        csrfA,
+                        """
+                        {"capability":"CARGO_TRANSPORT"}
+                        """
+                ),
+                201
+        );
+
+        JsonNode cargoSpace = expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        equipmentPath + "/cargo-spaces",
+                        csrfA,
+                        """
+                        {
+                            "name": "Assessment Cargo Space",
+                            "type": "ENCLOSED",
+                            "usableLengthMm": 3000,
+                            "usableWidthMm": 1000,
+                            "usableHeightMm": 1000
+                        }
+                        """
+                ),
+                201
+        );
+
+        UUID cargoSpaceId =
+                UUID.fromString(
+                        cargoSpace.path("id").asText()
+                );
+
+        long referenceRevision =
+                equipmentAssessmentDemandRevision(
+
+                        template,
+                        ownerOrganizationId,
+                        referenceShipmentId
+                );
+
+        long candidateRevision =
+                equipmentAssessmentDemandRevision(
+
+                        template,
+                        ownerOrganizationId,
+                        candidateShipmentId
+                );
+
+        return new EquipmentAssessmentFixture(
+
+                referenceShipmentId,
+                referenceRevision,
+                candidateShipmentId,
+                candidateRevision,
+                equipmentId,
+                cargoSpaceId
+        );
+    }
+
+    private UUID seedEquipmentAssessmentCargo(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId,
+
+            String base,
+
+            long weightGrams
+
+    ) throws Exception {
+
+        UUID cargoId = registerCargo(
+
+                clientA,
+                fixtureA,
+                csrfA,
+                base + "/cargo",
+                "Assessment Cargo " + UUID.randomUUID()
+        );
+
+        assertEquals(
+
+                1,
+
+                template.update("""
+                        UPDATE public.cargo
+                        SET weight_grams = ?,
+                            length_mm = 1000,
+                            width_mm = 1000,
+                            height_mm = 1000,
+                            stackable = FALSE,
+                            max_supported_weight_grams = NULL,
+                            floor_placement_required = TRUE,
+                            orientation_policy = 'FIXED_UPRIGHT'
+                        WHERE organization_id = ?
+                          AND id = ?
+                        """,
+
+                        weightGrams,
+                        ownerOrganizationId,
+                        cargoId
+                )
+        );
+
+        return cargoId;
+    }
+
+    private void insertEquipmentAssessmentCargoLine(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId,
+
+            UUID shipmentId,
+
+            UUID cargoId,
+
+            int quantity
+
+    ) {
+
+        assertEquals(
+
+                1,
+
+                template.update("""
+                        INSERT INTO public.shipment_cargo (
+                            id,
+                            organization_id,
+                            shipment_id,
+                            cargo_id,
+                            quantity
+                        )
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+
+                        UUID.randomUUID(),
+                        ownerOrganizationId,
+                        shipmentId,
+                        cargoId,
+                        quantity
+                )
+        );
+    }
+
+    private long equipmentAssessmentDemandRevision(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId,
+
+            UUID shipmentId
+
+    ) {
+
+        return template.queryForObject("""
+                SELECT demand_revision
+                FROM public.shipments
+                WHERE organization_id = ?
+                  AND id = ?
+                """,
+
+                Long.class,
+
+                ownerOrganizationId,
+                shipmentId
+        );
+    }
+
+    // ========================================================
+    // Assessment request construction
+    // ========================================================
+
+    private String equipmentAssessmentPath(
+
+            String base,
+
+            EquipmentAssessmentFixture fixture
+
+    ) {
+
+        return base
+                + "/shipments/"
+                + fixture.referenceShipmentId()
+                + "/transportation-opportunities"
+                + "/equipment-assessment";
+    }
+
+    private String equipmentAssessmentQuery(
+
+            EquipmentAssessmentFixture fixture,
+
+            UUID equipmentId,
+
+            UUID cargoSpaceId,
+
+            long referenceRevision
+
+    ) {
+
+        return "?expectedReferenceDemandRevision="
+                + referenceRevision
+
+                + "&candidateShipmentId="
+                + fixture.candidateShipmentId()
+
+                + "&expectedCandidateDemandRevision="
+                + fixture.candidateRevision()
+
+                + "&sequence="
+                + "FIRST_PICKUP_SECOND_PICKUP_FIRST_DELIVERY_SECOND_DELIVERY"
+
+                + "&initialArrivalAt=2027-01-05T08:00:00Z"
+
+                + "&equipmentId="
+                + equipmentId
+
+                + "&cargoSpaceId="
+                + cargoSpaceId;
+    }
+
+    // ========================================================
+    // Read-only operational state evidence
+    // ========================================================
+
+    private java.util.Map<String, String>
+    equipmentAssessmentDatabaseState(
+
+            JdbcTemplate template,
+
+            UUID ownerOrganizationId
+
+    ) {
+
+        java.util.Map<String, String> state =
+                new java.util.LinkedHashMap<>();
+
+        // Fixed test-owned table names, never request input.
+
+        for (String table : java.util.List.of(
+
+                "shipments",
+                "shipment_cargo",
+                "cargo",
+                "equipment",
+                "equipment_specifications",
+                "equipment_cargo_spaces",
+                "handling_duration_profiles",
+                "travel_estimation_policies",
+                "geographic_compatibility_policies"
+
+        )) {
+
+            String records = template.queryForObject(
+
+                    """
+                    SELECT COALESCE(
+                        jsonb_agg(
+                            to_jsonb(t)
+                            ORDER BY to_jsonb(t)::text
+                        ),
+                        '[]'::jsonb
+                    )::text
+                    FROM public.%s t
+                    WHERE t.organization_id = ?
+                    """.formatted(table),
+
+                    String.class,
+
+                    ownerOrganizationId
+            );
+
+            state.put(table, records);
+        }
+
+        return java.util.Map.copyOf(state);
+    }
+
+    // ========================================================
+    // Successful HTTP assessment response
+    // ========================================================
+
+    private void assertEquipmentAssessmentResponse(
+
+            JsonNode response,
+
+            EquipmentAssessmentFixture fixture,
+
+            String availablePayloadGrams,
+
+            String expectedPayloadStatus,
+
+            String expectedCapacityStatus
+
+    ) {
+
+        assertEquals(
+
+                fixture.referenceShipmentId().toString(),
+
+                response.path("referenceShipment")
+                        .path("shipmentId")
+                        .asText()
+        );
+
+        assertEquals(
+
+                fixture.candidateShipmentId().toString(),
+
+                response.path("candidateShipment")
+                        .path("shipmentId")
+                        .asText()
+        );
+
+        assertEquals(
+
+                fixture.referenceRevision(),
+
+                response.path("referenceShipment")
+                        .path("demandRevision")
+                        .asLong()
+        );
+
+        assertEquals(
+
+                fixture.candidateRevision(),
+
+                response.path("candidateShipment")
+                        .path("demandRevision")
+                        .asLong()
+        );
+
+        assertEquals(
+
+                "charron:equipment-specific-transportation-scenario:v1",
+
+                response.path("scenarioBasisReference").asText()
+        );
+
+        JsonNode equipment =
+                response.path("equipment");
+
+        assertEquals(
+
+                fixture.equipmentId().toString(),
+
+                equipment.path("equipmentId").asText()
+        );
+
+        assertEquals(
+
+                fixture.cargoSpaceId().toString(),
+
+                equipment.path("cargoSpace")
+                        .path("cargoSpaceId")
+                        .asText()
+        );
+
+        assertTrue(
+
+                equipment.path("availablePayloadGrams").isTextual()
+        );
+
+        assertEquals(
+
+                availablePayloadGrams,
+
+                equipment.path("availablePayloadGrams").asText()
+        );
+
+        assertEquals(
+
+                expectedCapacityStatus,
+
+                response.path("modeledCapacityStatus").asText()
+        );
+
+        JsonNode payload =
+                response.path("payload");
+
+        assertEquals(
+
+                expectedPayloadStatus,
+
+                payload.path("status").asText()
+        );
+
+        assertEquals(
+
+                "11000000",
+
+                payload.path("peakTotalWeightGrams").asText()
+        );
+
+        assertTrue(
+
+                payload.path("peakTotalWeightGrams").isTextual()
+        );
+
+        assertEquals(
+
+                "FITS",
+
+                response.path("spatialStatus").asText()
+        );
+
+        assertEquals(
+
+                "SYSTEM_DEFAULT",
+
+                response.path("geographicPolicy")
+                        .path("resolutionLevel")
+                        .asText()
+        );
+
+        assertEquals(
+
+                "charron:geographic-travel-defaults:v1",
+
+                response.path("travelPolicy")
+                        .path("basisReference")
+                        .asText()
+        );
+
+        JsonNode stops = response.path("stops");
+
+        assertEquals(4, stops.size());
+
+        String[] expectedWeights = {
+
+                "6000000",
+                "11000000",
+                "5000000",
+                "0"
+        };
+
+        int[] expectedPlacements = {
+
+                2,
+                3,
+                1,
+                0
+        };
+
+        String[] expectedActions = {
+
+                "FIRST_PICKUP",
+                "SECOND_PICKUP",
+                "FIRST_DELIVERY",
+                "SECOND_DELIVERY"
+        };
+
+        for (int index = 0; index < 4; index++) {
+
+            JsonNode stop = stops.get(index);
+
+            JsonNode cargo = stop.path("cargoAfter");
+
+            assertEquals(
+
+                    expectedActions[index],
+
+                    stop.path("stopReference").asText()
+            );
+
+            assertEquals(
+
+                    expectedWeights[index],
+
+                    cargo.path("payload")
+                            .path("totalWeightGrams")
+                            .asText()
+            );
+
+            assertEquals(
+
+                    expectedPlacements[index],
+
+                    cargo.path("spatial")
+                            .path("placements")
+                            .size()
+            );
+
+            assertEquals(
+
+                    "FITS",
+
+                    cargo.path("spatial")
+                            .path("status")
+                            .asText()
+            );
+        }
+
+        JsonNode consolidatedCargo =
+                stops.get(1).path("cargoAfter");
+
+        assertEquals(
+
+                "3000000000",
+
+                consolidatedCargo.path("spatial")
+                        .path("knownCargoVolumeCubicMm")
+                        .asText()
+        );
+
+        assertEquals(
+
+                "REQUIRED",
+
+                stops.get(1)
+                        .path("transition")
+                        .path("reconfigurationAssumption")
+                        .asText()
+        );
+
+        for (String assessmentName : java.util.List.of(
+
+                "preliminaryAssessment",
+
+                "equipmentAssessment"
+
+        )) {
+
+            JsonNode assessment =
+                    response.path(assessmentName);
+
+            assertTrue(
+                    assessment.isObject()
+            );
+
+            assertTrue(
+                    assessment.path("schedule").isObject()
+            );
+
+            assertEquals(
+                    4,
+                    assessment.path("stops").size()
+            );
+
+            assertEquals(
+                    3,
+                    assessment.path("transfers").size()
+            );
+        }
+    }
+
     @Test
     void transportationAssessmentRespectsExecutionModeAndLifecycle()
             throws Exception {

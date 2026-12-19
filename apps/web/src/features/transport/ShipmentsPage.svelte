@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from 'svelte'
+    import { onMount, tick } from 'svelte'
 
     import {
         getShipments,
@@ -84,6 +84,14 @@
 
     let pageRequest: AbortController | null = null
     let destroyed = false
+
+    let pageRoot = $state<HTMLDivElement>()
+
+    let planningOverviewScroll: {
+        element: Element
+        top: number
+        left: number
+    }[] = []
 
     // ========================================================
     // Display formatting
@@ -377,9 +385,93 @@
         }
     }
 
+    function rememberPlanningOverviewScroll(): void {
+
+        planningOverviewScroll = []
+
+        let element: Element | null =
+            pageRoot ?? null
+
+        while (element) {
+
+            planningOverviewScroll.push({
+                element,
+                top: element.scrollTop,
+                left: element.scrollLeft
+            })
+
+            element = element.parentElement
+        }
+    }
+
+    async function openPlanningDetail(): Promise<void> {
+
+        await tick()
+
+        if (
+            destroyed ||
+            !planningMode ||
+            !selectedShipment
+        ) {
+            return
+        }
+
+        pageRoot?.scrollIntoView({
+            block: 'start',
+            behavior: 'instant'
+        })
+
+        pageRoot
+            ?.querySelector<HTMLButtonElement>(
+                '[data-planning-back]'
+            )
+            ?.focus({ preventScroll: true })
+    }
+
+    async function closePlanningShipment(): Promise<void> {
+
+        const shipmentId = selectedShipment?.id
+
+        selectedShipment = null
+
+        const scrollPositions = planningOverviewScroll
+
+        planningOverviewScroll = []
+
+        await tick()
+
+        if (destroyed || selectedShipment) return
+
+        if (shipmentId) {
+
+            document.getElementById(
+                `plan-shipment-${shipmentId}`
+            )?.focus({ preventScroll: true })
+        }
+
+        for (const position of scrollPositions) {
+
+            if (position.element.isConnected) {
+
+                position.element.scrollTop = position.top
+                position.element.scrollLeft = position.left
+            }
+        }
+    }
+
     function viewShipment(shipment: Shipment): void {
 
+        if (planningMode) {
+
+            rememberPlanningOverviewScroll()
+        }
+
         selectedShipment = shipment
+
+        if (planningMode) {
+
+            void openPlanningDetail()
+        }
 
         pendingCancellation = null
         cancellationError = null
@@ -662,7 +754,9 @@
     })
 </script>
 
-<div class="space-y-6">
+<div bind:this={pageRoot} class="space-y-6">
+
+    {#if !planningMode || !selectedShipment}
 
     <div class="flex flex-wrap items-center justify-between gap-4">
 
@@ -698,6 +792,8 @@
 
     </div>
 
+    {/if}
+
     {#if notice}
 
         <p
@@ -729,6 +825,23 @@
 
         {#if selectedShipment}
 
+            {#if planningMode}
+
+                <button
+                    type="button"
+                    data-planning-back
+                    onclick={closePlanningShipment}
+                    class="inline-flex items-center gap-2
+                           rounded-lg border border-border-default
+                           px-4 py-2 text-sm text-content-secondary
+                           hover:bg-surface-hover hover:text-white"
+                >
+                    <span aria-hidden="true">←</span>
+                    Back to Transportation Planning
+                </button>
+
+            {/if}
+
             <section class="space-y-5 rounded-xl
                             border border-border-default
                             bg-surface-panel p-6">
@@ -756,6 +869,8 @@
 
                     </div>
 
+                    {#if !planningMode}
+
                     <button
                             type="button"
                             disabled={cancelling || pendingCancellation !== null}
@@ -766,6 +881,8 @@
                     >
                         Close details
                     </button>
+
+                    {/if}
 
                 </div>
 
@@ -926,22 +1043,6 @@
 
                 {/if}
 
-                {#if planningMode && selectedShipment.status === 'PENDING' && !pendingCancellation}
-
-                    {#key `${selectedShipment.id}:${selectedShipment.demandRevision}`}
-
-                        <ShipmentGeographicDiscovery
-                            shipmentId={selectedShipment.id}
-                            shipmentReference={selectedShipment.reference}
-                            availableForPickupAt={selectedShipment.availableForPickupAt}
-                            deliveryWindowStart={selectedShipment.deliveryWindowStart}
-                            deliveryWindowEnd={selectedShipment.deliveryWindowEnd}
-                        />
-
-                    {/key}
-
-                {/if}
-
                 {#if pendingCancellation && canManage}
 
                     <div class="space-y-4 rounded-lg
@@ -1016,9 +1117,27 @@
 
             </section>
 
+            {#if planningMode && selectedShipment.status === 'PENDING' && !pendingCancellation}
+
+                {#key `${selectedShipment.id}:${selectedShipment.demandRevision}`}
+
+                    <ShipmentGeographicDiscovery
+                        shipmentId={selectedShipment.id}
+                        shipmentReference={selectedShipment.reference}
+                        availableForPickupAt={selectedShipment.availableForPickupAt}
+                        deliveryWindowStart={selectedShipment.deliveryWindowStart}
+                        deliveryWindowEnd={selectedShipment.deliveryWindowEnd}
+                    />
+
+                {/key}
+
+            {/if}
+
         {/if}
 
         <!-- Shipment directory -->
+
+        {#if !planningMode || !selectedShipment}
 
         <div class="overflow-hidden rounded-xl
                     border border-border-default bg-surface-panel">
@@ -1257,6 +1376,9 @@
                                     <button
                                             type="button"
                                             disabled={pendingCancellation !== null}
+                                            id={planningMode
+                                                ? `plan-shipment-${shipment.id}`
+                                                : undefined}
                                             onclick={() => viewShipment(shipment)}
                                             class="rounded-lg border border-border-default
                                                    px-3 py-1.5 text-sm text-white
@@ -1329,6 +1451,8 @@
             {/if}
 
         </div>
+
+        {/if}
 
     {/if}
 

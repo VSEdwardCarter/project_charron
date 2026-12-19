@@ -1,6 +1,6 @@
 <script lang="ts">
 
-    import { onMount, tick } from 'svelte'
+    import { onMount } from 'svelte'
 
     import {
         discoverShipmentGeography,
@@ -11,8 +11,7 @@
         type GeographicCriterionStatus,
         type GeographicCriterionEvaluation,
         type ShipmentGeographicDiscoveryResult,
-        type ShipmentGeographicSequence,
-        type ShipmentGeographicSnapshot
+        type ShipmentGeographicSequence
     } from '../../lib/api/shipmentGeographicDiscovery'
 
     import {
@@ -31,6 +30,9 @@
 
     import TransportationSequenceDetails
         from './TransportationSequenceDetails.svelte'
+
+    import TransportationEquipmentAssessment
+        from './TransportationEquipmentAssessment.svelte'
 
     interface Props {
 
@@ -93,41 +95,80 @@
 
     let controller: AbortController | null = null
 
-    let mapPanel = $state<HTMLElement | undefined>(undefined)
+    type AssessmentTab =
+        | 'GEOGRAPHIC'
+        | 'TEMPORAL'
+        | 'EQUIPMENT'
+        | 'MAP'
 
-    let mapSelection = $state<{
-        reference: ShipmentGeographicSnapshot
-        candidate: ShipmentGeographicSnapshot
+    let selectedCandidateId = $state<string | null>(null)
+
+    let selectedSequenceId =
+        $state<ShipmentGeographicSequence | null>(null)
+
+    let assessmentTab =
+        $state<AssessmentTab>('GEOGRAPHIC')
+
+    let selectedCandidate = $derived(
+        result?.candidates.find(candidate =>
+            candidate.shipment.shipmentId === selectedCandidateId
+        )
+    )
+
+    let selectedSequence = $derived(
+        selectedCandidate?.sequences.find(sequence =>
+            sequence.sequence === selectedSequenceId
+        )
+    )
+
+    const assessmentTabs: {
+        id: AssessmentTab
+        label: string
+    }[] = [
+        { id: 'GEOGRAPHIC', label: 'Geographic' },
+        { id: 'TEMPORAL', label: 'Temporal' },
+        { id: 'EQUIPMENT', label: 'Equipment & Loading' },
+        { id: 'MAP', label: 'Map' }
+    ]
+
+    function clearSelection(): void {
+
+        selectedCandidateId = null
+        selectedSequenceId = null
+        assessmentTab = 'GEOGRAPHIC'
+    }
+
+    function selectCandidate(candidateId: string): void {
+
+        if (loading || queryChanged) return
+
+        const candidate = result?.candidates.find(item =>
+            item.shipment.shipmentId === candidateId
+        )
+
+        if (!candidate) return
+
+        if (selectedCandidateId === candidateId) return
+
+        selectedCandidateId = candidateId
+
+        selectedSequenceId =
+            candidate.representativeSequence
+
+        assessmentTab = 'GEOGRAPHIC'
+    }
+
+    function selectSequence(
         sequence: ShipmentGeographicSequence
-    } | null>(null)
+    ): void {
 
-    async function showSequence(
+        if (loading || queryChanged) return
 
-        candidate: ShipmentGeographicSnapshot,
+        if (selectedSequenceId === sequence) return
 
-        sequence: ShipmentGeographicSequence
+        selectedSequenceId = sequence
 
-    ): Promise<void> {
-
-        if (!result) {
-
-            return
-        }
-
-        mapSelection = {
-
-            reference: result.referenceShipment,
-
-            candidate,
-
-            sequence
-        }
-
-        await tick()
-
-        mapPanel?.scrollIntoView({
-            block: 'nearest'
-        })
+        assessmentTab = 'GEOGRAPHIC'
     }
 
     function changeAssessmentMode(mode: AssessmentMode): void {
@@ -143,7 +184,7 @@
 
         transportationResult = null
 
-        mapSelection = null
+        clearSelection()
 
         error = null
     }
@@ -451,7 +492,7 @@
 
         error = null
 
-        mapSelection = null
+        clearSelection()
 
         if (offset === 0) {
 
@@ -592,10 +633,7 @@
 
 </script>
 
-<section
-        class="space-y-5 rounded-lg
-           border border-border-default p-5"
->
+<section class="space-y-5">
 
     <header class="space-y-2">
 
@@ -999,68 +1037,6 @@
 
         {/if}
 
-        {#if mapSelection}
-
-            {@const selection = mapSelection}
-
-            <div
-                bind:this={mapPanel}
-                class="space-y-4 rounded-lg
-                       border border-border-default p-4"
-            >
-
-                <div class="flex flex-wrap items-center justify-between gap-3">
-
-                    <p class="text-sm font-medium text-white">
-
-                        {selection.reference.reference}
-                        and
-                        {selection.candidate.reference}
-
-                    </p>
-
-                    <button
-                        type="button"
-                        onclick={() => mapSelection = null}
-                        class="rounded-lg border border-border-strong
-                               px-3 py-2 text-xs hover:bg-surface-hover"
-                    >
-                        Close map
-                    </button>
-
-                </div>
-
-                {#key `${selection.candidate.shipmentId}:${selection.sequence}`}
-
-                    {#await import('./ShipmentGeographicMap.svelte')}
-
-                        <p role="status" class="text-sm text-content-secondary">
-                            Loading sequence map…
-                        </p>
-
-                    {:then module}
-
-                        <module.default
-                            reference={selection.reference}
-                            candidate={selection.candidate}
-                            sequence={selection.sequence}
-                        />
-
-                    {:catch}
-
-                        <p role="alert" class="text-sm text-amber-300">
-                            Unable to load geographic visualization.
-                            Sequence assessment results remain available.
-                        </p>
-
-                    {/await}
-
-                {/key}
-
-            </div>
-
-        {/if}
-
         {#if result.policy.resolutionLevel === 'SYSTEM_DEFAULT'}
 
             <p class="text-sm text-content-secondary">
@@ -1089,405 +1065,136 @@
 
         {:else}
 
-            <div class="space-y-3">
+            <div class="overflow-hidden rounded-lg
+                        border border-border-default">
 
-                {#each result.candidates as candidate (candidate.shipment.shipmentId)}
+                <div class="max-h-96 overflow-auto">
 
-                    {@const representative = candidate.sequences.find(
-                        item => item.sequence === candidate.representativeSequence
-                    )}
-
-                    {@const transportationCandidate =
-                        transportationResult?.candidates.find(
-                            item => item.shipment.shipmentId ===
-                                candidate.shipment.shipmentId
-                        )}
-
-                    <details
-                            class="rounded-lg
-                               border border-border-default p-4"
+                    <table
+                        aria-label="Candidate transportation opportunities"
+                        class="w-full text-left text-sm"
                     >
 
-                        <summary class="cursor-pointer space-y-3">
-
-                            <div
-                                    class="flex flex-wrap
-                                       items-center justify-between gap-3"
-                            >
-
-                                <span class="font-medium text-white">
-                                    {candidate.shipment.reference}
-                                </span>
-
-                                <span
-                                        class={`rounded-full px-3 py-1
-                                            text-xs ${statusClass(candidate.status)}`}
-                                >
-                                    {statusLabels[candidate.status]}
-                                </span>
-
-                            </div>
-
-                            {#if representative}
-
-                                <div class="grid gap-3 sm:grid-cols-3">
-
-                                    <div>
-
-                                        <p class="text-xs text-content-secondary">
-                                            Estimated distance
-                                        </p>
-
-                                        <p class="font-medium text-white">
-                                            {formatDistance(
-                                                representative.estimatedSequenceDistanceMeters
-                                            )}
-                                        </p>
-
-                                    </div>
-
-                                    <div>
-
-                                        <p class="text-xs text-content-secondary">
-                                            Estimated distance reduction
-                                        </p>
-
-                                        <p
-                                                class={representative.estimatedDistanceReductionMeters > 0
-                                                ? 'font-medium text-emerald-300'
-                                                : representative.estimatedDistanceReductionMeters < 0
-                                                    ? 'font-medium text-amber-300'
-                                                    : 'font-medium text-white'}
-                                        >
-
-                                            {formatDistance(
-                                                representative.estimatedDistanceReductionMeters
-                                            )}
-
-                                        </p>
-
-                                    </div>
-
-                                    <div>
-
-                                        <p class="text-xs text-content-secondary">
-                                            Estimated empty transfer
-                                        </p>
-
-                                        <p class="font-medium text-white">
-
-                                            {representative.pattern === 'SEQUENTIAL'
-
-                                                ? formatDistance(
-                                                    representative.estimatedEmptyTransferDistanceMeters
-                                                )
-
-                                                : 'Not applicable'}
-
-                                        </p>
-
-                                    </div>
-
-                                </div>
-
-                            {/if}
-
-                        </summary>
-
-                        <div
-                                class="mt-4 space-y-4
-                                   border-t border-border-default pt-4"
-                        >
-
-                            <div class="space-y-1 text-sm">
-
-                                <p class="text-content-secondary">
-                                    Demand revision:
-                                    {candidate.shipment.demandRevision}
-                                </p>
-
-                                <p class="text-content-secondary">
-
-                                    Delivery window:
-
-                                    {formatDate(
-                                        candidate.shipment.deliveryWindowStart
-                                    )}
-
-                                    —
-
-                                    {formatDate(
-                                        candidate.shipment.deliveryWindowEnd
-                                    )}
-
-                                </p>
-
-                            </div>
-
-                            <h5 class="font-medium text-white">
-                                Transportation sequence assessments
-                            </h5>
-
-                            {#each candidate.sequences as sequence (sequence.sequence)}
-
-                                {@const temporalAssessment =
-                                    transportationCandidate?.sequences.find(
-                                        item => item.sequence === sequence.sequence
-                                    )}
-
-                                <details
-                                        class="rounded-lg
-                                           border border-border-default p-3"
-                                >
-
-                                    <summary
-                                            class="cursor-pointer space-y-2"
-                                    >
-
-                                        <div
-                                                class="flex flex-wrap items-center
-                                                   justify-between gap-2"
-                                        >
-
-                                            <span class="text-sm text-white">
-
-                                                {sequence.pattern === 'CONSOLIDATED'
-                                                    ? 'Consolidated'
-                                                    : 'Sequential'}
-
-                                                {#if sequence.sequence === candidate.representativeSequence}
-
-                                                    · Selected-pattern representative
-
-                                                {/if}
-
-                                            </span>
-
-                                            <span
-                                                    class={`rounded-full px-3 py-1
-                                                        text-xs ${statusClass(sequence.status)}`}
-                                            >
-
-                                                {statusLabels[sequence.status]}
-
-                                            </span>
-
-                                        </div>
-
-                                        <p class="text-xs text-content-secondary">
-
-                                            {sequenceLabel(sequence.sequence)}
-
-                                        </p>
-
-                                        {#if temporalAssessment}
-
-                                            <div class="flex flex-wrap items-center gap-2">
-
-                                                <span class="text-xs text-content-secondary">
-                                                    Temporal:
-                                                </span>
-
-                                                <span
-                                                        class={`rounded-full px-3 py-1 text-xs
-                                                            ${temporalStatusClasses[temporalAssessment.temporalStatus]}`}
-                                                >
-                                                    {temporalStatusLabels[temporalAssessment.temporalStatus]}
-                                                </span>
-
-                                            </div>
-
-                                        {/if}
-
-                                    </summary>
-
-                                    <div class="mt-4 space-y-4">
-
-                                        {#if temporalAssessment}
-
-                                            <TransportationSequenceDetails
-                                                assessment={temporalAssessment}
-                                                referenceShipment={shipmentReference}
-                                                candidateShipment={candidate.shipment.reference}
-                                            />
-
-                                        {/if}
+                        <thead class="sticky top-0 z-10
+                                      bg-surface-elevated
+                                      text-xs text-content-secondary">
+
+                            <tr>
+                                <th scope="col" class="p-3">
+                                    Shipment
+                                </th>
+                                <th scope="col" class="p-3">
+                                    Distance
+                                </th>
+                                <th scope="col" class="p-3">
+                                    Distance reduction
+                                </th>
+                                <th scope="col" class="p-3">
+                                    Empty transfer
+                                </th>
+                                <th scope="col" class="p-3">
+                                    Geographic
+                                </th>
+                            </tr>
+
+                        </thead>
+
+                        <tbody class="divide-y divide-slate-800">
+
+                            {#each result.candidates as candidate (candidate.shipment.shipmentId)}
+
+                                {@const representative =
+                                    candidate.sequences.find(item =>
+                                        item.sequence ===
+                                        candidate.representativeSequence
+                                    )
+                                }
+
+                                <tr class={selectedCandidateId === candidate.shipment.shipmentId
+                                    ? 'bg-action-primary/10'
+                                    : 'hover:bg-surface-hover'}>
+
+                                    <td class="p-3">
 
                                         <button
                                             type="button"
-                                            onclick={() => showSequence(
-                                                candidate.shipment,
-                                                sequence.sequence
-                                            )}
-                                            disabled={loading}
-                                            class="rounded-lg border
-                                                   border-border-strong
-                                                   px-3 py-2 text-xs
-                                                   hover:bg-surface-hover
+                                            aria-pressed={selectedCandidateId === candidate.shipment.shipmentId}
+                                            disabled={loading || queryChanged}
+                                            onclick={() => selectCandidate(candidate.shipment.shipmentId)}
+                                            class="font-medium text-action-accent
+                                                   hover:underline
                                                    disabled:opacity-50"
                                         >
-                                            View sequence on map
+                                            {candidate.shipment.reference}
                                         </button>
 
-                                        <dl class="grid gap-3 sm:grid-cols-2">
+                                    </td>
 
-                                            <div>
+                                    <td class="p-3 text-white whitespace-nowrap">
 
-                                                <dt class="text-xs text-content-secondary">
-                                                    Independent distance
-                                                </dt>
+                                        {representative
+                                            ? formatDistance(
+                                                representative.estimatedSequenceDistanceMeters
+                                            )
+                                            : '—'}
 
-                                                <dd class="text-sm text-white">
-                                                    {formatDistance(
-                                                        sequence.estimatedIndependentDistanceMeters
-                                                    )}
-                                                </dd>
+                                    </td>
 
-                                            </div>
+                                    <td class="p-3 whitespace-nowrap">
 
-                                            <div>
+                                        {#if representative}
 
-                                                <dt class="text-xs text-content-secondary">
-                                                    Sequence distance
-                                                </dt>
+                                            <span class={representative.estimatedDistanceReductionMeters > 0
+                                                ? 'text-emerald-300'
+                                                : representative.estimatedDistanceReductionMeters < 0
+                                                    ? 'text-amber-300'
+                                                    : 'text-white'}>
 
-                                                <dd class="text-sm text-white">
-                                                    {formatDistance(
-                                                        sequence.estimatedSequenceDistanceMeters
-                                                    )}
-                                                </dd>
+                                                {formatDistance(
+                                                    representative.estimatedDistanceReductionMeters
+                                                )}
 
-                                            </div>
+                                            </span>
 
-                                            <div>
+                                        {:else}
 
-                                                <dt class="text-xs text-content-secondary">
-                                                    Distance reduction
-                                                </dt>
+                                            —
 
-                                                <dd class="text-sm text-white">
+                                        {/if}
 
-                                                    {formatDistance(
-                                                        sequence.estimatedDistanceReductionMeters
-                                                    )}
+                                    </td>
 
-                                                    ({formatPercentage(
-                                                    sequence.estimatedDistanceReductionFraction
-                                                )})
+                                    <td class="p-3 text-content-secondary">
 
-                                                </dd>
+                                        {representative?.pattern === 'SEQUENTIAL'
+                                            ? formatDistance(
+                                                representative.estimatedEmptyTransferDistanceMeters
+                                            )
+                                            : '—'}
 
-                                            </div>
+                                    </td>
 
-                                            <div>
+                                    <td class="p-3">
 
-                                                <dt class="text-xs text-content-secondary">
-                                                    Empty transfer
-                                                </dt>
+                                        <span class={`rounded-full px-3 py-1
+                                            text-xs whitespace-nowrap
+                                            ${statusClass(candidate.status)}`}>
 
-                                                <dd class="text-sm text-white">
+                                            {statusLabels[candidate.status]}
 
-                                                    {sequence.pattern === 'SEQUENTIAL'
+                                        </span>
 
-                                                        ? formatDistance(
-                                                            sequence.estimatedEmptyTransferDistanceMeters
-                                                        )
+                                    </td>
 
-                                                        : 'Not applicable'}
-
-                                                </dd>
-
-                                            </div>
-
-                                        </dl>
-
-                                        <div class="overflow-x-auto">
-
-                                            <table class="w-full text-left text-xs">
-
-                                                <thead class="text-content-secondary">
-
-                                                <tr>
-
-                                                    <th class="p-2">
-                                                        Policy criterion
-                                                    </th>
-
-                                                    <th class="p-2">
-                                                        Threshold
-                                                    </th>
-
-                                                    <th class="p-2">
-                                                        Actual
-                                                    </th>
-
-                                                    <th class="p-2">
-                                                        Evaluation
-                                                    </th>
-
-                                                </tr>
-
-                                                </thead>
-
-                                                <tbody>
-
-                                                {#each sequence.criteria as criterion (criterion.criterion)}
-
-                                                    <tr class="border-t border-border-default">
-
-                                                        <td class="p-2 text-white">
-                                                            {criterionLabels[criterion.criterion]}
-                                                        </td>
-
-                                                        <td class="p-2 text-content-secondary">
-                                                            {formatCriterionValue(
-                                                                criterion,
-                                                                criterion.configuredValue
-                                                            )}
-                                                        </td>
-
-                                                        <td class="p-2 text-content-secondary">
-                                                            {formatCriterionValue(
-                                                                criterion,
-                                                                criterion.actualValue
-                                                            )}
-                                                        </td>
-
-                                                        <td
-                                                                class={criterion.status === 'VIOLATED'
-                                                                    ? 'p-2 text-amber-300'
-                                                                    : criterion.status === 'SATISFIED'
-                                                                        ? 'p-2 text-emerald-300'
-                                                                        : 'p-2 text-content-secondary'}
-                                                        >
-
-                                                            {criterionStatusLabels[
-                                                                criterion.status
-                                                                ]}
-
-                                                        </td>
-
-                                                    </tr>
-
-                                                {/each}
-
-                                                </tbody>
-
-                                            </table>
-
-                                        </div>
-
-                                    </div>
-
-                                </details>
+                                </tr>
 
                             {/each}
 
-                        </div>
+                        </tbody>
 
-                    </details>
+                    </table>
 
-                {/each}
+                </div>
 
             </div>
 
@@ -1561,6 +1268,459 @@
                 </div>
 
             </div>
+
+        {/if}
+
+        {#if selectedCandidate && !loading && !queryChanged}
+
+            {@const candidate = selectedCandidate}
+
+            {@const transportationCandidate =
+                transportationResult?.candidates.find(item =>
+                    item.shipment.shipmentId ===
+                    candidate.shipment.shipmentId
+                )
+            }
+
+            <section class="space-y-4 border-t
+                            border-border-default pt-5">
+
+                <header class="flex flex-wrap
+                               items-start justify-between gap-3">
+
+                    <div>
+
+                        <h4 class="font-semibold text-white">
+                            {shipmentReference} +
+                            {candidate.shipment.reference}
+                        </h4>
+
+                        <p class="mt-1 text-xs text-content-secondary">
+                            Candidate delivery window:
+                            {formatDate(candidate.shipment.deliveryWindowStart)}
+                            —
+                            {formatDate(candidate.shipment.deliveryWindowEnd)}
+                        </p>
+
+                        <p class="mt-1 text-xs text-content-secondary">
+                            Demand revision:
+                            {candidate.shipment.demandRevision}
+                        </p>
+
+                    </div>
+
+                    <button
+                        type="button"
+                        onclick={clearSelection}
+                        class="rounded-lg border border-border-default
+                               px-3 py-2 text-xs text-content-secondary
+                               hover:bg-surface-hover"
+                    >
+                        Clear selection
+                    </button>
+
+                </header>
+
+                <h5 class="font-medium text-white">
+                    Sequence comparison
+                </h5>
+
+                <div class="overflow-x-auto rounded-lg
+                            border border-border-default">
+
+                    <table
+                        aria-label="Transportation sequence comparison"
+                        class="w-full text-left text-sm"
+                    >
+
+                        <thead class="bg-surface-elevated
+                                      text-xs text-content-secondary">
+
+                            <tr>
+                                <th scope="col" class="p-3">
+                                    Transportation sequence
+                                </th>
+                                <th scope="col" class="p-3">
+                                    Distance
+                                </th>
+                                <th scope="col" class="p-3">
+                                    Reduction
+                                </th>
+                                <th scope="col" class="p-3">
+                                    Geographic
+                                </th>
+
+                                {#if transportationResult}
+                                    <th scope="col" class="p-3">
+                                        Temporal
+                                    </th>
+                                {/if}
+                            </tr>
+
+                        </thead>
+
+                        <tbody class="divide-y divide-slate-800">
+
+                            {#each candidate.sequences as sequence (sequence.sequence)}
+
+                                {@const temporal =
+                                    transportationCandidate?.sequences.find(item =>
+                                        item.sequence === sequence.sequence
+                                    )
+                                }
+
+                                <tr class={selectedSequenceId === sequence.sequence
+                                    ? 'bg-action-primary/10'
+                                    : 'hover:bg-surface-hover'}>
+
+                                    <td class="p-3">
+
+                                        <button
+                                            type="button"
+                                            aria-pressed={selectedSequenceId === sequence.sequence}
+                                            onclick={() => selectSequence(sequence.sequence)}
+                                            class="text-left text-action-accent
+                                                   hover:underline"
+                                        >
+
+                                            <span class="font-medium">
+
+                                                {sequence.pattern === 'CONSOLIDATED'
+                                                    ? 'Consolidated'
+                                                    : 'Sequential'}
+
+                                            </span>
+
+                                            <span class="mt-1 block
+                                                         text-xs text-content-secondary">
+
+                                                {sequenceLabel(sequence.sequence)}
+
+                                            </span>
+
+                                            {#if sequence.sequence === candidate.representativeSequence}
+
+                                                <span class="mt-1 block text-xs
+                                                             text-content-secondary">
+                                                    Selected-pattern representative
+                                                </span>
+
+                                            {/if}
+
+                                        </button>
+
+                                    </td>
+
+                                    <td class="p-3 whitespace-nowrap text-white">
+
+                                        {formatDistance(
+                                            sequence.estimatedSequenceDistanceMeters
+                                        )}
+
+                                    </td>
+
+                                    <td class="p-3 whitespace-nowrap">
+
+                                        <span class={sequence.estimatedDistanceReductionMeters > 0
+                                            ? 'text-emerald-300'
+                                            : sequence.estimatedDistanceReductionMeters < 0
+                                                ? 'text-amber-300'
+                                                : 'text-white'}>
+
+                                            {formatDistance(
+                                                sequence.estimatedDistanceReductionMeters
+                                            )}
+
+                                        </span>
+
+                                    </td>
+
+                                    <td class="p-3">
+
+                                        <span class={`rounded-full px-3 py-1
+                                            text-xs whitespace-nowrap
+                                            ${statusClass(sequence.status)}`}>
+
+                                            {statusLabels[sequence.status]}
+
+                                        </span>
+
+                                    </td>
+
+                                    {#if transportationResult}
+
+                                        <td class="p-3">
+
+                                            {#if temporal}
+
+                                                <span class={`rounded-full px-3 py-1
+                                                    text-xs whitespace-nowrap
+                                                    ${temporalStatusClasses[temporal.temporalStatus]}`}>
+
+                                                    {temporalStatusLabels[temporal.temporalStatus]}
+
+                                                </span>
+
+                                            {:else}
+
+                                                —
+
+                                            {/if}
+
+                                        </td>
+
+                                    {/if}
+
+                                </tr>
+
+                            {/each}
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+                {#if selectedSequence}
+
+                    {@const sequence = selectedSequence}
+
+                    {@const temporalAssessment =
+                        transportationCandidate?.sequences.find(item =>
+                            item.sequence === sequence.sequence
+                        )
+                    }
+
+                    {#key `${candidate.shipment.shipmentId}:${sequence.sequence}`}
+
+                        <section class="space-y-4
+                                        border-t border-border-default pt-4">
+
+                            <header>
+
+                                <h5 class="font-medium text-white">
+                                    Selected sequence
+                                </h5>
+
+                                <p class="mt-1 text-sm text-content-secondary">
+                                    {sequenceLabel(sequence.sequence)}
+                                </p>
+
+                            </header>
+
+                            <div
+                                role="group"
+                                aria-label="Sequence assessment view"
+                                class="flex flex-wrap gap-2
+                                       border-b border-border-default pb-3"
+                            >
+
+                                {#each assessmentTabs as tab (tab.id)}
+
+                                    {#if tab.id === 'GEOGRAPHIC' ||
+                                        tab.id === 'MAP' ||
+                                        temporalAssessment}
+
+                                        <button
+                                            type="button"
+                                            aria-pressed={assessmentTab === tab.id}
+                                            onclick={() => assessmentTab = tab.id}
+                                            class={`rounded-lg px-4 py-2
+                                                text-sm font-medium
+                                                ${assessmentTab === tab.id
+                                                    ? 'bg-action-primary text-action-text'
+                                                    : 'text-content-secondary hover:bg-surface-hover'}`}
+                                        >
+
+                                            {tab.label}
+
+                                        </button>
+
+                                    {/if}
+
+                                {/each}
+
+                            </div>
+
+                            {#if assessmentTab === 'GEOGRAPHIC'}
+
+                                <dl class="grid gap-4
+                                           sm:grid-cols-2 xl:grid-cols-4">
+
+                                    <div>
+                                        <dt class="text-xs text-content-secondary">
+                                            Independent distance
+                                        </dt>
+                                        <dd class="mt-1 text-white">
+                                            {formatDistance(
+                                                sequence.estimatedIndependentDistanceMeters
+                                            )}
+                                        </dd>
+                                    </div>
+
+                                    <div>
+                                        <dt class="text-xs text-content-secondary">
+                                            Sequence distance
+                                        </dt>
+                                        <dd class="mt-1 text-white">
+                                            {formatDistance(
+                                                sequence.estimatedSequenceDistanceMeters
+                                            )}
+                                        </dd>
+                                    </div>
+
+                                    <div>
+                                        <dt class="text-xs text-content-secondary">
+                                            Distance reduction
+                                        </dt>
+                                        <dd class="mt-1 text-white">
+                                            {formatDistance(
+                                                sequence.estimatedDistanceReductionMeters
+                                            )}
+                                            ({formatPercentage(
+                                                sequence.estimatedDistanceReductionFraction
+                                            )})
+                                        </dd>
+                                    </div>
+
+                                    <div>
+                                        <dt class="text-xs text-content-secondary">
+                                            Empty transfer
+                                        </dt>
+                                        <dd class="mt-1 text-white">
+                                            {sequence.pattern === 'SEQUENTIAL'
+                                                ? formatDistance(
+                                                    sequence.estimatedEmptyTransferDistanceMeters
+                                                )
+                                                : 'Not applicable'}
+                                        </dd>
+                                    </div>
+
+                                </dl>
+
+                                <div class="overflow-x-auto">
+
+                                    <table class="w-full text-left text-sm">
+
+                                        <thead class="text-xs text-content-secondary">
+
+                                            <tr>
+                                                <th scope="col" class="p-3">
+                                                    Policy criterion
+                                                </th>
+                                                <th scope="col" class="p-3">
+                                                    Threshold
+                                                </th>
+                                                <th scope="col" class="p-3">
+                                                    Actual
+                                                </th>
+                                                <th scope="col" class="p-3">
+                                                    Evaluation
+                                                </th>
+                                            </tr>
+
+                                        </thead>
+
+                                        <tbody>
+
+                                            {#each sequence.criteria as criterion (criterion.criterion)}
+
+                                                <tr class="border-t border-border-default">
+
+                                                    <td class="p-3 text-white">
+                                                        {criterionLabels[criterion.criterion]}
+                                                    </td>
+
+                                                    <td class="p-3 text-content-secondary">
+                                                        {formatCriterionValue(
+                                                            criterion,
+                                                            criterion.configuredValue
+                                                        )}
+                                                    </td>
+
+                                                    <td class="p-3 text-content-secondary">
+                                                        {formatCriterionValue(
+                                                            criterion,
+                                                            criterion.actualValue
+                                                        )}
+                                                    </td>
+
+                                                    <td class={criterion.status === 'VIOLATED'
+                                                        ? 'p-3 text-amber-300'
+                                                        : criterion.status === 'SATISFIED'
+                                                            ? 'p-3 text-emerald-300'
+                                                            : 'p-3 text-content-secondary'}>
+
+                                                        {criterionStatusLabels[criterion.status]}
+
+                                                    </td>
+
+                                                </tr>
+
+                                            {/each}
+
+                                        </tbody>
+
+                                    </table>
+
+                                </div>
+
+                            {:else if assessmentTab === 'TEMPORAL' && temporalAssessment}
+
+                                <TransportationSequenceDetails
+                                    assessment={temporalAssessment}
+                                    referenceShipment={shipmentReference}
+                                    candidateShipment={candidate.shipment.reference}
+                                />
+
+                            {:else if assessmentTab === 'MAP'}
+
+                                {#await import('./ShipmentGeographicMap.svelte')}
+
+                                    <p role="status" class="text-sm text-content-secondary">
+                                        Loading sequence map…
+                                    </p>
+
+                                {:then module}
+
+                                    <module.default
+                                        reference={result.referenceShipment}
+                                        candidate={candidate.shipment}
+                                        sequence={sequence.sequence}
+                                    />
+
+                                {:catch}
+
+                                    <p role="alert" class="text-sm text-amber-300">
+                                        Unable to load geographic visualization.
+                                    </p>
+
+                                {/await}
+
+                            {/if}
+
+                            {#if transportationResult && temporalAssessment}
+
+                                <div hidden={assessmentTab !== 'EQUIPMENT'}>
+
+                                    <TransportationEquipmentAssessment
+                                        referenceShipment={transportationResult.referenceShipment}
+                                        candidateShipment={candidate.shipment}
+                                        sequence={sequence.sequence}
+                                        initialArrivalAt={transportationResult.initialArrivalAt}
+                                    />
+
+                                </div>
+
+                            {/if}
+
+                        </section>
+
+                    {/key}
+
+                {/if}
+
+            </section>
 
         {/if}
 

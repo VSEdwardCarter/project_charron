@@ -8,6 +8,7 @@ import com.charron.api.handling.domain.StopHandlingDurationEstimate.Activity;
 
 import com.charron.api.planning.application.TransportationOpportunityAssessmentService;
 import com.charron.api.planning.domain.ShipmentTransportationOpportunityAssessment;
+import com.charron.api.planning.domain.ShipmentSequenceTemporalPlanner;
 import com.charron.api.planning.domain.TemporalPlanningRangeAssessment;
 
 import com.charron.api.shipment.domain.GeographicCompatibilityEvaluation;
@@ -268,8 +269,37 @@ public record TransportationOpportunityAssessmentResponse(
 
         ) {
 
+            return from(
+                    assessment,
+                    assessment.planningAssessment()
+            );
+        }
+
+        public static SequenceResponse from(
+
+                ShipmentTransportationOpportunityAssessment
+                        .SequenceAssessment assessment,
+
+                ShipmentSequenceTemporalPlanner.Assessment
+                        planningAssessment
+
+        ) {
+
+            Objects.requireNonNull(assessment);
+            Objects.requireNonNull(planningAssessment);
+
+            if (!assessment.operationalContext()
+                    .sequence()
+                    .equals(planningAssessment.sequence())) {
+
+                throw new IllegalArgumentException(
+                        "Temporal assessment must belong "
+                                + "to the transportation sequence"
+                );
+            }
+
             var temporal =
-                    assessment.temporalAssessment();
+                    planningAssessment.temporalAssessment();
 
             var request =
                     temporal.request();
@@ -362,7 +392,7 @@ public record TransportationOpportunityAssessmentResponse(
                                     assessment.geographicEvaluation()
                             ),
 
-                    assessment.temporalStatus(),
+                    temporal.status(),
 
                     temporal.scheduleAssessment()
                             .map(schedule -> ScheduleResponse.from(

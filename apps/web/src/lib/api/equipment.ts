@@ -15,11 +15,14 @@ export interface EquipmentRegistrationData {
 // Equipment operations
 // ============================================================
 
-export function getEquipment(): Promise<Equipment[]> {
+export function getEquipment(
+    signal?: AbortSignal
+): Promise<Equipment[]> {
 
     return apiClient.get<Equipment[]>(
         '/api/equipment',
         {
+            signal,
             fallbackMessage: 'Failed to retrieve equipment'
         }
     )

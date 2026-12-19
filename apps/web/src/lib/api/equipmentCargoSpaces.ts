@@ -47,12 +47,14 @@ function cargoSpacesUrl(
 // ============================================================
 
 export function getEquipmentCargoSpaces(
-    equipmentId: string
+    equipmentId: string,
+    signal?: AbortSignal
 ): Promise<EquipmentCargoSpace[]> {
 
     return apiClient.get<EquipmentCargoSpace[]>(
         cargoSpacesUrl(equipmentId),
         {
+            signal,
             fallbackMessage: 'Failed to retrieve cargo spaces'
         }
     )
