@@ -561,12 +561,21 @@
   import Sidebar from './lib/components/layout/Sidebar.svelte'
   import FleetPage from './features/fleet/FleetPage.svelte'
   import CargoPage from './features/cargo/CargoPage.svelte'
-  import TransportManagementPage from './features/transport/TransportManagementPage.svelte'
+  import ShipmentsPage from './features/transport/ShipmentsPage.svelte'
+  import LocationsPage from './features/transport/LocationsPage.svelte'
+  import HandlingDurationsPage
+    from './features/transport/HandlingDurationsPage.svelte'
+  import GeographicCompatibilitySettings
+    from './features/transport/GeographicCompatibilitySettings.svelte'
   import MovementsPage from './features/movements/MovementsPage.svelte'
 
   import {
     titles,
     descriptions,
+    fleetCategoryFilters,
+    isFleetCategorySection,
+    cargoSectionViews,
+    isCargoCategorySection,
     type Section,
   } from './lib/navigation/sections'
   import IndividualWorkspace from "./features/individual/IndividualWorkspace.svelte";
@@ -865,8 +874,11 @@
 
     <main class="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">
       <div
-              class={activeSection === 'transport' ||
+              class={activeSection === 'shipments' ||
+                     activeSection === 'transportation-planning' ||
+                     activeSection === 'locations' ||
                      activeSection === 'movements' ||
+                     activeSection === 'dispatch' ||
                      activeSection === 'operations'
                     ? 'mx-auto w-full max-w-none'
                     : 'mx-auto max-w-6xl'}
@@ -1005,7 +1017,7 @@
                             class="rounded-lg border border-border-strong
                                    px-4 py-2 text-sm hover:bg-surface-hover"
                     >
-                      Explore operations
+                      Explore demand analysis
                     </button>
                   </div>
 
@@ -1050,29 +1062,61 @@
             <AboutPage />
 
           {:else if activeSection === 'fleet'}
-            <FleetPage />
+            {#key sandbox?.sessionId ?? organization?.id}
+              <FleetPage />
+            {/key}
+
+          {:else if isFleetCategorySection(activeSection)}
+            {#key `${sandbox?.sessionId ?? organization?.id}:${activeSection}`}
+              <FleetPage categories={fleetCategoryFilters[activeSection]} />
+            {/key}
 
           {:else if activeSection === 'cargo'}
-            <CargoPage />
-
-          {:else if activeSection === 'transport'}
             {#key sandbox?.sessionId ?? organization?.id}
-              <TransportManagementPage
-                      canManageShipments={
-                          sandbox !== null ||
-                          organization?.permissions.includes('MANAGE_SHIPMENTS') === true
-                      }
-                      canManageLocations={
-                          sandbox !== null ||
-                          organization?.permissions.includes('MANAGE_LOCATIONS') === true
-                      }
-                      canManageGeographicPolicy={
+              <CargoPage />
+            {/key}
+
+          {:else if isCargoCategorySection(activeSection)}
+            {#key `${sandbox?.sessionId ?? organization?.id}:${activeSection}`}
+              <CargoPage view={cargoSectionViews[activeSection]} />
+            {/key}
+
+          {:else if activeSection === 'shipments'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              <ShipmentsPage
+                      canManage={
                           sandbox !== null ||
                           organization?.permissions.includes(
-                              'MANAGE_GEOGRAPHIC_COMPATIBILITY_POLICY'
+                              'MANAGE_SHIPMENTS'
                           ) === true
                       }
-                      canManageHandlingProfiles={
+              />
+            {/key}
+
+          {:else if activeSection === 'locations'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              <LocationsPage
+                      canManage={
+                          sandbox !== null ||
+                          organization?.permissions.includes(
+                              'MANAGE_LOCATIONS'
+                          ) === true
+                      }
+              />
+            {/key}
+
+          {:else if activeSection === 'transportation-planning'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              <ShipmentsPage
+                      canManage={false}
+                      planningMode={true}
+              />
+            {/key}
+
+          {:else if activeSection === 'handling-durations'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              <HandlingDurationsPage
+                      canManage={
                           sandbox !== null ||
                           organization?.permissions.includes(
                               'MANAGE_HANDLING_DURATION_PROFILES'
@@ -1081,8 +1125,27 @@
               />
             {/key}
 
+          {:else if activeSection === 'geographic-compatibility'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              <GeographicCompatibilitySettings
+                      canManage={
+                          sandbox !== null ||
+                          organization?.permissions.includes(
+                              'MANAGE_GEOGRAPHIC_COMPATIBILITY_POLICY'
+                          ) === true
+                      }
+              />
+            {/key}
+
           {:else if activeSection === 'movements'}
-            <MovementsPage />
+            {#key sandbox?.sessionId ?? organization?.id}
+              <MovementsPage />
+            {/key}
+
+          {:else if activeSection === 'dispatch'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              <MovementsPage dispatchMode={true} />
+            {/key}
 
           {:else if activeSection === 'operations'}
             {#await import('./features/operations/OperationsPage.svelte')}

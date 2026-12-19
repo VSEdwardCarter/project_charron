@@ -25,9 +25,17 @@
 
     interface Props {
         canManage: boolean
+        planningMode?: boolean
     }
 
-    let { canManage }: Props = $props()
+    let {
+        canManage: managementAllowed,
+        planningMode = false
+    }: Props = $props()
+
+    let canManage = $derived(
+        managementAllowed && !planningMode
+    )
 
     const PAGE_SIZE = 25
     const LOCATION_LOOKUP_CONCURRENCY = 5
@@ -232,9 +240,11 @@
 
             const result = await getShipments({
 
-                status: statusFilter === 'ALL'
-                    ? undefined
-                    : statusFilter,
+                status: planningMode
+                    ? 'PENDING'
+                    : statusFilter === 'ALL'
+                        ? undefined
+                        : statusFilter,
 
                 reference: referenceFilter || undefined,
 
@@ -659,11 +669,15 @@
         <div>
 
             <h3 class="text-lg font-semibold text-white">
-                Shipments
+                {planningMode
+                    ? 'Shipment planning'
+                    : 'Shipment management'}
             </h3>
 
             <p class="mt-1 text-sm text-content-secondary">
-                Register and manage transportation demand.
+                {planningMode
+                    ? 'Select a pending shipment to evaluate transportation opportunities.'
+                    : 'Register and manage transportation demand.'}
             </p>
 
         </div>
@@ -912,7 +926,7 @@
 
                 {/if}
 
-                {#if selectedShipment.status === 'PENDING' && !pendingCancellation}
+                {#if planningMode && selectedShipment.status === 'PENDING' && !pendingCancellation}
 
                     {#key `${selectedShipment.id}:${selectedShipment.demandRevision}`}
 
@@ -1012,7 +1026,9 @@
                         gap-3 border-b border-border-default p-5">
 
                 <h4 class="font-semibold text-white">
-                    Shipment directory
+                    {planningMode
+                        ? 'Pending shipments'
+                        : 'Shipment directory'}
                 </h4>
 
                 <div class="flex flex-wrap items-center gap-3">
@@ -1061,6 +1077,8 @@
 
                     </form>
 
+                    {#if !planningMode}
+
                     <label class="flex items-center gap-2
                                   text-sm text-content-secondary">
 
@@ -1080,6 +1098,8 @@
                         </select>
 
                     </label>
+
+                    {/if}
 
                     <button
                             type="button"
@@ -1241,7 +1261,7 @@
                                                    px-3 py-1.5 text-sm text-white
                                                    hover:bg-surface-hover disabled:opacity-40"
                                     >
-                                        View
+                                        {planningMode ? 'Plan' : 'View'}
                                     </button>
 
                                 </td>

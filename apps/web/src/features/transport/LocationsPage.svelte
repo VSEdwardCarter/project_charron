@@ -16,12 +16,14 @@
 
     interface Props {
         canManage: boolean
-        canManageHandlingProfiles: boolean
+        canManageHandlingProfiles?: boolean
+        profileMode?: boolean
     }
 
     let {
         canManage,
-        canManageHandlingProfiles
+        canManageHandlingProfiles = false,
+        profileMode = false
     }: Props = $props()
 
     const PAGE_SIZE = 50
@@ -36,28 +38,11 @@
 
     let showRegistrationForm = $state(false)
 
-    let showOrganizationDefaults = $state(false)
-
     let selectedLocationId = $state<string | null>(null)
 
-    function toggleOrganizationDefaults(): void {
-
-        showOrganizationDefaults = !showOrganizationDefaults
-
-        if (showOrganizationDefaults) {
-            selectedLocationId = null
-        }
-    }
-
-    function toggleLocationProfile(locationId: string): void {
-
-        showOrganizationDefaults = false
-
-        selectedLocationId =
-            selectedLocationId === locationId
-                ? null
-                : locationId
-    }
+    let selectedLocation = $derived(
+        locations.find(location => location.id === selectedLocationId)
+    )
 
     let request: AbortController | null = null
     let destroyed = false
@@ -177,15 +162,19 @@
 
         <div>
             <h3 class="text-lg font-semibold text-white">
-                Operational locations
+                {profileMode
+                    ? 'Location overrides'
+                    : 'Operational locations'}
             </h3>
 
             <p class="mt-1 text-sm text-content-secondary">
-                Manage physical origins, destinations, and logistics facilities.
+                {profileMode
+                    ? 'Select a location to override organization handling durations.'
+                    : 'Manage physical origins, destinations, and logistics facilities.'}
             </p>
         </div>
 
-        {#if canManage && !showRegistrationForm}
+        {#if !profileMode && canManage && !showRegistrationForm}
             <button
                     type="button"
                     onclick={openRegistration}
@@ -195,31 +184,6 @@
             >
                 + Register location
             </button>
-        {/if}
-
-    </div>
-
-    <div class="space-y-4">
-
-        <button
-                type="button"
-                onclick={toggleOrganizationDefaults}
-                aria-expanded={showOrganizationDefaults}
-                class="rounded-lg border border-border-strong
-                       px-4 py-2.5 text-sm font-medium text-white
-                       hover:bg-surface-hover"
-        >
-            {showOrganizationDefaults
-                ? 'Close organization defaults'
-                : 'Organization handling duration defaults'}
-        </button>
-
-        {#if showOrganizationDefaults}
-
-            <HandlingDurationProfileSettings
-                    canManage={canManageHandlingProfiles}
-            />
-
         {/if}
 
     </div>
@@ -234,12 +198,34 @@
         </p>
     {/if}
 
-    {#if canManage && showRegistrationForm}
+    {#if !profileMode && canManage && showRegistrationForm}
         <LocationRegistrationForm
                 onSubmit={handleRegistration}
                 onCancel={() => showRegistrationForm = false}
         />
     {/if}
+
+    {#if profileMode && selectedLocation}
+
+        <button
+                type="button"
+                onclick={() => selectedLocationId = null}
+                class="rounded-lg border border-border-default
+                       px-4 py-2 text-sm text-content-secondary
+                       hover:bg-surface-hover"
+        >
+            ← Back to locations
+        </button>
+
+        {#key selectedLocation.id}
+            <HandlingDurationProfileSettings
+                    canManage={canManageHandlingProfiles}
+                    locationId={selectedLocation.id}
+                    locationName={selectedLocation.name}
+            />
+        {/key}
+
+    {:else}
 
     <div class="overflow-hidden rounded-xl
                 border border-border-default bg-surface-panel">
@@ -328,9 +314,11 @@
                             Coordinates
                         </th>
 
-                        <th scope="col" class="px-5 py-4 font-medium">
-                            Handling durations
-                        </th>
+                        {#if profileMode}
+                            <th scope="col" class="px-5 py-4 font-medium">
+                                Handling durations
+                            </th>
+                        {/if}
                     </tr>
 
                     </thead>
@@ -370,52 +358,25 @@
 
                             </td>
 
-                            <td class="whitespace-nowrap px-5 py-4">
+                            {#if profileMode}
 
-                                <button
-                                        type="button"
-                                        onclick={() =>
-                                            toggleLocationProfile(location.id)}
-                                        aria-expanded={
-                                            selectedLocationId === location.id
-                                        }
-                                        class="rounded-lg border
-                                               border-border-default
-                                               px-3 py-2 text-xs
-                                               text-content-secondary
-                                               hover:bg-surface-hover
-                                               hover:text-white"
-                                >
-                                    {selectedLocationId === location.id
-                                        ? 'Close profile'
-                                        : canManageHandlingProfiles
+                                <td class="whitespace-nowrap px-5 py-4">
+                                    <button
+                                            type="button"
+                                            onclick={() => selectedLocationId = location.id}
+                                            class="rounded-lg border border-border-default
+                                                   px-3 py-2 text-xs text-content-secondary
+                                                   hover:bg-surface-hover hover:text-white"
+                                    >
+                                        {canManageHandlingProfiles
                                             ? 'Configure'
                                             : 'View profile'}
-                                </button>
+                                    </button>
+                                </td>
 
-                            </td>
+                            {/if}
 
                         </tr>
-
-                        {#if selectedLocationId === location.id}
-
-                            <tr>
-                                <td colspan={6} class="p-4">
-
-                                    {#key location.id}
-
-                                        <HandlingDurationProfileSettings
-                                                canManage={canManageHandlingProfiles}
-                                                locationId={location.id}
-                                                locationName={location.name}
-                                        />
-
-                                    {/key}
-
-                                </td>
-                            </tr>
-
-                        {/if}
 
                     {/each}
 
@@ -475,5 +436,7 @@
         {/if}
 
     </div>
+
+    {/if}
 
 </div>

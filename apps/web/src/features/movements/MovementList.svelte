@@ -9,9 +9,13 @@
 
     interface Props {
         onSelectMovement: (movement: Movement) => void
+        dispatchMode?: boolean
     }
 
-    let { onSelectMovement }: Props = $props()
+    let {
+        onSelectMovement,
+        dispatchMode = false
+    }: Props = $props()
 
     let movements: Movement[] = $state([])
     let loading = $state(true)
@@ -40,11 +44,13 @@
 <section class="space-y-4">
     <div>
         <h3 class="text-lg font-semibold text-white">
-            Movements
+            {dispatchMode ? 'Dispatch Directory' : 'Movements'}
         </h3>
 
         <p class="mt-1 text-sm text-content-secondary">
-            Select a movement to open its operational workspace.
+            {dispatchMode
+                ? 'Select a movement to review readiness or manage execution.'
+                : 'Select a movement to prepare its equipment, loading, and manifests.'}
         </p>
     </div>
 

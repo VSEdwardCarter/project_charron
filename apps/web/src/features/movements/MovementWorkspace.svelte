@@ -40,6 +40,8 @@
 
         movement: Movement
 
+        dispatchMode?: boolean
+
         onBack: () => void
 
         onMovementUpdated: (updated: Movement) => void
@@ -47,13 +49,14 @@
 
     let {
         movement,
+        dispatchMode = false,
         onBack,
         onMovementUpdated
     }: Props = $props()
 
     let activeTab: WorkspaceTab = $state('overview')
 
-    const tabs: {
+    const allTabs: {
         id: WorkspaceTab
         label: string
     }[] = [
@@ -75,7 +78,7 @@
         },
         {
             id: 'quality',
-            label: 'QA/QC'
+            label: 'Quality Review (QA/QC)'
         },
         {
             id: 'authorization',
@@ -83,9 +86,34 @@
         },
         {
             id: 'execution',
-            label: 'Dispatch & Execution'
+            label: 'Execution'
         }
     ]
+
+    // ========================================================
+    // Available workspace destinations
+    // ========================================================
+
+    const preparationTabs: WorkspaceTab[] = [
+        'overview',
+        'equipment',
+        'loading',
+        'manifests'
+    ]
+
+    const dispatchTabs: WorkspaceTab[] = [
+        'overview',
+        'quality',
+        'authorization',
+        'execution'
+    ]
+
+    let tabs = $derived(
+        allTabs.filter(tab =>
+            (dispatchMode ? dispatchTabs : preparationTabs)
+                .includes(tab.id)
+        )
+    )
 
     // ========================================================
     // Movement state propagation
@@ -128,7 +156,9 @@
                     class="text-sm text-action-accent
                        hover:text-brand-platinum"
             >
-                ← Back to Movements
+                {dispatchMode
+                    ? '← Back to Dispatch'
+                    : '← Back to Movements'}
             </button>
 
             <h2 class="text-2xl font-semibold text-white">
@@ -160,7 +190,9 @@
     <!-- Workspace Navigation -->
 
     <nav
-            aria-label="Movement workspace"
+            aria-label={dispatchMode
+                ? 'Dispatch workspace'
+                : 'Movement preparation workspace'}
             class="flex flex-wrap gap-2 border-b
                border-border-default pb-3"
     >
@@ -201,7 +233,9 @@
 
                 <h3 class="text-lg font-semibold text-white">
 
-                    Movement Overview
+                    {dispatchMode
+                        ? 'Dispatch Overview'
+                        : 'Movement Overview'}
 
                 </h3>
 
@@ -260,14 +294,18 @@
 
             </div>
 
-            {#key movement.id}
+            {#if dispatchMode}
 
-                <DispatchAssessmentPanel
-                        movementId={movement.id}
-                        movementReference={movement.reference}
-                />
+                {#key movement.id}
 
-            {/key}
+                    <DispatchAssessmentPanel
+                            movementId={movement.id}
+                            movementReference={movement.reference}
+                    />
+
+                {/key}
+
+            {/if}
 
         </section>
 

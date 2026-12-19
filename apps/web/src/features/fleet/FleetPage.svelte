@@ -9,9 +9,37 @@
     } from '../../lib/models/equipment'
     import EquipmentRegistrationForm from './EquipmentRegistrationForm.svelte'
 
+    interface Props {
+        categories?: readonly EquipmentCategory[]
+    }
+
+    let { categories }: Props = $props()
+
     let selectedEquipment: Equipment | null = $state(null)
     let showRegistrationForm = $state(false)
     let equipment: Equipment[] = $state([])
+
+    let visibleEquipment = $derived(
+        categories
+            ? equipment.filter(item => categories.includes(item.category))
+            : equipment
+    )
+
+    const categoryEntries = Object.entries(categoryLabels) as [
+        EquipmentCategory,
+        string
+    ][]
+
+    let categorySummary = $derived(
+        categoryEntries.map(([category, label]) => ({
+            category,
+            label,
+            count: equipment.filter(
+                item => item.category === category
+            ).length
+        }))
+    )
+
     let loading = $state(true)
     let error: string | null = $state(null)
 
@@ -66,7 +94,7 @@
     />
 {:else}
 
-{#if !showRegistrationForm}
+{#if !categories && !showRegistrationForm}
     <div class="mb-6 flex justify-end">
         <button
                 type="button"
@@ -79,7 +107,7 @@
 {/if}
 
 
-{#if showRegistrationForm}
+{#if !categories && showRegistrationForm}
     <div class="mb-6">
         <EquipmentRegistrationForm
                 onCancel={() => showRegistrationForm = false}
@@ -88,17 +116,46 @@
     </div>
 {/if}
 
+{#if !categories && !loading && !error}
+
+    <div class="mb-6 grid grid-cols-2 gap-3
+                sm:grid-cols-3 xl:grid-cols-4">
+
+        {#each categorySummary as item (item.category)}
+
+            <div class="rounded-xl border border-border-default
+                        bg-surface-panel p-4">
+
+                <p class="text-xs text-content-secondary">
+                    {item.label}
+                </p>
+
+                <p class="mt-2 text-2xl font-semibold
+                          text-content-primary">
+                    {item.count}
+                </p>
+
+            </div>
+
+        {/each}
+
+    </div>
+
+{/if}
+
 <div class="overflow-hidden rounded-xl border border-border-default bg-surface-panel">
     <div class="flex items-center justify-between border-b border-border-default p-6">
         <div>
             <h3 class="text-lg font-semibold">Equipment</h3>
             <p class="mt-1 text-sm text-content-secondary">
-                Vehicles, trailers, and operational equipment
+                {categories
+                    ? categories.map(category => categoryLabels[category]).join(' / ')
+                    : 'Vehicles, trailers, and operational equipment'}
             </p>
         </div>
 
         <span class="rounded-lg bg-surface-elevated px-3 py-2 text-sm text-content-secondary">
-      {equipment.length} Assets
+      {visibleEquipment.length} Assets
     </span>
     </div>
 
@@ -118,9 +175,11 @@
                 Retry
             </button>
         </div>
-    {:else if equipment.length === 0}
+    {:else if visibleEquipment.length === 0}
         <div class="p-8 text-center text-content-secondary">
-            No equipment registered yet.
+            {categories
+                ? 'No equipment registered in these categories.'
+                : 'No equipment registered yet.'}
         </div>
     {:else}
         <div class="overflow-x-auto">
@@ -134,7 +193,7 @@
                 </thead>
 
                 <tbody class="divide-y divide-slate-800">
-                {#each equipment as item (item.id)}
+                {#each visibleEquipment as item (item.id)}
                     <tr class="transition-colors hover:bg-surface-elevated/40">
 
                         <td class="px-6 py-4 font-medium text-white">

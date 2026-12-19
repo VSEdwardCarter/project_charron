@@ -1,44 +1,229 @@
+import type { EquipmentCategory } from '../models/equipment'
+
+export type FleetCategorySection =
+    | 'fleet-tractors'
+    | 'fleet-trailers'
+    | 'fleet-trucks-vans'
+    | 'fleet-containers'
+    | 'fleet-support'
+    | 'fleet-specialized'
+
+export const fleetCategoryFilters:
+    Record<FleetCategorySection, readonly EquipmentCategory[]> = {
+
+    'fleet-tractors': ['TRACTOR'],
+    'fleet-trailers': ['TRAILER'],
+    'fleet-trucks-vans': ['STRAIGHT_TRUCK', 'CARGO_VAN'],
+    'fleet-containers': ['CONTAINER'],
+    'fleet-support': ['MATERIAL_HANDLING'],
+    'fleet-specialized': ['SPECIALIZED', 'OTHER']
+}
+
+export function isFleetCategorySection(
+    section: Section
+): section is FleetCategorySection {
+
+    return Object.prototype.hasOwnProperty.call(
+        fleetCategoryFilters,
+        section
+    )
+}
+
+export const cargoSectionViews = {
+    'cargo-stackable': 'stackable',
+    'cargo-non-stackable': 'non-stackable',
+    'cargo-floor-required': 'floor-required',
+    'cargo-unverified': 'unverified'
+} as const
+
+export type CargoCategorySection =
+    keyof typeof cargoSectionViews
+
+export function isCargoCategorySection(
+    section: Section
+): section is CargoCategorySection {
+
+    return Object.prototype.hasOwnProperty.call(
+        cargoSectionViews,
+        section
+    )
+}
+
 export type Section =
+    | CargoCategorySection
+    | FleetCategorySection
     | 'overview'
     | 'about'
     | 'fleet'
     | 'cargo'
-    | 'transport'
+    | 'shipments'
+    | 'transportation-planning'
+    | 'handling-durations'
+    | 'locations'
+    | 'geographic-compatibility'
     | 'movements'
+    | 'dispatch'
     | 'operations'
 
 export interface NavigationItem {
     id: Section
     label: string
     badge?: string
+    children?: NavigationItem[]
 }
 
-export const navigation: NavigationItem[] = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'about', label: 'About', badge: 'NEW' },
-    { id: 'fleet', label: 'Fleet' },
-    { id: 'cargo', label: 'Cargo' },
-    { id: 'transport', label: 'Transport Management' },
-    { id: 'movements', label: 'Movements' },
-    { id: 'operations', label: 'Operations' },
+export interface NavigationGroup {
+    label: string | null
+    items: NavigationItem[]
+}
+
+export const navigationGroups: NavigationGroup[] = [
+    {
+        label: null,
+        items: [
+            { id: 'overview', label: 'Overview' }
+        ]
+    },
+    {
+        label: 'Transportation',
+        items: [
+            { id: 'shipments', label: 'Shipments' },
+            {
+                id: 'transportation-planning',
+                label: 'Transportation Planning'
+            },
+            { id: 'movements', label: 'Movements' },
+            { id: 'dispatch', label: 'Dispatch' }
+        ]
+    },
+    {
+        label: 'Resources',
+        items: [
+            {
+                id: 'fleet',
+                label: 'Fleet',
+                children: [
+                    { id: 'fleet-tractors', label: 'Tractors' },
+                    { id: 'fleet-trailers', label: 'Trailers' },
+                    { id: 'fleet-trucks-vans', label: 'Trucks & Vans' },
+                    { id: 'fleet-containers', label: 'Containers' },
+                    { id: 'fleet-support', label: 'Support Equipment' },
+                    { id: 'fleet-specialized', label: 'Specialized & Other' }
+                ]
+            },
+            {
+                id: 'cargo',
+                label: 'Cargo',
+                children: [
+                    {
+                        id: 'cargo-stackable',
+                        label: 'Stackable Cargo'
+                    },
+                    {
+                        id: 'cargo-non-stackable',
+                        label: 'Non-stackable Cargo'
+                    },
+                    {
+                        id: 'cargo-floor-required',
+                        label: 'Floor-Required Cargo'
+                    },
+                    {
+                        id: 'cargo-unverified',
+                        label: 'Unverified Handling'
+                    }
+                ]
+            },
+            { id: 'locations', label: 'Locations' }
+        ]
+    },
+    {
+        label: 'Business Intelligence',
+        items: [
+            { id: 'operations', label: 'Demand Analysis' }
+        ]
+    },
+    {
+        label: 'Planning Configuration',
+        items: [
+            {
+                id: 'geographic-compatibility',
+                label: 'Geographic Compatibility'
+            },
+            {
+                id: 'handling-durations',
+                label: 'Handling Durations'
+            }
+        ]
+    },
+    {
+        label: null,
+        items: [
+            { id: 'about', label: 'About CHARRON' }
+        ]
+    }
 ]
+
+export const navigation: NavigationItem[] =
+    navigationGroups.flatMap(group =>
+        group.items.flatMap(item => [
+            item,
+            ...(item.children ?? [])
+        ])
+    )
 
 export const titles: Record<Section, string> = {
     overview: 'Overview',
     about: 'About CHARRON',
     fleet: 'Fleet',
+    'fleet-tractors': 'Tractors',
+    'fleet-trailers': 'Trailers',
+    'fleet-trucks-vans': 'Trucks & Vans',
+    'fleet-containers': 'Containers',
+    'fleet-support': 'Support Equipment',
+    'fleet-specialized': 'Specialized & Other',
     cargo: 'Cargo',
-    transport: 'Transport Management',
+    'cargo-stackable': 'Stackable Cargo',
+    'cargo-non-stackable': 'Non-stackable Cargo',
+    'cargo-floor-required': 'Floor-Required Cargo',
+    'cargo-unverified': 'Unverified Handling',
+    shipments: 'Shipments',
+    'transportation-planning': 'Transportation Planning',
+    'handling-durations': 'Handling Durations',
+    locations: 'Locations',
+    'geographic-compatibility': 'Geographic Compatibility',
     movements: 'Movements',
-    operations: 'Operations',
+    dispatch: 'Dispatch',
+    operations: 'Demand Analysis',
 }
 
 export const descriptions: Record<Section, string> = {
     overview: 'Your logistics operations workspace.',
-    about: 'Discover CHARRON, its capabilities, and its vision for logistics operations.',
-    fleet: 'Manage vehicles, trailers, and equipment.',
+    about: 'Discover CHARRON and its capabilities.',
+    fleet: 'Manage and register your equipment assets.',
+    'fleet-tractors': 'Manage tractor assets.',
+    'fleet-trailers': 'Manage trailer assets.',
+    'fleet-trucks-vans': 'Manage straight trucks and cargo vans.',
+    'fleet-containers': 'Manage transportation containers.',
+    'fleet-support': 'Manage material handling and support equipment.',
+    'fleet-specialized': 'Manage specialized and other equipment.',
     cargo: 'Manage cargo and its specifications.',
-    transport: 'Manage transportation demand, shipments, and operational locations.',
-    movements: 'Plan and manage cargo movements.',
+    'cargo-stackable':
+        'Cargo with configured positive load-bearing capacity.',
+    'cargo-non-stackable':
+        'Cargo that cannot support additional cargo above it.',
+    'cargo-floor-required':
+        'Cargo requiring direct floor placement.',
+    'cargo-unverified':
+        'Cargo with incomplete handling characteristics.',
+    shipments: 'Manage shipment demand and transportation requirements.',
+    'transportation-planning':
+        'Evaluate transportation opportunities across pending shipments.',
+    'handling-durations':
+        'Configure organization defaults and location-specific handling times.',
+    locations: 'Manage origins, destinations, and logistics facilities.',
+    'geographic-compatibility':
+        'Configure how CHARRON evaluates geographic compatibility.',
+    movements: 'Prepare movements, assign equipment, and manage loading and manifests.',
+    dispatch: 'Review readiness, authorize dispatch, and manage movement execution.',
     operations: 'Analyze geographic demand and operational opportunities.',
 }

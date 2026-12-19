@@ -13,6 +13,12 @@
     import MovementWorkspace
         from './MovementWorkspace.svelte'
 
+    interface Props {
+        dispatchMode?: boolean
+    }
+
+    let { dispatchMode = false }: Props = $props()
+
     let selectedMovement: Movement | null = $state(null)
     let movementRefreshKey = $state(0)
 
@@ -54,6 +60,7 @@
     {#key selectedMovement.id}
         <MovementWorkspace
                 movement={selectedMovement}
+                {dispatchMode}
                 onBack={closeWorkspace}
                 onMovementUpdated={handleMovementUpdated}
         />
@@ -67,27 +74,35 @@
 
         <div>
             <h2 class="text-2xl font-semibold text-white">
-                Movement Management
+                {dispatchMode
+                    ? 'Dispatch Management'
+                    : 'Movement Management'}
             </h2>
 
             <p class="mt-2 text-sm text-content-secondary">
-                Create transportation movements and manage
-                their operational workflows.
+                {dispatchMode
+                    ? 'Review operational readiness and manage authorized movement execution.'
+                    : 'Create movements and prepare equipment, loading plans, and manifests.'}
             </p>
         </div>
 
         <!-- Create Movement -->
 
-        <MovementCreationForm
-                onCreated={handleMovementCreated}
-        />
+        {#if !dispatchMode}
 
-        <hr class="border-border-default" />
+            <MovementCreationForm
+                    onCreated={handleMovementCreated}
+            />
+
+            <hr class="border-border-default" />
+
+        {/if}
 
         <!-- Browse Movements -->
 
         {#key movementRefreshKey}
             <MovementList
+                    {dispatchMode}
                     onSelectMovement={openMovement}
             />
         {/key}
