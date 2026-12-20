@@ -20,21 +20,40 @@
     import { getCargo } from '../../lib/api/cargo'
     import { ApiError } from '../../lib/api/apiError'
 
+    import type {
+        ShipmentCommercialAgreement
+    } from '../../lib/api/commercial'
+
+    import CommercialShipmentRegistration from './CommercialShipmentRegistration.svelte'
+    import ShipmentCommercialDetails from './ShipmentCommercialDetails.svelte'
+
     import ShipmentDemandForm from './ShipmentDemandForm.svelte'
     import ShipmentGeographicDiscovery from './ShipmentGeographicDiscovery.svelte'
 
     interface Props {
         canManage: boolean
+        canManageCommercial?: boolean
+        canReadCommercial?: boolean
         planningMode?: boolean
     }
 
     let {
         canManage: managementAllowed,
+        canManageCommercial: commercialManagementAllowed = false,
+        canReadCommercial: commercialReadAllowed = false,
         planningMode = false
     }: Props = $props()
 
     let canManage = $derived(
         managementAllowed && !planningMode
+    )
+
+    let canManageCommercial = $derived(
+        canManage && commercialManagementAllowed
+    )
+
+    let canReadCommercial = $derived(
+        commercialReadAllowed && !planningMode
     )
 
     const PAGE_SIZE = 25
@@ -66,6 +85,9 @@
     let cargoLookupError = $state<string | null>(null)
 
     let showForm = $state(false)
+
+    let commercialRegistration =
+        $state<'DOCUMENT' | 'MANUAL' | null>(null)
 
     let editingShipment =
         $state<Shipment | null>(null)
@@ -484,6 +506,60 @@
     // Shipment registration and modification
     // ========================================================
 
+    function openCommercialRegistration(
+        mode: 'DOCUMENT' | 'MANUAL'
+    ): void {
+
+        if (
+            !canManageCommercial ||
+            showForm ||
+            pendingCancellation
+        ) {
+
+            return
+        }
+
+        selectedShipment = null
+
+        editingShipment = null
+
+        notice = null
+
+        commercialRegistration = mode
+    }
+
+    function closeCommercialRegistration(): void {
+
+        commercialRegistration = null
+    }
+
+    function commercialShipmentSaved(
+        result: ShipmentCommercialAgreement
+    ): void {
+
+        if (destroyed || !canManageCommercial) {
+
+            return
+        }
+
+        const saved = result.shipmentSnapshot.shipment
+
+        closeCommercialRegistration()
+
+        notice =
+            `Shipment ${saved.reference} and commercial agreement registered.`
+
+        statusFilter = 'PENDING'
+
+        referenceInput = saved.reference
+
+        referenceFilter = saved.reference
+
+        viewShipment(saved)
+
+        void loadPage(0, [saved])
+    }
+
     function openRegistration(): void {
 
         if (!canManage) return
@@ -776,17 +852,45 @@
 
         </div>
 
-        {#if canManage && !showForm && !pendingCancellation}
+        {#if canManage && !showForm && !pendingCancellation && !commercialRegistration}
 
-            <button
+            <div class="flex flex-wrap items-center gap-2">
+
+                {#if canManageCommercial}
+
+                    <button
+                        type="button"
+                        onclick={() => openCommercialRegistration('DOCUMENT')}
+                        class="rounded-lg border border-border-default
+                               px-4 py-2.5 text-sm font-medium text-white
+                               hover:bg-surface-hover"
+                    >
+                        Import freight document
+                    </button>
+
+                    <button
+                        type="button"
+                        onclick={() => openCommercialRegistration('MANUAL')}
+                        class="rounded-lg border border-border-default
+                               px-4 py-2.5 text-sm font-medium text-white
+                               hover:bg-surface-hover"
+                    >
+                        Register commercial shipment
+                    </button>
+
+                {/if}
+
+                <button
                     type="button"
                     onclick={openRegistration}
                     class="rounded-lg bg-action-primary px-4 py-2.5
-                       text-sm font-medium text-action-text
-                       hover:bg-action-accent"
-            >
-                + Register shipment
-            </button>
+                           text-sm font-medium text-action-text
+                           hover:bg-action-accent"
+                >
+                    + Register shipment
+                </button>
+
+            </div>
 
         {/if}
 
@@ -806,7 +910,19 @@
 
     {/if}
 
-    {#if showForm && canManage}
+    {#if commercialRegistration && canManageCommercial}
+
+        {#key commercialRegistration}
+
+            <CommercialShipmentRegistration
+                mode={commercialRegistration}
+                onSaved={commercialShipmentSaved}
+                onCancel={closeCommercialRegistration}
+            />
+
+        {/key}
+
+    {:else if showForm && canManage}
 
         {#key formVersion}
 
@@ -1005,6 +1121,19 @@
                     {/if}
 
                 </div>
+
+                {#if canReadCommercial}
+
+                    {#key `${selectedShipment.id}:${selectedShipment.demandRevision}`}
+
+                        <ShipmentCommercialDetails
+                            shipment={selectedShipment}
+                            canManage={canManageCommercial}
+                        />
+
+                    {/key}
+
+                {/if}
 
                 {#if canManage && selectedShipment.status === 'PENDING' && !pendingCancellation}
 

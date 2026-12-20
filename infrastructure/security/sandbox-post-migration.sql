@@ -104,6 +104,33 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.shipment_cargo
     TO :"runtime_user";
 
+-- Commercial counterparty maintenance.
+-- Historical references must not be removed by runtime.
+
+GRANT SELECT, INSERT, UPDATE ON TABLE
+    public.commercial_counterparties
+    TO :"runtime_user";
+
+REVOKE DELETE, TRUNCATE ON TABLE
+    public.commercial_counterparties
+    FROM :"runtime_user";
+
+-- Versioned commercial transportation records.
+-- Application services create complete agreement revisions
+-- transactionally and never modify recorded revisions.
+
+GRANT SELECT, INSERT ON TABLE
+    public.shipment_commercial_agreements,
+    public.shipment_commercial_parties,
+    public.shipment_commercial_compensation
+    TO :"runtime_user";
+
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE
+    public.shipment_commercial_agreements,
+    public.shipment_commercial_parties,
+    public.shipment_commercial_compensation
+    FROM :"runtime_user";
+
 -- Organizational geographic compatibility policy.
 -- Runtime deletion is not permitted.
 

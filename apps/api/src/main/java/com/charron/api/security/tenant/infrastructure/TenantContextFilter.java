@@ -306,6 +306,17 @@ public final class TenantContextFilter
                         .MANAGE_TRAVEL_ESTIMATION_POLICY
         );
 
+        // Commercial workflows are permitted within
+        // the user's temporary demonstration workspace.
+
+        permissions.add(
+                OrganizationPermission.READ_COMMERCIAL_DATA
+        );
+
+        permissions.add(
+                OrganizationPermission.MANAGE_COMMERCIAL_DATA
+        );
+
         TenantContext context =
                 new TenantContext(
                         authorization.syntheticUserId(),

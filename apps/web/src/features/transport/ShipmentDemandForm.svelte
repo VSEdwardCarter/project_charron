@@ -18,6 +18,10 @@
     interface Props {
         shipment?: Shipment | null
 
+        initialReference?: string
+
+        submitLabel?: string
+
         onSubmit: (
             data: ShipmentDemandData
         ) => Promise<void>
@@ -35,6 +39,8 @@
 
     let {
         shipment = null,
+        initialReference = '',
+        submitLabel = 'Register shipment',
         onSubmit,
         onCancel,
         onReload
@@ -53,7 +59,9 @@
     const timeZone =
         Intl.DateTimeFormat().resolvedOptions().timeZone
 
-    let reference = $state(initial?.reference ?? '')
+    let reference = $state(
+        initial?.reference ?? untrack(() => initialReference)
+    )
 
     let originLocationId =
         $state(initial?.originLocationId ?? '')
@@ -276,6 +284,12 @@
         if (!reference.trim()) {
 
             error = 'Shipment reference is required.'
+            return
+        }
+
+        if (reference.trim().length > 100) {
+
+            error = 'Shipment reference must not exceed 100 characters.'
             return
         }
 
@@ -789,7 +803,7 @@
                     ? 'Saving...'
                     : initial
                         ? 'Save changes'
-                        : 'Register shipment'}
+                        : submitLabel}
 
             </button>
 

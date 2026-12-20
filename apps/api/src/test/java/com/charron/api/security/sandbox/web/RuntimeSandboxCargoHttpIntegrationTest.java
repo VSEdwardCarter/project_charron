@@ -12618,6 +12618,827 @@ class RuntimeSandboxCargoHttpIntegrationTest {
     // HTTP workflow helpers
     // ========================================================
 
+    // ========================================================
+    // Commercial transportation HTTP workflow
+    // ========================================================
+
+    @Test
+    void commercialTransportationRespectsAuthorizationAndImmediateCleanup()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String persistentBase =
+                "/api/organizations/"
+                        + organizationId;
+
+        String sandboxBase =
+                workspacePath(sessionId)
+                        + "/operations";
+
+        String persistentCommercial =
+                persistentBase + "/commercial";
+
+        String sandboxCommercial =
+                sandboxBase + "/commercial";
+
+        // Establish independent transportation fixtures.
+
+        UUID persistentOrigin =
+                createShipmentLocation(
+                        persistentAdmin,
+                        organizationId
+                );
+
+        UUID persistentDestination =
+                createShipmentLocation(
+                        persistentAdmin,
+                        organizationId
+                );
+
+        UUID sandboxOrigin =
+                createShipmentLocation(
+                        sandboxAdmin,
+                        syntheticOrganizationId
+                );
+
+        UUID sandboxDestination =
+                createShipmentLocation(
+                        sandboxAdmin,
+                        syntheticOrganizationId
+                );
+
+        UUID persistentCargo = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                persistentBase + "/cargo",
+                "Persistent Commercial Cargo"
+        );
+
+        UUID sandboxCargo = registerCargo(
+                clientA,
+                fixtureA,
+                csrfA,
+                sandboxBase + "/cargo",
+                "Sandbox Commercial Cargo"
+        );
+
+        // Commercial operations require CSRF protection.
+
+        expectStatus(
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        sandboxCommercial + "/counterparties",
+                        null,
+                        commercialCounterpartyJson(
+                                "Rejected Broker LLC"
+                        )
+                ),
+                403
+        );
+
+        // A different authenticated individual cannot access
+        // the sandbox owner's commercial records.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        sandboxCommercial + "/counterparties",
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        sandboxCommercial + "/counterparties",
+                        csrfB,
+                        commercialCounterpartyJson(
+                                "Unauthorized Broker LLC"
+                        )
+                ),
+                403
+        );
+
+        // Give user B ordinary persistent operator permissions.
+        // These must not include commercial access.
+
+        createMembership(userB, organizationId);
+
+        assertEquals(
+                1,
+                persistentAdmin.update(
+                        """
+                        UPDATE public.organization_memberships
+                        SET role = 'OPERATOR'
+                        WHERE user_id = ?
+                          AND organization_id = ?
+                        """,
+                        userB,
+                        organizationId
+                )
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        persistentCommercial + "/counterparties",
+                        null,
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        persistentCommercial + "/counterparties",
+                        csrfB,
+                        commercialCounterpartyJson(
+                                "Unauthorized Persistent Broker"
+                        )
+                ),
+                403
+        );
+
+        // Register one counterparty in each physical database.
+
+        JsonNode persistentBroker = workflowJson(
+                "POST",
+                persistentCommercial + "/counterparties",
+                commercialCounterpartyJson(
+                        "Persistent Brokerage LLC"
+                ),
+                201
+        );
+
+        JsonNode sandboxBroker = workflowJson(
+                "POST",
+                sandboxCommercial + "/counterparties",
+                commercialCounterpartyJson(
+                        "Sandbox Brokerage LLC"
+                ),
+                201
+        );
+
+        UUID persistentBrokerId = UUID.fromString(
+                persistentBroker.get("id").asText()
+        );
+
+        UUID sandboxBrokerId = UUID.fromString(
+                sandboxBroker.get("id").asText()
+        );
+
+        assertNotEquals(
+                persistentBrokerId,
+                sandboxBrokerId
+        );
+
+        assertEquals(
+                1,
+                workflowJson(
+                        "GET",
+                        sandboxCommercial + "/counterparties",
+                        null,
+                        200
+                ).size()
+        );
+
+        // Create independent commercial agreements
+        // using the atomic shipment creation endpoint.
+
+        String persistentDemand = shipmentDemandJson(
+                "PERSISTENT-COMMERCIAL-001",
+                persistentOrigin,
+                persistentDestination,
+                persistentCargo,
+                10
+        );
+
+        String sandboxDemand = shipmentDemandJson(
+                "SANDBOX-COMMERCIAL-001",
+                sandboxOrigin,
+                sandboxDestination,
+                sandboxCargo,
+                25
+        );
+
+        JsonNode persistentAgreement = workflowJson(
+                "POST",
+                persistentCommercial + "/shipments",
+                commercialShipmentJson(
+                        persistentDemand,
+                        persistentBrokerId,
+                        "Persistent Brokerage LLC",
+                        "1850.00"
+                ),
+                201
+        );
+
+        HttpResponse<String> sandboxCreated =
+                workflowRequest(
+                        "POST",
+                        sandboxCommercial + "/shipments",
+                        commercialShipmentJson(
+                                sandboxDemand,
+                                sandboxBrokerId,
+                                "Sandbox Brokerage LLC",
+                                "1850.00"
+                        )
+                );
+
+        JsonNode sandboxAgreement =
+                expectJson(sandboxCreated, 201);
+
+        assertTrue(
+                sandboxCreated.headers()
+                        .firstValue("Cache-Control")
+                        .orElse("")
+                        .contains("no-store")
+        );
+
+        UUID persistentAgreementId = UUID.fromString(
+                persistentAgreement.get("id").asText()
+        );
+
+        UUID sandboxAgreementId = UUID.fromString(
+                sandboxAgreement.get("id").asText()
+        );
+
+        UUID sandboxShipmentId = UUID.fromString(
+                sandboxAgreement.get("shipmentId").asText()
+        );
+
+        assertEquals(
+                1,
+                sandboxAgreement
+                        .get("agreementRevision")
+                        .asLong()
+        );
+
+        assertEquals(
+                "1850.0000",
+                sandboxAgreement
+                        .get("terms")
+                        .get("agreedTotalAmount")
+                        .asText()
+        );
+
+        assertTrue(
+                sandboxAgreement
+                        .get("terms")
+                        .get("agreedTotalAmount")
+                        .isTextual()
+        );
+
+        assertEquals(
+                "RECEIVABLE",
+                sandboxAgreement
+                        .get("terms")
+                        .get("compensationDirection")
+                        .asText()
+        );
+
+        assertEquals(
+                "Sandbox Brokerage LLC",
+                sandboxAgreement
+                        .get("parties")
+                        .get(0)
+                        .get("identity")
+                        .get("companyName")
+                        .asText()
+        );
+
+        assertEquals(
+                25,
+                sandboxAgreement
+                        .get("shipmentSnapshot")
+                        .get("shipment")
+                        .get("cargo")
+                        .get(0)
+                        .get("quantity")
+                        .asInt()
+        );
+
+        assertEquals(
+                150000L,
+                sandboxAgreement
+                        .get("shipmentSnapshot")
+                        .get("cargo")
+                        .get(0)
+                        .get("measurements")
+                        .get("weight")
+                        .get("grams")
+                        .asLong()
+        );
+
+        // Verify environment isolation for specific identities.
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        persistentCommercial
+                                + "/agreements/"
+                                + sandboxAgreementId,
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        sandboxCommercial
+                                + "/agreements/"
+                                + persistentAgreementId,
+                        null
+                ),
+                404
+        );
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "GET",
+                        persistentCommercial
+                                + "/agreements/"
+                                + persistentAgreementId,
+                        null,
+                        null
+                ),
+                403
+        );
+
+        // Attempting to associate a persistent company with
+        // a sandbox shipment must fail and roll back creation.
+
+        String invalidDemand = shipmentDemandJson(
+                "CROSS-ENVIRONMENT-COMMERCIAL",
+                sandboxOrigin,
+                sandboxDestination,
+                sandboxCargo,
+                1
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "POST",
+                        sandboxCommercial + "/shipments",
+                        commercialShipmentJson(
+                                invalidDemand,
+                                persistentBrokerId,
+                                "Persistent Brokerage LLC",
+                                "1850.00"
+                        )
+                ),
+                404
+        );
+
+        assertEquals(
+                0,
+                sandboxAdmin.queryForObject(
+                        """
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipments
+                        WHERE organization_id = ?
+                          AND reference = ?
+                        """,
+                        Integer.class,
+                        syntheticOrganizationId,
+                        "CROSS-ENVIRONMENT-COMMERCIAL"
+                )
+        );
+
+        // Append a new commercial revision.
+
+        String revisionsPath =
+                sandboxCommercial
+                        + "/shipments/"
+                        + sandboxShipmentId
+                        + "/agreements";
+
+        long demandRevision =
+                sandboxAgreement
+                        .get("shipmentDemandRevision")
+                        .asLong();
+
+        var revisionRequest =
+                objectMapper.createObjectNode();
+
+        revisionRequest.put(
+                "expectedDemandRevision",
+                demandRevision
+        );
+
+        revisionRequest.put(
+                "expectedAgreementRevision",
+                1
+        );
+
+        revisionRequest.set(
+                "agreement",
+                commercialAgreementPayload(
+                        sandboxBrokerId,
+                        "Sandbox Brokerage LLC",
+                        "1950.00"
+                )
+        );
+
+        JsonNode revision = workflowJson(
+                "POST",
+                revisionsPath,
+                revisionRequest.toString(),
+                201
+        );
+
+        assertEquals(
+                2,
+                revision.get("agreementRevision").asLong()
+        );
+
+        assertEquals(
+                "1950.0000",
+                revision
+                        .get("terms")
+                        .get("agreedTotalAmount")
+                        .asText()
+        );
+
+        // Retrying the original expected revision must
+        // produce a conflict rather than duplicate history.
+
+        JsonNode stale = expectJson(
+                workflowRequest(
+                        "POST",
+                        revisionsPath,
+                        revisionRequest.toString()
+                ),
+                409
+        );
+
+        assertEquals(
+                "COMMERCIAL_REVISION_CONFLICT",
+                stale.get("code").asText()
+        );
+
+        assertTrue(
+                stale.get("refreshRequired").asBoolean()
+        );
+
+        JsonNode history = workflowJson(
+                "GET",
+                revisionsPath,
+                null,
+                200
+        );
+
+        assertEquals(2, history.size());
+
+        assertEquals(
+                2,
+                history.get(0)
+                        .get("agreementRevision")
+                        .asLong()
+        );
+
+        assertEquals(
+                "1850.0000",
+                history.get(1)
+                        .get("terms")
+                        .get("agreedTotalAmount")
+                        .asText()
+        );
+
+        JsonNode latest = workflowJson(
+                "GET",
+                revisionsPath + "/latest",
+                null,
+                200
+        );
+
+        assertEquals(
+                revision.get("id").asText(),
+                latest.get("id").asText()
+        );
+
+        // Verify physical records before termination.
+
+        assertCommercialCounts(
+                persistentAdmin,
+                organizationId,
+                1,
+                1,
+                1,
+                2
+        );
+
+        assertCommercialCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                1,
+                2,
+                2,
+                4
+        );
+
+        assertCommercialCounts(
+                persistentAdmin,
+                syntheticOrganizationId,
+                0,
+                0,
+                0,
+                0
+        );
+
+        assertCommercialCounts(
+                sandboxAdmin,
+                organizationId,
+                0,
+                0,
+                0,
+                0
+        );
+
+        // Explicit termination must immediately remove
+        // the complete commercial workspace.
+        //
+        // Scheduled recovery is disabled for this test.
+
+        expectStatus(
+                workflowRequest(
+                        "DELETE",
+                        workspacePath(sessionId),
+                        null
+                ),
+                204
+        );
+
+        assertSessionStatus(
+                sessionId,
+                "TERMINATED"
+        );
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        assertCommercialCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                0,
+                0,
+                0,
+                0
+        );
+
+        // Persistent commercial records must survive.
+
+        assertCommercialCounts(
+                persistentAdmin,
+                organizationId,
+                1,
+                1,
+                1,
+                2
+        );
+
+        JsonNode survivingAgreement = workflowJson(
+                "GET",
+                persistentCommercial
+                        + "/agreements/"
+                        + persistentAgreementId,
+                null,
+                200
+        );
+
+        assertEquals(
+                persistentAgreementId.toString(),
+                survivingAgreement.get("id").asText()
+        );
+
+        // A terminated workspace cannot serve commerce data.
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        sandboxCommercial + "/counterparties",
+                        null
+                ),
+                403
+        );
+
+        expectStatus(
+                workflowRequest(
+                        "GET",
+                        revisionsPath,
+                        null
+                ),
+                403
+        );
+
+        // Authorized termination is idempotent.
+
+        expectStatus(
+                workflowRequest(
+                        "DELETE",
+                        workspacePath(sessionId),
+                        null
+                ),
+                204
+        );
+    }
+
+    private String commercialCounterpartyJson(
+            String name
+    ) {
+
+        var root = objectMapper.createObjectNode();
+
+        root.put(
+                "reference",
+                "CP-" + UUID.randomUUID()
+        );
+
+        root.putObject("identity")
+                .put("companyName", name)
+                .put("countryCode", "US")
+                .put("mcNumber", "00123456")
+                .put("dotNumber", "9876543")
+                .put("contactEmail", "dispatch@example.test");
+
+        return root.toString();
+    }
+
+    private tools.jackson.databind.node.ObjectNode
+    commercialAgreementPayload(
+
+            UUID counterpartyId,
+
+            String companyName,
+
+            String total
+
+    ) {
+
+        var root = objectMapper.createObjectNode();
+
+        root.putObject("terms")
+                .put("sourceType", "RATE_CONFIRMATION")
+                .put("status", "AGREED")
+                .put("compensationDirection", "RECEIVABLE")
+                .put("confirmationReference", "TEST-RC-001")
+                .put("confirmationDate", "2026-12-20")
+                .put("currencyCode", "USD")
+                .put("agreedTotalAmount", total)
+                .put("paymentTerms", "Net 30");
+
+        var party = root.putArray("parties")
+                .addObject();
+
+        party.put("role", "BROKER")
+                .put(
+                        "counterpartyId",
+                        counterpartyId.toString()
+                );
+
+        party.putObject("identity")
+                .put("companyName", companyName)
+                .put("countryCode", "US");
+
+        var components =
+                root.putArray("compensation");
+
+        components.addObject()
+                .put("componentType", "LINEHAUL")
+                .put("currencyCode", "USD")
+                .put("amount", "1500.00");
+
+        components.addObject()
+                .put("componentType", "FUEL_SURCHARGE")
+                .put("currencyCode", "USD")
+                .put("amount", "350.00");
+
+        return root;
+    }
+
+    private String commercialShipmentJson(
+
+            String shipmentDemand,
+
+            UUID counterpartyId,
+
+            String companyName,
+
+            String total
+
+    ) {
+
+        var root = objectMapper.createObjectNode();
+
+        root.set(
+                "demand",
+                objectMapper.readTree(shipmentDemand)
+        );
+
+        root.set(
+                "agreement",
+                commercialAgreementPayload(
+                        counterpartyId,
+                        companyName,
+                        total
+                )
+        );
+
+        return root.toString();
+    }
+
+    private void assertCommercialCounts(
+
+            JdbcTemplate jdbc,
+
+            UUID organizationId,
+
+            int counterparties,
+
+            int agreements,
+
+            int parties,
+
+            int compensation
+
+    ) {
+
+        assertEquals(
+                counterparties,
+                jdbc.queryForObject(
+                        """
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.commercial_counterparties
+                        WHERE organization_id = ?
+                        """,
+                        Integer.class,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                agreements,
+                jdbc.queryForObject(
+                        """
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipment_commercial_agreements
+                        WHERE organization_id = ?
+                        """,
+                        Integer.class,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                parties,
+                jdbc.queryForObject(
+                        """
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipment_commercial_parties
+                        WHERE organization_id = ?
+                        """,
+                        Integer.class,
+                        organizationId
+                )
+        );
+
+        assertEquals(
+                compensation,
+                jdbc.queryForObject(
+                        """
+                        SELECT COUNT(*)::INTEGER
+                        FROM public.shipment_commercial_compensation
+                        WHERE organization_id = ?
+                        """,
+                        Integer.class,
+                        organizationId
+                )
+        );
+    }
+
     private UUID createWorkspace() throws Exception {
 
         HttpResponse<String> response = send(
@@ -12973,6 +13794,15 @@ class RuntimeSandboxCargoHttpIntegrationTest {
             UUID syntheticOrganizationId
     ) {
 
+        assertCommercialCounts(
+                sandboxAdmin,
+                syntheticOrganizationId,
+                0,
+                0,
+                0,
+                0
+        );
+
         assertEquals(
                 0,
                 sandboxAdmin.queryForObject("""
@@ -13121,6 +13951,38 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         cleanupUser(userB);
 
         if (organizationId != null) {
+
+            persistentAdmin.update(
+                    """
+                    DELETE FROM public.shipment_commercial_compensation
+                    WHERE organization_id = ?
+                    """,
+                    organizationId
+            );
+
+            persistentAdmin.update(
+                    """
+                    DELETE FROM public.shipment_commercial_parties
+                    WHERE organization_id = ?
+                    """,
+                    organizationId
+            );
+
+            persistentAdmin.update(
+                    """
+                    DELETE FROM public.shipment_commercial_agreements
+                    WHERE organization_id = ?
+                    """,
+                    organizationId
+            );
+
+            persistentAdmin.update(
+                    """
+                    DELETE FROM public.commercial_counterparties
+                    WHERE organization_id = ?
+                    """,
+                    organizationId
+            );
 
             deletePersistentTravelPolicy();
 

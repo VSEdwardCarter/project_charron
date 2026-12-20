@@ -1110,6 +1110,18 @@
                               'MANAGE_SHIPMENTS'
                           ) === true
                       }
+                      canManageCommercial={
+                          sandbox !== null ||
+                          organization?.permissions.includes(
+                              'MANAGE_COMMERCIAL_DATA'
+                          ) === true
+                      }
+                      canReadCommercial={
+                          sandbox !== null ||
+                          organization?.permissions.includes(
+                              'READ_COMMERCIAL_DATA'
+                          ) === true
+                      }
               />
             {/key}
 
