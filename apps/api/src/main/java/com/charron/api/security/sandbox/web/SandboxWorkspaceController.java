@@ -110,7 +110,7 @@ public class SandboxWorkspaceController {
     }
 
     // ========================================================
-    // Request asynchronous workspace termination
+    // Immediate workspace termination with recovery fallback
     // ========================================================
 
     @DeleteMapping("/{sessionId}")
@@ -126,13 +126,21 @@ public class SandboxWorkspaceController {
         UUID sessionId =
                 parseSessionIdentifier(sessionIdentifier);
 
-        lifecycleService.requestTermination(
-                identity.userId(),
-                identity.authenticationSessionBinding(),
-                sessionId
-        );
+        var outcome =
+                lifecycleService.requestTermination(
+                        identity.userId(),
+                        identity.authenticationSessionBinding(),
+                        sessionId
+                );
 
-        return ResponseEntity.accepted()
+        HttpStatus status = switch (outcome) {
+
+            case COMPLETED -> HttpStatus.NO_CONTENT;
+
+            case PENDING -> HttpStatus.ACCEPTED;
+        };
+
+        return ResponseEntity.status(status)
                 .cacheControl(CacheControl.noStore())
                 .build();
     }

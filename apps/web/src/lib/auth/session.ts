@@ -370,9 +370,12 @@ export async function initializeSandboxContext(
     return workspace
 }
 
+export type SandboxTerminationOutcome =
+    'COMPLETED' | 'PENDING'
+
 export async function terminateSandboxWorkspace(
     sessionId: string
-): Promise<void> {
+): Promise<SandboxTerminationOutcome> {
 
     // Stop further operational requests before termination.
 
@@ -392,13 +395,19 @@ export async function terminateSandboxWorkspace(
 
     checkAuthenticatedResponse(response)
 
-    if (response.status !== 202) {
-        throw new ApiError(
-            'Workspace termination could not be confirmed. Please retry.',
-            response.status,
-            'SANDBOX_TERMINATION_FAILED'
-        )
+    if (response.status === 204) {
+        return 'COMPLETED'
     }
+
+    if (response.status === 202) {
+        return 'PENDING'
+    }
+
+    throw new ApiError(
+        'Workspace termination could not be confirmed. Please retry.',
+        response.status,
+        'SANDBOX_TERMINATION_FAILED'
+    )
 }
 
 // ============================================================

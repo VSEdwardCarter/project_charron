@@ -146,7 +146,7 @@ public class SandboxRecoveryService {
     // Physical workspace cleanup
     // ========================================================
 
-    private void terminateWorkspace(
+    void terminateWorkspace(
             SandboxSession session
     ) {
 

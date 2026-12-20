@@ -32,6 +32,7 @@ REVOKE ALL ON FUNCTION
     public.resolve_sandbox_session(UUID, UUID, UUID),
     public.activate_sandbox_session(UUID),
     public.request_sandbox_termination(UUID, UUID, UUID),
+    public.request_sandbox_termination_details(UUID, UUID, UUID),
     public.force_sandbox_termination(UUID),
     public.confirm_sandbox_termination(UUID),
     public.expire_sandbox_sessions(),
@@ -67,7 +68,8 @@ GRANT EXECUTE ON FUNCTION
 GRANT EXECUTE ON FUNCTION
     public.reserve_sandbox_session(UUID, UUID),
     public.resolve_sandbox_session(UUID, UUID, UUID),
-    public.request_sandbox_termination(UUID, UUID, UUID)
+    public.request_sandbox_termination(UUID, UUID, UUID),
+    public.request_sandbox_termination_details(UUID, UUID, UUID)
     TO :"runtime_user";
 
 -- ============================================================

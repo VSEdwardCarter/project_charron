@@ -12,6 +12,8 @@ import com.charron.api.security.tenant.application.TenantContextHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -282,8 +284,19 @@ class RuntimeSandboxWorkspaceControllerTest {
         );
     }
 
-    @Test
-    void terminationReturnsAcceptedWithoutPhysicalCleanup() {
+    @ParameterizedTest
+    @EnumSource(SandboxLifecycleService.TerminationOutcome.class)
+    void terminationReportsAuthoritativeCleanupOutcome(
+
+            SandboxLifecycleService.TerminationOutcome outcome
+
+    ) {
+
+        when(lifecycleService.requestTermination(
+                userId,
+                binding,
+                sessionId
+        )).thenReturn(outcome);
 
         var response =
                 controller.terminateWorkspace(
@@ -292,10 +305,19 @@ class RuntimeSandboxWorkspaceControllerTest {
                         request
                 );
 
+        HttpStatus expectedStatus = switch (outcome) {
+
+            case COMPLETED -> HttpStatus.NO_CONTENT;
+
+            case PENDING -> HttpStatus.ACCEPTED;
+        };
+
         assertEquals(
-                HttpStatus.ACCEPTED,
+                expectedStatus,
                 response.getStatusCode()
         );
+
+        assertNull(response.getBody());
 
         assertEquals(
                 "no-store",

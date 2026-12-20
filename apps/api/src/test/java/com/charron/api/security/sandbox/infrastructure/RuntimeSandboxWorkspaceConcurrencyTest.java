@@ -44,6 +44,9 @@ class RuntimeSandboxWorkspaceConcurrencyTest {
     private static final String RUNTIME_USER =
             "charron_test_sandbox_runtime";
 
+    private static final String ISSUER_USER =
+            "charron_test_sandbox_issuer";
+
     private static final String LIFECYCLE_USER =
             "charron_test_sandbox_lifecycle";
 
@@ -241,7 +244,7 @@ class RuntimeSandboxWorkspaceConcurrencyTest {
     // ========================================================
 
     @Test
-    void admissionWaitsForTerminationAndThenRejects()
+    void authorizationIssuanceWaitsForTerminationAndThenRejects()
             throws Exception {
 
         UUID cargoId = UUID.randomUUID();
@@ -322,7 +325,7 @@ class RuntimeSandboxWorkspaceConcurrencyTest {
 
             awaitDatabaseLock(
                     terminationPid,
-                    RUNTIME_USER
+                    ISSUER_USER
             );
 
             assertFalse(operation.isDone());

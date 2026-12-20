@@ -23,4 +23,10 @@ public interface SandboxSessionRepository {
             UUID authenticationSessionBinding,
             UUID sessionId
     );
+
+    Optional<SandboxSession> requestTerminationDetails(
+            UUID userId,
+            UUID authenticationSessionBinding,
+            UUID sessionId
+    );
 }

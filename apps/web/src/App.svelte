@@ -372,9 +372,12 @@
 
     try {
 
-      await terminateSandboxWorkspace(workspace.sessionId)
+      const outcome =
+              await terminateSandboxWorkspace(workspace.sessionId)
 
-      startSandboxCleanupCountdown()
+      if (outcome === 'PENDING') {
+        startSandboxCleanupCountdown()
+      }
 
       clearSandboxExpiryTimer()
       sandbox = null

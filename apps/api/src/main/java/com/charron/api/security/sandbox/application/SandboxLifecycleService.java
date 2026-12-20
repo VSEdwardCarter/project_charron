@@ -3,6 +3,9 @@ package com.charron.api.security.sandbox.application;
 import com.charron.api.security.sandbox.domain.SandboxSession;
 import com.charron.api.security.sandbox.domain.SandboxSessionStatus;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -18,6 +21,20 @@ import java.util.UUID;
 )
 public class SandboxLifecycleService {
 
+    private static final Logger LOGGER =
+            LoggerFactory.getLogger(
+                    SandboxLifecycleService.class
+            );
+
+    public enum TerminationOutcome {
+
+        COMPLETED,
+
+        PENDING
+    }
+
+    private final SandboxRecoveryService recoveryService;
+
     private final SandboxSessionRepository sessionRepository;
 
     private final SandboxSessionLifecycleRepository
@@ -29,8 +46,12 @@ public class SandboxLifecycleService {
     public SandboxLifecycleService(
             SandboxSessionRepository sessionRepository,
             SandboxSessionLifecycleRepository sessionLifecycleRepository,
-            SandboxWorkspaceLifecycleRepository workspaceLifecycleRepository
+            SandboxWorkspaceLifecycleRepository workspaceLifecycleRepository,
+            SandboxRecoveryService recoveryService
     ) {
+
+        this.recoveryService =
+                Objects.requireNonNull(recoveryService);
 
         this.sessionRepository =
                 Objects.requireNonNull(sessionRepository);
@@ -169,26 +190,79 @@ public class SandboxLifecycleService {
     // User-requested termination
     // ========================================================
 
-    public void requestTermination(
+    public TerminationOutcome requestTermination(
             UUID userId,
             UUID authenticationSessionBinding,
             UUID sessionId
     ) {
 
-        boolean accepted =
-                sessionRepository.requestTermination(
-                        Objects.requireNonNull(userId),
-                        Objects.requireNonNull(
-                                authenticationSessionBinding
-                        ),
-                        Objects.requireNonNull(sessionId)
+        Objects.requireNonNull(userId);
+        Objects.requireNonNull(authenticationSessionBinding);
+        Objects.requireNonNull(sessionId);
+
+        // Revoke operational access and retrieve the
+        // authoritative workspace identity.
+
+        SandboxSession session =
+                sessionRepository.requestTerminationDetails(
+                        userId,
+                        authenticationSessionBinding,
+                        sessionId
+                ).orElseThrow(() ->
+                        new AccessDeniedException(
+                                "Sandbox termination request was rejected"
+                        )
                 );
 
-        if (!accepted) {
+        if (!sessionId.equals(session.id())
+                || !userId.equals(session.userId())
+                || !authenticationSessionBinding.equals(
+                        session.authenticationSessionBinding()
+                )) {
 
-            throw new AccessDeniedException(
-                    "Sandbox termination request was rejected"
+            throw new IllegalStateException(
+                    "Sandbox termination identity mismatch"
             );
+        }
+
+        // An already completed termination is idempotent.
+
+        if (session.status() == SandboxSessionStatus.TERMINATED) {
+
+            return TerminationOutcome.COMPLETED;
+        }
+
+        if (session.status() != SandboxSessionStatus.TERMINATING) {
+
+            throw new IllegalStateException(
+                    "Unexpected sandbox termination state"
+            );
+        }
+
+        // Execute physical cleanup immediately using the
+        // same lifecycle operations as scheduled recovery.
+
+        try {
+
+            recoveryService.terminateWorkspace(session);
+
+            return TerminationOutcome.COMPLETED;
+
+        } catch (RuntimeException exception) {
+
+            // The persistent termination request remains
+            // authoritative. Scheduled recovery can retry
+            // physical cleanup and confirmation safely.
+
+            LOGGER.warn(
+                    "category=SANDBOX "
+                            + "event=IMMEDIATE_TERMINATION_DEFERRED "
+                            + "sessionId={} exceptionType={}",
+                    session.id(),
+                    exception.getClass().getSimpleName()
+            );
+
+            return TerminationOutcome.PENDING;
         }
     }
 

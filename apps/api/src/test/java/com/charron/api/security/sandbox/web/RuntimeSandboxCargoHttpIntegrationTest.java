@@ -209,6 +209,251 @@ class RuntimeSandboxCargoHttpIntegrationTest {
     // ========================================================
 
     @Test
+    void immediateTerminationAndRecoveryCanOverlapSafely()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        var executor =
+                java.util.concurrent.Executors
+                        .newFixedThreadPool(2);
+
+        try (var connection = java.util.Objects.requireNonNull(
+                sandboxAdmin.getDataSource()
+        ).getConnection()) {
+
+            connection.setAutoCommit(false);
+
+            try {
+
+                // Hold the workspace lock to ensure both
+                // termination paths overlap deterministically.
+
+                try (var statement = connection.prepareStatement(
+                        """
+                        SELECT pg_advisory_xact_lock(
+                            public.sandbox_workspace_lock_key(?)
+                        )
+                        """
+                )) {
+
+                    statement.setObject(
+                            1,
+                            syntheticOrganizationId
+                    );
+
+                    statement.execute();
+                }
+
+                var immediate = executor.submit(() ->
+                        workflowRequest(
+                                "DELETE",
+                                workspacePath(sessionId),
+                                null
+                        )
+                );
+
+                // Wait until access revocation commits.
+
+                awaitTerminationCondition(() ->
+                        "TERMINATING".equals(
+                                persistentAdmin.queryForObject(
+                                        """
+                                        SELECT status::TEXT
+                                        FROM public.sandbox_sessions
+                                        WHERE id = ?
+                                        """,
+                                        String.class,
+                                        sessionId
+                                )
+                        )
+                );
+
+                var recovery = executor.submit(() ->
+                        maintenanceService.execute(
+                                100,
+                                1000
+                        )
+                );
+
+                // Both lifecycle requests must be waiting
+                // on advisory locks before cleanup proceeds.
+
+                awaitTerminationCondition(() ->
+
+                        sandboxAdmin.queryForObject(
+                                """
+                                SELECT COUNT(*)::INTEGER
+                                FROM pg_stat_activity
+                                WHERE datname = current_database()
+                                  AND usename =
+                                      'charron_test_sandbox_lifecycle'
+                                  AND wait_event_type = 'Lock'
+                                  AND wait_event = 'advisory'
+                                """,
+                                Integer.class
+                        ) >= 2
+                );
+
+                assertFalse(immediate.isDone());
+                assertFalse(recovery.isDone());
+
+                connection.commit();
+
+                expectStatus(
+                        immediate.get(
+                                30,
+                                java.util.concurrent.TimeUnit.SECONDS
+                        ),
+                        204
+                );
+
+                var recovered = recovery.get(
+                        30,
+                        java.util.concurrent.TimeUnit.SECONDS
+                );
+
+                assertTrue(
+                        recovered.successful(),
+                        recovered.toString()
+                );
+
+                assertSessionStatus(
+                        sessionId,
+                        "TERMINATED"
+                );
+
+                assertWorkspaceRemoved(
+                        sessionId,
+                        syntheticOrganizationId
+                );
+
+            } finally {
+
+                connection.rollback();
+            }
+
+        } finally {
+
+            executor.shutdownNow();
+
+            assertTrue(
+                    executor.awaitTermination(
+                            30,
+                            java.util.concurrent.TimeUnit.SECONDS
+                    )
+            );
+        }
+    }
+
+    private void awaitTerminationCondition(
+
+            java.util.function.BooleanSupplier condition
+
+    ) throws InterruptedException {
+
+        long deadline = System.nanoTime()
+                + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+
+        while (System.nanoTime() < deadline) {
+
+            if (condition.getAsBoolean()) {
+                return;
+            }
+
+            Thread.sleep(25);
+        }
+
+        fail("Expected concurrent termination state was not observed");
+    }
+
+    @Test
+    void immediateTerminationIsOwnerScopedAndIdempotent()
+            throws Exception {
+
+        UUID sessionId = createWorkspace();
+
+        UUID syntheticOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        // A different authenticated user cannot initiate
+        // termination, even with a valid CSRF token.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfB,
+                        null
+                ),
+                403
+        );
+
+        assertSessionStatus(sessionId, "ACTIVE");
+
+        // The owning session completes termination immediately.
+
+        var completed = workflowRequest(
+                "DELETE",
+                workspacePath(sessionId),
+                null
+        );
+
+        expectStatus(completed, 204);
+
+        assertEquals(
+                "no-store",
+                completed.headers()
+                        .firstValue("Cache-Control")
+                        .orElseThrow()
+        );
+
+        assertSessionStatus(sessionId, "TERMINATED");
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        // The original authenticated owner can safely retry.
+
+        expectStatus(
+                workflowRequest(
+                        "DELETE",
+                        workspacePath(sessionId),
+                        null
+                ),
+                204
+        );
+
+        assertSessionStatus(sessionId, "TERMINATED");
+
+        assertWorkspaceRemoved(
+                sessionId,
+                syntheticOrganizationId
+        );
+
+        // Ownership remains enforced after termination.
+
+        expectStatus(
+                send(
+                        clientB,
+                        fixtureB,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfB,
+                        null
+                ),
+                403
+        );
+    }
+
+    @Test
     void equipmentAssessmentRespectsCapacityIsolationAndLifecycle()
             throws Exception {
 
@@ -590,12 +835,12 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         csrfA,
                         null
                 ),
-                202
+                204
         );
 
         assertSessionStatus(
                 sessionId,
-                "TERMINATING"
+                "TERMINATED"
         );
 
         expectStatus(
@@ -609,17 +854,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         null
                 ),
                 403
-        );
-
-        var maintenance =
-                maintenanceService.execute(
-                        100,
-                        1000
-                );
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
         );
 
         assertSessionStatus(
@@ -1269,7 +1503,7 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         csrfA,
                         null
                 ),
-                202
+                204
         );
 
         expectStatus(
@@ -1286,20 +1520,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         );
 
         assertEquals(5, routingProvider.calls.size());
-
-        var maintenance = maintenanceService.execute(
-
-                100,
-
-                1000
-        );
-
-        assertTrue(
-
-                maintenance.successful(),
-
-                maintenance.toString()
-        );
 
         assertSessionStatus(
 
@@ -2749,12 +2969,12 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         csrfA,
                         null
                 ),
-                202
+                204
         );
 
         assertSessionStatus(
                 sessionId,
-                "TERMINATING"
+                "TERMINATED"
         );
 
         expectStatus(
@@ -2767,17 +2987,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         null
                 ),
                 403
-        );
-
-        var maintenance =
-                maintenanceService.execute(
-                        100,
-                        1000
-                );
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
         );
 
         assertSessionStatus(
@@ -3525,12 +3734,12 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         csrfA,
                         null
                 ),
-                202
+                204
         );
 
         assertSessionStatus(
                 sessionId,
-                "TERMINATING"
+                "TERMINATED"
         );
 
         expectStatus(
@@ -3543,16 +3752,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         null
                 ),
                 403
-        );
-
-        var maintenance = maintenanceService.execute(
-                100,
-                1000
-        );
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
         );
 
         assertSessionStatus(
@@ -4147,12 +4346,12 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         csrfA,
                         null
                 ),
-                202
+                204
         );
 
         assertSessionStatus(
                 sessionId,
-                "TERMINATING"
+                "TERMINATED"
         );
 
         expectStatus(
@@ -4179,17 +4378,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 403
         );
 
-        // Execute actual protected sandbox lifecycle cleanup.
-
-        var maintenance = maintenanceService.execute(
-                100,
-                1000
-        );
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
-        );
 
         assertSessionStatus(
                 sessionId,
@@ -4937,10 +5125,10 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         expectStatus(
                 send(clientA, fixtureA, "DELETE",
                         workspacePath(sessionId), csrfA, null),
-                202
+                204
         );
 
-        assertSessionStatus(sessionId, "TERMINATING");
+        assertSessionStatus(sessionId, "TERMINATED");
 
         for (String path : java.util.List.of(
                 sandboxPath,
@@ -4973,17 +5161,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
             );
         }
 
-        // Execute protected workspace cleanup.
-
-        var maintenance = maintenanceService.execute(
-                100,
-                1000
-        );
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
-        );
 
         assertSessionStatus(sessionId, "TERMINATED");
 
@@ -5386,10 +5563,10 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                             workspacePath(sessionId),
                             csrfA, null),
 
-                    202
+                    204
             );
 
-            assertSessionStatus(sessionId, "TERMINATING");
+            assertSessionStatus(sessionId, "TERMINATED");
 
             expectStatus(
 
@@ -5407,17 +5584,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                     403
             );
 
-            // Protected cleanup removes the sandbox policy.
-
-            var maintenance =
-                    maintenanceService.execute(100, 1000);
-
-            assertTrue(
-
-                    maintenance.successful(),
-
-                    maintenance.toString()
-            );
 
             assertSessionStatus(sessionId, "TERMINATED");
 
@@ -6445,7 +6611,7 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 404
         );
 
-        // Termination is requested before physical removal.
+        // Successful termination includes physical removal.
 
         expectStatus(
                 send(
@@ -6456,16 +6622,16 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         csrfA,
                         null
                 ),
-                202
+                204
         );
 
         assertSessionStatus(
                 sessionId,
-                "TERMINATING"
+                "TERMINATED"
         );
 
         assertEquals(
-                1,
+                0,
                 countCargo(sandboxAdmin, sandboxCargoId)
         );
 
@@ -6483,17 +6649,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                 403
         );
 
-        // Execute the real maintenance service deterministically.
-
-        var maintenance = maintenanceService.execute(
-                100,
-                1000
-        );
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
-        );
 
         assertSessionStatus(
                 sessionId,
@@ -7215,18 +7370,10 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         csrfA,
                         null
                 ),
-                202
+                204
         );
 
-        assertSessionStatus(sessionId, "TERMINATING");
-
-        var maintenance =
-                maintenanceService.execute(100, 1000);
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
-        );
+        assertSessionStatus(sessionId, "TERMINATED");
 
         assertSessionStatus(sessionId, "TERMINATED");
 
@@ -9338,18 +9485,10 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         workspacePath(sessionId),
                         null
                 ),
-                202
+                204
         );
 
-        assertSessionStatus(sessionId, "TERMINATING");
-
-        var maintenance =
-                maintenanceService.execute(100, 1000);
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
-        );
+        assertSessionStatus(sessionId, "TERMINATED");
 
         assertSessionStatus(sessionId, "TERMINATED");
 
@@ -10060,12 +10199,12 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         workspacePath(sessionId),
                         null
                 ),
-                202
+                204
         );
 
         assertSessionStatus(
                 sessionId,
-                "TERMINATING"
+                "TERMINATED"
         );
 
         expectStatus(
@@ -10075,14 +10214,6 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         null
                 ),
                 403
-        );
-
-        var maintenance =
-                maintenanceService.execute(100, 1000);
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
         );
 
         assertSessionStatus(
@@ -10404,15 +10535,7 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         workspacePath(sessionId),
                         null
                 ),
-                202
-        );
-
-        var maintenance =
-                maintenanceService.execute(100, 1000);
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
+                204
         );
 
         assertSessionStatus(sessionId, "TERMINATED");
@@ -10802,15 +10925,7 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         workspacePath(sessionA),
                         null
                 ),
-                202
-        );
-
-        var maintenance =
-                maintenanceService.execute(100, 1000);
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
+                204
         );
 
         assertSessionStatus(sessionA, "TERMINATED");
@@ -12341,15 +12456,15 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         workspacePath(sessionId),
                         null
                 ),
-                202
+                204
         );
 
         assertSessionStatus(
                 sessionId,
-                "TERMINATING"
+                "TERMINATED"
         );
 
-        // Entitlement is revoked before physical cleanup.
+        // Entitlement remains revoked after physical cleanup.
 
         expectStatus(
                 workflowRequest(
@@ -12361,19 +12476,11 @@ class RuntimeSandboxCargoHttpIntegrationTest {
         );
 
         assertEquals(
-                1,
+                0,
                 countManagedLocation(
                         sandboxAdmin,
                         sandboxLocationId
                 )
-        );
-
-        var maintenance =
-                maintenanceService.execute(100, 1000);
-
-        assertTrue(
-                maintenance.successful(),
-                maintenance.toString()
         );
 
         assertSessionStatus(

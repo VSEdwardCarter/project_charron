@@ -172,6 +172,46 @@ public class JdbcSandboxSessionRepository
         );
     }
 
+    @Override
+    public Optional<SandboxSession> requestTerminationDetails(
+
+            UUID userId,
+
+            UUID authenticationSessionBinding,
+
+            UUID sessionId
+
+    ) {
+
+        requireLifecycleBoundary();
+
+        return Optional.ofNullable(
+
+                DataAccessUtils.singleResult(
+
+                        jdbcTemplate.query(
+
+                                """
+                                SELECT *
+                                FROM public.request_sandbox_termination_details(
+                                    ?, ?, ?
+                                )
+                                """,
+
+                                SESSION_ROW_MAPPER,
+
+                                Objects.requireNonNull(userId),
+
+                                Objects.requireNonNull(
+                                        authenticationSessionBinding
+                                ),
+
+                                Objects.requireNonNull(sessionId)
+                        )
+                )
+        );
+    }
+
     private static Instant readInstant(
             ResultSet resultSet,
             String column
