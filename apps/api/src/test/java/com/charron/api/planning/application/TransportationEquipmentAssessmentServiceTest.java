@@ -61,6 +61,20 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.dao.OptimisticLockingFailureException;
 
+import com.charron.api.routing.application.RoadRoutingProvider;
+import com.charron.api.routing.domain.RoadRouteGeometry;
+import com.charron.api.routing.domain.RoadRouteLeg;
+import com.charron.api.routing.domain.RoadRoutingOutcome;
+import com.charron.api.routing.domain.RoutingProvenance;
+import com.charron.api.routing.domain.TruckRoutingProfile;
+import com.charron.api.routing.domain.RoadRoutingRequest;
+
+import com.charron.api.planning.web.TransportationRoadRoutingAssessmentResponse;
+
+import org.springframework.beans.factory.ObjectProvider;
+
+import java.util.ArrayList;
+
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
@@ -291,6 +305,240 @@ class TransportationEquipmentAssessmentServiceTest {
                         .BASIS_REFERENCE,
 
                 assessment.basisReference()
+        );
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void integratesEquipmentAssessmentWithRoadRoutingAndTemporalRefinement() {
+
+        var requests = new ArrayList<RoadRoutingRequest>();
+
+        RoadRoutingProvider provider = routingRequest -> {
+
+            requests.add(routingRequest);
+
+            var duration = Duration.ofMinutes(10);
+
+            return new RoadRoutingOutcome.Success(
+
+                    routingRequest,
+
+                    new RoutingProvenance(
+
+                            "test-provider",
+
+                            Optional.of("1"),
+
+                            Optional.of("colorado-test"),
+
+                            START
+                    ),
+
+                    5_000L,
+
+                    duration,
+
+                    List.of(
+
+                            new RoadRouteLeg(
+
+                                    0,
+
+                                    5_000L,
+
+                                    duration,
+
+                                    new RoadRouteGeometry(
+                                            routingRequest.waypoints()
+                                    )
+                            )
+                    ),
+
+                    Set.of(
+                            RoadRoutingOutcome.Limitation.NO_LIVE_TRAFFIC
+                    )
+            );
+        };
+
+        ObjectProvider<RoadRoutingProvider> providers =
+                mock(ObjectProvider.class);
+
+        when(providers.getIfAvailable())
+                .thenReturn(provider);
+
+        var routingService =
+                new TransportationRoadRoutingAssessmentService(
+
+                        service,
+
+                        providers
+                );
+
+        var baseline = new TruckRoutingProfile(
+
+                new Weight(15_000_000L),
+
+                18_000L,
+
+                2_500L,
+
+                4_000L,
+
+                5
+        );
+
+        var result = routingService.assess(
+
+                ORGANIZATION,
+
+                new TransportationRoadRoutingAssessmentService
+                        .Request(
+
+                        request(),
+
+                        baseline
+                )
+        );
+
+        assertEquals(3, requests.size());
+
+        var equipmentAssessment =
+                result.equipmentAssessment().assessment();
+
+        var payload =
+                equipmentAssessment.payloadAssessment();
+
+        var operationalTransfers = payload.cargoContext()
+
+                .operationalContext()
+
+                .transfers();
+
+        for (int index = 0; index < requests.size(); index++) {
+
+            var transfer = operationalTransfers.get(index);
+
+            long expectedWeight = baseline.grossOperatingWeight()
+                    .grams()
+
+                    + payload.stop(transfer.departure().action())
+
+                    .after()
+
+                    .totalWeightGrams()
+
+                    .orElseThrow()
+
+                    .longValueExact();
+
+            assertEquals(
+
+                    expectedWeight,
+
+                    requests.get(index)
+                            .vehicleProfile()
+                            .grossOperatingWeight()
+                            .grams()
+            );
+        }
+
+        assertEquals(
+
+                26_000_000L,
+
+                requests.get(1)
+                        .vehicleProfile()
+                        .grossOperatingWeight()
+                        .grams()
+        );
+
+        assertEquals(
+
+                3,
+
+                result.roadTemporalAssessment()
+                        .routingAssessment()
+                        .successfulTransfers()
+                        .size()
+        );
+
+        var response =
+                TransportationRoadRoutingAssessmentResponse
+                        .from(result);
+
+        assertEquals(
+
+                CONSOLIDATED,
+
+                response.equipmentAssessment().sequence()
+        );
+
+        var firstTransfer = response.roadRoutingAssessment()
+
+                .transfers()
+
+                .getFirst();
+
+        assertEquals(
+
+                TransportationRoadRoutingAssessmentResponse
+                        .TransferStatus.SUCCESS,
+
+                firstTransfer.status()
+        );
+
+        assertEquals(
+
+                "Feature",
+
+                firstTransfer.feature().type()
+        );
+
+        assertEquals(
+
+                "LineString",
+
+                firstTransfer.feature().geometry().type()
+        );
+
+        assertEquals(
+
+                List.of(-104.90, 39.70),
+
+                firstTransfer.feature()
+                        .geometry()
+                        .coordinates()
+                        .getFirst()
+        );
+
+        assertEquals(
+
+                3,
+
+                response.roadTemporalAssessment()
+                        .transfers()
+                        .size()
+        );
+
+        for (var transfer :
+                response.roadTemporalAssessment().transfers()) {
+
+            assertEquals(
+
+                    com.charron.api.travel.domain
+                            .TravelDurationEstimate.Source
+                            .ROUTING_ESTIMATE,
+
+                    transfer.estimate().source()
+            );
+        }
+
+        assertEquals(
+
+                "test-provider",
+
+                firstTransfer.provenance().provider()
         );
     }
 

@@ -50,6 +50,9 @@
     import EquipmentAssessmentDetails
         from './EquipmentAssessmentDetails.svelte'
 
+    import TransportationRoadRouting
+        from './TransportationRoadRouting.svelte'
+
     interface Props {
 
         referenceShipment: ShipmentGeographicSnapshot
@@ -143,6 +146,60 @@
         assessing = false
 
         result = null
+    }
+
+    function matchesSelectedScenario(
+
+        assessment: TransportationEquipmentAssessmentResult
+
+    ): boolean {
+
+        return (
+
+            assessment.equipment.equipmentId === selectedEquipmentId &&
+
+            assessment.equipment.cargoSpace.cargoSpaceId ===
+                selectedCargoSpaceId &&
+
+            assessment.referenceShipment.shipmentId ===
+                referenceShipment.shipmentId &&
+
+            assessment.referenceShipment.demandRevision ===
+                referenceShipment.demandRevision &&
+
+            assessment.candidateShipment.shipmentId ===
+                candidateShipment.shipmentId &&
+
+            assessment.candidateShipment.demandRevision ===
+                candidateShipment.demandRevision &&
+
+            assessment.sequence === sequence &&
+
+            Date.parse(assessment.initialArrivalAt) ===
+                Date.parse(initialArrivalAt)
+        )
+    }
+
+    function updateEquipmentAssessmentFromRouting(
+
+        updated: TransportationEquipmentAssessmentResult
+
+    ): void {
+
+        if (result && matchesSelectedScenario(updated)) {
+
+            result = updated
+        }
+    }
+
+    function requireTransportationRefresh(): void {
+
+        invalidateAssessment()
+
+        refreshRequired = true
+
+        error =
+            'Shipment demand has changed. Refresh the transportation opportunity.'
     }
 
     function cancelCargoSpaceRequest(): void {
@@ -826,9 +883,23 @@
 
             {/if}
 
-            {#if result}
+            {#if result && matchesSelectedScenario(result)}
 
                 <EquipmentAssessmentDetails {result} />
+
+                <TransportationRoadRouting
+
+                    assessment={result}
+
+                    onAssessmentUpdated={
+                        updateEquipmentAssessmentFromRouting
+                    }
+
+                    onRefreshRequired={
+                        requireTransportationRefresh
+                    }
+
+                />
 
             {/if}
 

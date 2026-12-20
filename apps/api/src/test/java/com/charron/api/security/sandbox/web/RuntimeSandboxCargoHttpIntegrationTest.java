@@ -5,6 +5,26 @@ import com.charron.api.security.sandbox.infrastructure.SyntheticDataset;
 import com.charron.api.support.AuthenticatedHttpTestFixture;
 import com.charron.api.support.OrganizationTestFixture;
 
+import com.charron.api.routing.application.RoadRoutingProvider;
+import com.charron.api.routing.domain.RoadRouteGeometry;
+import com.charron.api.routing.domain.RoadRouteLeg;
+import com.charron.api.routing.domain.RoadRoutingOutcome;
+import com.charron.api.routing.domain.RoadRoutingRequest;
+import com.charron.api.routing.domain.RoutingProvenance;
+
+import com.charron.api.security.tenant.application.TenantContextHolder;
+
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,8 +54,13 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-                "charron.sandbox.recovery.enabled=false"
+                "charron.sandbox.recovery.enabled=false",
+                "charron.routing.valhalla.enabled=false"
         }
+)
+@Import(
+        RuntimeSandboxCargoHttpIntegrationTest
+                .RoutingTestConfiguration.class
 )
 @ActiveProfiles({
         "test",
@@ -65,6 +90,9 @@ class RuntimeSandboxCargoHttpIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private RecordingRoutingProvider routingProvider;
 
     private JdbcTemplate persistentAdmin;
 
@@ -646,6 +674,821 @@ class RuntimeSandboxCargoHttpIntegrationTest {
                         200
                 )
         );
+    }
+
+    // ========================================================
+    // Road routing runtime integration
+    // ========================================================
+
+    @Test
+    void roadRoutingRespectsAuthorizationIsolationAndTransactionBoundaries()
+            throws Exception {
+
+        String persistentBase =
+                "/api/organizations/" + organizationId;
+
+        var persistent = seedEquipmentAssessmentFixture(
+
+                persistentAdmin,
+
+                organizationId,
+
+                persistentBase,
+
+                12_000_000L
+        );
+
+        UUID sessionId = createWorkspace();
+
+        UUID sandboxOrganizationId =
+                findSyntheticOrganization(sessionId);
+
+        String sandboxBase =
+                workspacePath(sessionId) + "/operations";
+
+        var sandbox = seedEquipmentAssessmentFixture(
+
+                sandboxAdmin,
+
+                sandboxOrganizationId,
+
+                sandboxBase,
+
+                8_000_000L
+        );
+
+        String persistentPath =
+
+                equipmentAssessmentPath(
+                        persistentBase,
+                        persistent
+                ) + "/road-routing";
+
+        String sandboxPath =
+
+                equipmentAssessmentPath(
+                        sandboxBase,
+                        sandbox
+                ) + "/road-routing";
+
+        String persistentRequest = roadRoutingRequest(
+
+                persistent,
+
+                persistent.equipmentId(),
+
+                persistent.cargoSpaceId(),
+
+                persistent.referenceRevision()
+        );
+
+        String sandboxRequest = roadRoutingRequest(
+
+                sandbox,
+
+                sandbox.equipmentId(),
+
+                sandbox.cargoSpaceId(),
+
+                sandbox.referenceRevision()
+        );
+
+        var persistentBefore = equipmentAssessmentDatabaseState(
+
+                persistentAdmin,
+
+                organizationId
+        );
+
+        var sandboxBefore = equipmentAssessmentDatabaseState(
+
+                sandboxAdmin,
+
+                sandboxOrganizationId
+        );
+
+        assertTrue(routingProvider.calls.isEmpty());
+
+        // ====================================================
+        // Authorized persistent organization routing
+        // ====================================================
+
+        JsonNode persistentResult = expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        persistentPath,
+                        csrfA,
+                        persistentRequest
+                ),
+                200
+        );
+
+        assertEquals(
+
+                "SATISFIES_MODELED_CONSTRAINTS",
+
+                persistentResult.path("equipmentAssessment")
+
+                        .path("modeledCapacityStatus")
+
+                        .asText()
+        );
+
+        var persistentTransfers = persistentResult
+
+                .path("roadRoutingAssessment")
+
+                .path("transfers");
+
+        assertEquals(3, persistentTransfers.size());
+
+        for (var transfer : persistentTransfers) {
+
+            assertEquals(
+
+                    "SUCCESS",
+
+                    transfer.path("status").asText()
+            );
+
+            assertEquals(
+
+                    "Feature",
+
+                    transfer.path("feature")
+                            .path("type").asText()
+            );
+
+            assertEquals(
+
+                    "LineString",
+
+                    transfer.path("feature")
+                            .path("geometry")
+                            .path("type")
+                            .asText()
+            );
+
+            assertEquals(
+
+                    "runtime-test-routing",
+
+                    transfer.path("provenance")
+                            .path("provider")
+                            .asText()
+            );
+
+            assertEquals(
+
+                    5000L,
+
+                    transfer.path("distanceMeters").asLong()
+            );
+        }
+
+        assertEquals(
+
+                -105.0,
+
+                persistentTransfers.get(0)
+
+                        .path("feature")
+
+                        .path("geometry")
+
+                        .path("coordinates")
+
+                        .get(0)
+
+                        .get(0)
+
+                        .asDouble(),
+
+                0.000001
+        );
+
+        assertEquals(
+
+                3,
+
+                routingProvider.calls.size()
+        );
+
+        assertEquals(
+
+                List.of(
+
+                        14_000_000L,
+
+                        19_000_000L,
+
+                        13_000_000L
+                ),
+
+                routingProvider.calls.stream()
+
+                        .map(call -> call.request()
+                                .vehicleProfile()
+                                .grossOperatingWeight()
+                                .grams()
+                        )
+
+                        .toList()
+        );
+
+        for (var call : routingProvider.calls) {
+
+            assertEquals(
+
+                    organizationId,
+
+                    call.organizationId()
+            );
+        }
+
+        var roadTemporal = persistentResult
+
+                .path("roadTemporalAssessment")
+
+                .path("transfers");
+
+        assertEquals(3, roadTemporal.size());
+
+        for (var transfer : roadTemporal) {
+
+            assertEquals(
+
+                    "ROUTING_ESTIMATE",
+
+                    transfer.path("estimate")
+                            .path("source")
+                            .asText()
+            );
+        }
+
+        // ====================================================
+        // Authorized sandbox routing with overloaded transfer
+        // ====================================================
+
+        JsonNode sandboxResult = expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        sandboxPath,
+                        csrfA,
+                        sandboxRequest
+                ),
+                200
+        );
+
+        assertEquals(
+
+                "EXCEEDS_MODELED_CONSTRAINTS",
+
+                sandboxResult.path("equipmentAssessment")
+
+                        .path("modeledCapacityStatus")
+
+                        .asText()
+        );
+
+        var sandboxTransfers = sandboxResult
+
+                .path("roadRoutingAssessment")
+
+                .path("transfers");
+
+        assertEquals(3, sandboxTransfers.size());
+
+        assertEquals(
+
+                "SUCCESS",
+
+                sandboxTransfers.get(0)
+                        .path("status").asText()
+        );
+
+        assertEquals(
+
+                "NOT_ROUTED",
+
+                sandboxTransfers.get(1)
+                        .path("status").asText()
+        );
+
+        assertEquals(
+
+                "PAYLOAD_EXCEEDS_CAPACITY",
+
+                sandboxTransfers.get(1)
+                        .path("notRoutedReason").asText()
+        );
+
+        assertEquals(
+
+                "SUCCESS",
+
+                sandboxTransfers.get(2)
+                        .path("status").asText()
+        );
+
+        assertEquals(
+
+                "UNEVALUABLE",
+
+                sandboxResult.path("roadTemporalAssessment")
+
+                        .path("temporalStatus")
+
+                        .asText()
+        );
+
+        assertEquals(
+
+                5,
+
+                routingProvider.calls.size()
+        );
+
+        assertEquals(
+
+                List.of(14_000_000L, 13_000_000L),
+
+                routingProvider.calls.subList(3, 5)
+
+                        .stream()
+
+                        .map(call -> call.request()
+                                .vehicleProfile()
+                                .grossOperatingWeight()
+                                .grams()
+                        )
+
+                        .toList()
+        );
+
+        for (var call :
+                routingProvider.calls.subList(3, 5)) {
+
+            assertEquals(
+
+                    sandboxOrganizationId,
+
+                    call.organizationId()
+            );
+        }
+
+        // ====================================================
+        // Unauthorized requests must not reach the provider
+        // ====================================================
+
+        assertPolicyAccessDenied(
+
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        persistentPath,
+                        csrfB,
+                        persistentRequest
+                )
+        );
+
+        assertPolicyAccessDenied(
+
+                send(
+                        clientB,
+                        fixtureB,
+                        "POST",
+                        sandboxPath,
+                        csrfB,
+                        sandboxRequest
+                )
+        );
+
+        // Missing CSRF token.
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        persistentPath,
+                        null,
+                        persistentRequest
+                ),
+                403
+        );
+
+        // No authenticated session or CSRF token.
+
+        try (HttpClient unauthenticated = createHttpClient()) {
+
+            var response = send(
+
+                    unauthenticated,
+
+                    fixtureA,
+
+                    "POST",
+
+                    persistentPath,
+
+                    null,
+
+                    persistentRequest
+            );
+
+            assertTrue(
+
+                    response.statusCode() == 401
+
+                            || response.statusCode() == 403,
+
+                    response.body()
+            );
+        }
+
+        // ====================================================
+        // Cross-environment resource isolation
+        // ====================================================
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        sandboxPath,
+                        csrfA,
+                        roadRoutingRequest(
+
+                                sandbox,
+
+                                persistent.equipmentId(),
+
+                                persistent.cargoSpaceId(),
+
+                                sandbox.referenceRevision()
+                        )
+                ),
+                404
+        );
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        persistentPath,
+                        csrfA,
+                        roadRoutingRequest(
+
+                                persistent,
+
+                                sandbox.equipmentId(),
+
+                                sandbox.cargoSpaceId(),
+
+                                persistent.referenceRevision()
+                        )
+                ),
+                404
+        );
+
+        String foreignShipmentPath =
+
+                equipmentAssessmentPath(
+
+                        persistentBase,
+
+                        sandbox
+
+                ) + "/road-routing";
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        foreignShipmentPath,
+                        csrfA,
+                        persistentRequest
+                ),
+                404
+        );
+
+        // ====================================================
+        // Shipment demand revision protection
+        // ====================================================
+
+        var conflict = expectJson(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        persistentPath,
+                        csrfA,
+                        roadRoutingRequest(
+
+                                persistent,
+
+                                persistent.equipmentId(),
+
+                                persistent.cargoSpaceId(),
+
+                                persistent.referenceRevision() + 1L
+                        )
+                ),
+                409
+        );
+
+        assertEquals(
+
+                "TRANSPORTATION_SHIPMENT_DEMAND_REVISION_CHANGED",
+
+                conflict.path("code").asText()
+        );
+
+        assertTrue(
+                conflict.path("refreshRequired").asBoolean()
+        );
+
+        // No rejected request initiated routing.
+
+        assertEquals(5, routingProvider.calls.size());
+
+        // ====================================================
+        // Verify assessments do not modify operational records
+        // ====================================================
+
+        assertEquals(
+
+                persistentBefore,
+
+                equipmentAssessmentDatabaseState(
+
+                        persistentAdmin,
+
+                        organizationId
+                )
+        );
+
+        assertEquals(
+
+                sandboxBefore,
+
+                equipmentAssessmentDatabaseState(
+
+                        sandboxAdmin,
+
+                        sandboxOrganizationId
+                )
+        );
+
+        // ====================================================
+        // Sandbox lifecycle protection
+        // ====================================================
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "DELETE",
+                        workspacePath(sessionId),
+                        csrfA,
+                        null
+                ),
+                202
+        );
+
+        expectStatus(
+
+                send(
+                        clientA,
+                        fixtureA,
+                        "POST",
+                        sandboxPath,
+                        csrfA,
+                        sandboxRequest
+                ),
+                403
+        );
+
+        assertEquals(5, routingProvider.calls.size());
+
+        var maintenance = maintenanceService.execute(
+
+                100,
+
+                1000
+        );
+
+        assertTrue(
+
+                maintenance.successful(),
+
+                maintenance.toString()
+        );
+
+        assertSessionStatus(
+
+                sessionId,
+
+                "TERMINATED"
+        );
+
+        assertWorkspaceRemoved(
+
+                sessionId,
+
+                sandboxOrganizationId
+        );
+
+        for (String records : equipmentAssessmentDatabaseState(
+
+                sandboxAdmin,
+
+                sandboxOrganizationId
+
+        ).values()) {
+
+            assertEquals("[]", records);
+        }
+
+        assertEquals(
+
+                persistentBefore,
+
+                equipmentAssessmentDatabaseState(
+
+                        persistentAdmin,
+
+                        organizationId
+                )
+        );
+    }
+
+    // ========================================================
+    // Road routing HTTP request fixture
+    // ========================================================
+
+    private String roadRoutingRequest(
+
+            EquipmentAssessmentFixture fixture,
+
+            UUID equipmentId,
+
+            UUID cargoSpaceId,
+
+            long referenceRevision
+
+    ) {
+
+        return """
+                {
+                    "expectedReferenceDemandRevision": %d,
+                    "candidateShipmentId": "%s",
+                    "expectedCandidateDemandRevision": %d,
+                    "sequence": "FIRST_PICKUP_SECOND_PICKUP_FIRST_DELIVERY_SECOND_DELIVERY",
+                    "initialArrivalAt": "2027-01-05T08:00:00Z",
+                    "equipmentId": "%s",
+                    "cargoSpaceId": "%s",
+                    "baselineProfile": {
+                        "grossOperatingWeightGrams": 8000000,
+                        "overallLengthMillimeters": 8000,
+                        "overallWidthMillimeters": 2500,
+                        "overallHeightMillimeters": 3500,
+                        "axleCount": 2
+                    }
+                }
+                """.formatted(
+
+                referenceRevision,
+
+                fixture.candidateShipmentId(),
+
+                fixture.candidateRevision(),
+
+                equipmentId,
+
+                cargoSpaceId
+        );
+    }
+
+    // ========================================================
+    // Test-only recording routing provider
+    // ========================================================
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class RoutingTestConfiguration {
+
+        @Bean
+        RecordingRoutingProvider recordingRoutingProvider() {
+
+            return new RecordingRoutingProvider();
+        }
+    }
+
+    private record RoutingCall(
+
+            UUID organizationId,
+
+            RoadRoutingRequest request
+
+    ) {
+    }
+
+    static final class RecordingRoutingProvider
+            implements RoadRoutingProvider {
+
+        private final List<RoutingCall> calls =
+                new CopyOnWriteArrayList<>();
+
+        @Override
+        public RoadRoutingOutcome route(
+                RoadRoutingRequest request
+        ) {
+
+            if (TransactionSynchronizationManager
+                    .isActualTransactionActive()) {
+
+                throw new IllegalStateException(
+                        "Routing provider invoked inside "
+                                + "an active database transaction"
+                );
+            }
+
+            var organizationId = TenantContextHolder
+
+                    .requireContext()
+
+                    .organizationId();
+
+            calls.add(
+
+                    new RoutingCall(
+
+                            organizationId,
+
+                            request
+                    )
+            );
+
+            var duration = Duration.ofMinutes(10);
+
+            return new RoadRoutingOutcome.Success(
+
+                    request,
+
+                    new RoutingProvenance(
+
+                            "runtime-test-routing",
+
+                            java.util.Optional.of("1"),
+
+                            java.util.Optional.of("test-dataset"),
+
+                            Instant.parse(
+                                    "2027-01-05T08:00:00Z"
+                            )
+                    ),
+
+                    5000L,
+
+                    duration,
+
+                    List.of(
+
+                            new RoadRouteLeg(
+
+                                    0,
+
+                                    5000L,
+
+                                    duration,
+
+                                    new RoadRouteGeometry(
+                                            request.waypoints()
+                                    )
+                            )
+                    ),
+
+                    Set.of(
+                            RoadRoutingOutcome.Limitation.NO_LIVE_TRAFFIC
+                    )
+            );
+        }
     }
 
     // ========================================================

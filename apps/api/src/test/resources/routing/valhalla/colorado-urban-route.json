@@ -1,0 +1,612 @@
+{
+  "trip": {
+    "locations": [
+      {
+        "type": "break",
+        "lat": 39.7392,
+        "lon": -104.9903,
+        "original_index": 0
+      },
+      {
+        "type": "break",
+        "lat": 39.76,
+        "lon": -104.965,
+        "side_of_street": "right",
+        "original_index": 1
+      },
+      {
+        "type": "break",
+        "lat": 39.75,
+        "lon": -104.9,
+        "side_of_street": "right",
+        "original_index": 2
+      },
+      {
+        "type": "break",
+        "lat": 39.7294,
+        "lon": -104.8214,
+        "side_of_street": "right",
+        "original_index": 3
+      }
+    ],
+    "legs": [
+      {
+        "maneuvers": [
+          {
+            "type": 1,
+            "instruction": "Drive east on West 14th Avenue Parkway.",
+            "verbal_succinct_transition_instruction": "Drive east. Then Turn left onto North Lincoln Street.",
+            "verbal_pre_transition_instruction": "Drive east on West 14th Avenue Parkway. Then Turn left onto North Lincoln Street.",
+            "verbal_post_transition_instruction": "Continue for 400 meters.",
+            "street_names": [
+              "West 14th Avenue Parkway"
+            ],
+            "bearing_after": 102,
+            "time": 37.608,
+            "length": 0.412,
+            "cost": 79.759,
+            "begin_shape_index": 0,
+            "end_shape_index": 28,
+            "verbal_multi_cue": true,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto North Lincoln Street.",
+            "verbal_transition_alert_instruction": "Turn left onto North Lincoln Street.",
+            "verbal_succinct_transition_instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left onto North Lincoln Street.",
+            "verbal_post_transition_instruction": "Continue for 200 meters.",
+            "street_names": [
+              "North Lincoln Street"
+            ],
+            "bearing_before": 90,
+            "bearing_after": 359,
+            "time": 18.164,
+            "length": 0.173,
+            "cost": 33.494,
+            "begin_shape_index": 28,
+            "end_shape_index": 42,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto East Colfax Avenue/I 70 BUS/US 40/US 287.",
+            "verbal_transition_alert_instruction": "Turn right onto East Colfax Avenue.",
+            "verbal_succinct_transition_instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right onto East Colfax Avenue, I 70 BUS.",
+            "verbal_post_transition_instruction": "Continue for 1 kilometer.",
+            "street_names": [
+              "East Colfax Avenue",
+              "I 70 BUS",
+              "US 40",
+              "US 287"
+            ],
+            "bearing_before": 8,
+            "bearing_after": 89,
+            "time": 112.015,
+            "length": 1.116,
+            "cost": 180.212,
+            "begin_shape_index": 42,
+            "end_shape_index": 97,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 13,
+            "instruction": "Make a left U-turn to stay on East Colfax Avenue/I 70 BUS/US 40/US 287.",
+            "verbal_transition_alert_instruction": "Make a left U-turn to stay on East Colfax Avenue.",
+            "verbal_succinct_transition_instruction": "Make a left U-turn. Then Turn right onto North Downing Street.",
+            "verbal_pre_transition_instruction": "Make a left U-turn to stay on East Colfax Avenue, I 70 BUS. Then Turn right onto North Downing Street.",
+            "verbal_post_transition_instruction": "Continue for 40 meters.",
+            "street_names": [
+              "East Colfax Avenue",
+              "I 70 BUS",
+              "US 40",
+              "US 287"
+            ],
+            "bearing_before": 89,
+            "bearing_after": 270,
+            "time": 12.125,
+            "length": 0.039,
+            "cost": 34.487,
+            "begin_shape_index": 97,
+            "end_shape_index": 99,
+            "verbal_multi_cue": true,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto North Downing Street.",
+            "verbal_transition_alert_instruction": "Turn right onto North Downing Street.",
+            "verbal_succinct_transition_instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right onto North Downing Street.",
+            "verbal_post_transition_instruction": "Continue for 2.5 kilometers.",
+            "street_names": [
+              "North Downing Street"
+            ],
+            "bearing_before": 270,
+            "bearing_after": 353,
+            "time": 231.334,
+            "length": 2.3,
+            "cost": 506.48,
+            "begin_shape_index": 99,
+            "end_shape_index": 196,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto East 31st Avenue.",
+            "verbal_transition_alert_instruction": "Turn right onto East 31st Avenue.",
+            "verbal_succinct_transition_instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right onto East 31st Avenue.",
+            "verbal_post_transition_instruction": "Continue for 700 meters.",
+            "street_names": [
+              "East 31st Avenue"
+            ],
+            "bearing_before": 360,
+            "bearing_after": 90,
+            "time": 77.056,
+            "length": 0.736,
+            "cost": 213.635,
+            "begin_shape_index": 196,
+            "end_shape_index": 225,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto High Street.",
+            "verbal_transition_alert_instruction": "Turn right onto High Street.",
+            "verbal_succinct_transition_instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right onto High Street.",
+            "verbal_post_transition_instruction": "Continue for 80 meters.",
+            "street_names": [
+              "High Street"
+            ],
+            "bearing_before": 90,
+            "bearing_after": 180,
+            "time": 20.301,
+            "length": 0.082,
+            "cost": 63.214,
+            "begin_shape_index": 225,
+            "end_shape_index": 226,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 5,
+            "instruction": "Your destination is on the right.",
+            "verbal_transition_alert_instruction": "Your destination will be on the right.",
+            "verbal_pre_transition_instruction": "Your destination is on the right.",
+            "bearing_before": 180,
+            "time": 0.0,
+            "length": 0.0,
+            "cost": 0.0,
+            "begin_shape_index": 226,
+            "end_shape_index": 226,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          }
+        ],
+        "summary": {
+          "has_time_restrictions": false,
+          "has_toll": false,
+          "has_highway": false,
+          "has_ferry": false,
+          "min_lat": 39.737772,
+          "min_lon": -104.99029,
+          "max_lat": 39.76076,
+          "max_lon": -104.964727,
+          "time": 508.605,
+          "length": 4.861,
+          "cost": 1111.284
+        },
+        "shape": "cemxjAddbggEFu@Hu@Z_D`AiClByCdA{AnNwST_@lIaMlBoDtAuFd@aEHgCCgCa@yDUiBaAeD_]ch@e@y@w@sA}@sBiA_Fk@cIImEC}H?cGFc~@?yFqEBqFJ}UrAmELwEByEK}EU{Gc@{C@}BEwCGgB?o@A}Dc@CoEKa`@JiGIqUCwGAqFFq^AyD?yWBoHDaEBw`@@wGByU@mE@mEBmV@kE@sA@oKD{Q@yE?sE?aU@iI?wM?aNBkD?}DZi_@BsP@wIEkE?kD?iZEiIK}TB}E?cDNsU@_MNk\\?oPAmPF{TCmN?_X?gFKmI@cEBuV@yRCsU@}DEyTuDnAAdSiCTmEEiN?oJ?cG?g`@?aLAcA?{A?}A?eA?gB?sJ?wH?oG?w[?i[?gE?iG?mJAqA?kKAqH?{VCkD?}SCaD?qEaAm@MoBAcA~AkAAsm@i@yEGuG?aXCaC?_DAsMAsD?}EAqH?mHAgEAyE?wLAwLAwE?uDA{e@E}`@C_E?aE?ce@AaE?yG?oLA}D?{D?kb@Am^?{D?wDAmaAAmE?sD?}M?ct@AkFAqH?wN?cC?kQAyD?kT?m`@Ai[?gHA}E?yD?eF?qZ?i`@AsB?cD?__@AiJ?cF?w@_AkHA}D?gF~@mE?al@AqE?eM?yD@?yEB_^@_^?aG?kFBk^@c]?kG?_F@a]@s^@qF?oF@w^@s]@mF?yF@c^@k]@qG?eF?eF@{V@q]@sF?aF@q^@s]?yFfm@@"
+      },
+      {
+        "maneuvers": [
+          {
+            "type": 3,
+            "instruction": "Drive north on High Street.",
+            "verbal_succinct_transition_instruction": "Drive north. Then Turn right onto East 31st Avenue.",
+            "verbal_pre_transition_instruction": "Drive north on High Street. Then Turn right onto East 31st Avenue.",
+            "verbal_post_transition_instruction": "Continue for 80 meters.",
+            "street_names": [
+              "High Street"
+            ],
+            "bearing_after": 0,
+            "time": 14.907,
+            "length": 0.082,
+            "cost": 25.714,
+            "begin_shape_index": 0,
+            "end_shape_index": 1,
+            "verbal_multi_cue": true,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto East 31st Avenue.",
+            "verbal_transition_alert_instruction": "Turn right onto East 31st Avenue.",
+            "verbal_succinct_transition_instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right onto East 31st Avenue.",
+            "verbal_post_transition_instruction": "Continue for 5 kilometers.",
+            "street_names": [
+              "East 31st Avenue"
+            ],
+            "bearing_before": 0,
+            "bearing_after": 90,
+            "time": 475.333,
+            "length": 5.299,
+            "cost": 1073.705,
+            "begin_shape_index": 1,
+            "end_shape_index": 236,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto North Quebec Street.",
+            "verbal_transition_alert_instruction": "Turn right onto North Quebec Street.",
+            "verbal_succinct_transition_instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right onto North Quebec Street.",
+            "verbal_post_transition_instruction": "Continue for 1 kilometer.",
+            "street_names": [
+              "North Quebec Street"
+            ],
+            "bearing_before": 114,
+            "bearing_after": 180,
+            "time": 103.346,
+            "length": 1.153,
+            "cost": 177.794,
+            "begin_shape_index": 236,
+            "end_shape_index": 264,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto East 23rd Avenue.",
+            "verbal_transition_alert_instruction": "Turn left onto East 23rd Avenue.",
+            "verbal_succinct_transition_instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left onto East 23rd Avenue.",
+            "verbal_post_transition_instruction": "Continue for 300 meters.",
+            "street_names": [
+              "East 23rd Avenue"
+            ],
+            "bearing_before": 181,
+            "bearing_after": 90,
+            "time": 35.413,
+            "length": 0.301,
+            "cost": 71.052,
+            "begin_shape_index": 264,
+            "end_shape_index": 273,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto North Rosemary Street.",
+            "verbal_transition_alert_instruction": "Turn right onto North Rosemary Street.",
+            "verbal_succinct_transition_instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right onto North Rosemary Street.",
+            "verbal_post_transition_instruction": "Continue for 100 meters.",
+            "street_names": [
+              "North Rosemary Street"
+            ],
+            "bearing_before": 90,
+            "bearing_after": 179,
+            "time": 25.517,
+            "length": 0.112,
+            "cost": 89.884,
+            "begin_shape_index": 273,
+            "end_shape_index": 275,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 5,
+            "instruction": "Your destination is on the right.",
+            "verbal_transition_alert_instruction": "Your destination will be on the right.",
+            "verbal_pre_transition_instruction": "Your destination is on the right.",
+            "bearing_before": 180,
+            "time": 0.0,
+            "length": 0.0,
+            "cost": 0.0,
+            "begin_shape_index": 275,
+            "end_shape_index": 275,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          }
+        ],
+        "summary": {
+          "has_time_restrictions": false,
+          "has_toll": false,
+          "has_highway": false,
+          "has_ferry": false,
+          "min_lat": 39.749999,
+          "min_lon": -104.964727,
+          "max_lat": 39.761859,
+          "max_lon": -104.899896,
+          "time": 654.517,
+          "length": 6.95,
+          "cost": 1438.152
+        },
+        "shape": "_gwyjAnfpegEgm@AAye@Csg@Agf@Awd@@se@@qe@@ee@@g^?cF?sFByZBye@G{ZW{IS_DYyCm@gE{@uEgAkEcAaDu@sBiBwDsBkDuBsCsCgDuLaNu@_AaBoB{BiCeBkCoBsDuA_DqAgDs@cC_@iB_@uBs@sEc@sDQeCQsCEyACwBAmC?kE?uG?eFAsU@oD@a`@Bqe@?qFDc]@ue@@_T@_QBqe@@yF@sT?kG@uV@{J@gDHmEReJ^sQZ}ORcOVac@DibA@cRBad@AsUB{]?aG@aFD{DH_EJsDPiFZgGf@oH`AcKfBiRt@gK^qI\\uGRkIFiFH_IKoLCiA?KQcEc@}HWmEIuA_A}JyAyNeAyJiCa]UgGU{GOkHE{BK{DOuIE{EKiIGiT?ySAuHE{P@yO@{N@}PGwa@Cma@Goa@@k`@@iK@oQ?qBAkBGcYAgCIya@Cy`@?wD@q\\@ma@?kE?oFAeSDuHD{L?w@BoH@eDBa^BuV@cK?cHC}ZE_P?wK?_E?wEC_]C}b@Ck`@?{AC_h@Eug@?aLBuM@eGC_DKo^G{b@Dkc@Ekc@Aac@?kJ?sIBcDJmDHeCLqDH}F?aVCoc@@kd@@aP@cJ?yE?uEAa^Aad@G_c@AmDA{J?sJEwG?cD@_^@oc@Egd@CkRAiIAsF?iDDs]Amc@Lyc@Hs\\D}HJcIFaKBgCF_G@eCAs]G{b@A}KCmP?oE?aD?_@Ao\\?qc@Eec@CyRAiM?}E?uC?_B?w_@?oc@B{b@@oO?qL@mEAqCCiHDmUDsUHuCRaCl@cFn@cDlAyFdFaU`HcZBOdBmH~EAhbAMrTHhdAZ`UFnK?t@?pG?jEAhwAOxB?`TElj@Op@@hEKfEqA~K?bM?`B?vC?|RHvTFzc@NJ?liADxl@TdVHfDB?gF?{]?gc@?oc@?a`@?yB?m@?ma@?ed@zAAl{@N"
+      },
+      {
+        "maneuvers": [
+          {
+            "type": 3,
+            "instruction": "Drive north on North Rosemary Street.",
+            "verbal_succinct_transition_instruction": "Drive north. Then Turn left onto East 23rd Avenue.",
+            "verbal_pre_transition_instruction": "Drive north on North Rosemary Street. Then Turn left onto East 23rd Avenue.",
+            "verbal_post_transition_instruction": "Continue for 100 meters.",
+            "street_names": [
+              "North Rosemary Street"
+            ],
+            "bearing_after": 0,
+            "time": 20.23,
+            "length": 0.112,
+            "cost": 34.884,
+            "begin_shape_index": 0,
+            "end_shape_index": 2,
+            "verbal_multi_cue": true,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto East 23rd Avenue.",
+            "verbal_transition_alert_instruction": "Turn left onto East 23rd Avenue.",
+            "verbal_succinct_transition_instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left onto East 23rd Avenue.",
+            "verbal_post_transition_instruction": "Continue for 300 meters.",
+            "street_names": [
+              "East 23rd Avenue"
+            ],
+            "bearing_before": 359,
+            "bearing_after": 270,
+            "time": 33.209,
+            "length": 0.302,
+            "cost": 74.552,
+            "begin_shape_index": 2,
+            "end_shape_index": 11,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto North Quebec Street.",
+            "verbal_transition_alert_instruction": "Turn right onto North Quebec Street.",
+            "verbal_succinct_transition_instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right onto North Quebec Street.",
+            "verbal_post_transition_instruction": "Continue for 3 kilometers.",
+            "street_names": [
+              "North Quebec Street"
+            ],
+            "bearing_before": 270,
+            "bearing_after": 1,
+            "time": 252.484,
+            "length": 2.921,
+            "cost": 502.826,
+            "begin_shape_index": 11,
+            "end_shape_index": 148,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 18,
+            "instruction": "Take the I 70 East ramp on the right.",
+            "verbal_transition_alert_instruction": "Take the I 70 East ramp on the right.",
+            "verbal_pre_transition_instruction": "Take the I 70 East ramp on the right.",
+            "verbal_post_transition_instruction": "Continue for 6 kilometers.",
+            "street_names": [
+              "I 70",
+              "Tuskegee Airmen Memorial Highway"
+            ],
+            "bearing_before": 1,
+            "bearing_after": 14,
+            "time": 241.175,
+            "length": 6.048,
+            "cost": 286.808,
+            "begin_shape_index": 148,
+            "end_shape_index": 210,
+            "highway": true,
+            "sign": {
+              "exit_branch_elements": [
+                {
+                  "text": "I 70 East"
+                }
+              ]
+            },
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 23,
+            "instruction": "Keep right to take exit 282 onto I 225 South toward Aurora/Colorado Springs.",
+            "verbal_transition_alert_instruction": "Keep right to take exit 282.",
+            "verbal_pre_transition_instruction": "Keep right to take exit 282 onto I 225 South toward Aurora, Colorado Springs.",
+            "verbal_post_transition_instruction": "Continue for 5 kilometers.",
+            "street_names": [
+              "I 225 South"
+            ],
+            "bearing_before": 96,
+            "bearing_after": 113,
+            "time": 202.893,
+            "length": 5.041,
+            "cost": 231.142,
+            "begin_shape_index": 210,
+            "end_shape_index": 337,
+            "highway": true,
+            "sign": {
+              "exit_number_elements": [
+                {
+                  "text": "282"
+                }
+              ],
+              "exit_branch_elements": [
+                {
+                  "text": "I 225 South",
+                  "consecutive_count": 1
+                }
+              ],
+              "exit_toward_elements": [
+                {
+                  "text": "Aurora"
+                },
+                {
+                  "text": "Colorado Springs"
+                }
+              ]
+            },
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 20,
+            "instruction": "Take exit 9 on the right onto CO 30 toward 6th Avenue.",
+            "verbal_transition_alert_instruction": "Take exit 9 on the right.",
+            "verbal_pre_transition_instruction": "Take exit 9 on the right onto CO 30 toward 6th Avenue.",
+            "bearing_before": 176,
+            "bearing_after": 177,
+            "time": 51.788,
+            "length": 0.56,
+            "cost": 86.77,
+            "begin_shape_index": 337,
+            "end_shape_index": 355,
+            "sign": {
+              "exit_number_elements": [
+                {
+                  "text": "9"
+                }
+              ],
+              "exit_branch_elements": [
+                {
+                  "text": "CO 30",
+                  "consecutive_count": 1
+                }
+              ],
+              "exit_toward_elements": [
+                {
+                  "text": "6th Avenue"
+                }
+              ]
+            },
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto East 6th Avenue/CO 30.",
+            "verbal_transition_alert_instruction": "Turn left onto East 6th Avenue.",
+            "verbal_succinct_transition_instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left onto East 6th Avenue, CO 30.",
+            "verbal_post_transition_instruction": "Continue for 500 meters.",
+            "street_names": [
+              "East 6th Avenue",
+              "CO 30"
+            ],
+            "bearing_before": 173,
+            "bearing_after": 91,
+            "time": 49.194,
+            "length": 0.546,
+            "cost": 72.068,
+            "begin_shape_index": 355,
+            "end_shape_index": 371,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 16,
+            "instruction": "Bear left onto North Dillon Way.",
+            "verbal_transition_alert_instruction": "Bear left onto North Dillon Way.",
+            "verbal_succinct_transition_instruction": "Bear left.",
+            "verbal_pre_transition_instruction": "Bear left onto North Dillon Way.",
+            "verbal_post_transition_instruction": "Continue for 400 meters.",
+            "street_names": [
+              "North Dillon Way"
+            ],
+            "bearing_before": 62,
+            "bearing_after": 359,
+            "time": 74.014,
+            "length": 0.387,
+            "cost": 168.415,
+            "begin_shape_index": 371,
+            "end_shape_index": 395,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left.",
+            "verbal_transition_alert_instruction": "Turn left.",
+            "verbal_succinct_transition_instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left.",
+            "verbal_post_transition_instruction": "Continue for 100 meters.",
+            "bearing_before": 355,
+            "bearing_after": 310,
+            "time": 36.317,
+            "length": 0.1,
+            "cost": 75.926,
+            "begin_shape_index": 395,
+            "end_shape_index": 401,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          },
+          {
+            "type": 5,
+            "instruction": "Your destination is on the right.",
+            "verbal_transition_alert_instruction": "Your destination will be on the right.",
+            "verbal_pre_transition_instruction": "Your destination is on the right.",
+            "bearing_before": 274,
+            "time": 0.0,
+            "length": 0.0,
+            "cost": 0.0,
+            "begin_shape_index": 401,
+            "end_shape_index": 401,
+            "travel_mode": "drive",
+            "travel_type": "truck"
+          }
+        ],
+        "summary": {
+          "has_time_restrictions": false,
+          "has_toll": false,
+          "has_highway": true,
+          "has_ferry": false,
+          "min_lat": 39.725513,
+          "min_lon": -104.903435,
+          "max_lat": 39.778293,
+          "max_lon": -104.819404,
+          "time": 961.307,
+          "length": 16.019,
+          "cost": 1533.395
+        },
+        "shape": "_vcyjA~rqagEm{@O{A@?dd@?la@?l@?xB?``@?nc@?fc@?z]?fFgDCeVIyl@UmiAEK?{c@OwTG}RIwC?aB?cM?_L?eCaBcAg@_BS{AQmBGuRB_KAkR@kr@?{U?}ZE{@?eEAuG@wP@cN?qIOmDS{C[cC]}B_@qCk@eD}@yDgAqIwCeQ}FgGoBoEkA}D}@}Ci@wCc@eD[yCSoBGe@AqIKeHEsGEaAAmEAgWJy@?wD@_GD_GDsD@oU@uwAFs_@FkHI}EG_EQiEY_DQ_DWqD]_Ee@kEi@aAMgEc@iHu@wAM_F_@sEYyFUiGO{HC{p@?wLCkAAkF?kGAmE?_IZyCHkFTyIz@oHn@cHl@gMfAkLn@qY~AcLp@kJZ_JRoHNmGHmI@cOMiMCg`@ByW?qC?od@DuRRuDL{CRaEX_Ed@gD`@}Cd@uDl@{@P}Bd@}Cr@aDv@yD|@{EpAoQfFmItBuF`A{GjAuEn@iFn@{D\\sBHuAFyETgFP}EJy\\FwDKye@Ikc@AqBCuHeBiD}@aCw@mBgAuAiAaBsA]i@yAqC_A{Ck@kD{DeN{A_HsAyF_B_HqEiRkCuLuBkMaAeJk@yH[{HGgH}BaQb@mrAVoYp@ir@h@ya@`C_iBzEshBh@}QzZ}sI|n@sgO|V_mG|TycGzWc}GrGcwA~@}QtCmv@hAw^z@aYxCiw@tBka@fBm_@~Ic_DpBci@hImzB|LsuChHgjBpCu~@zFo}AtMujCzAs`@vEyyAzIclC~Cor@|@kX`IstBrEgfAjJyaC`Bqe@l@kOz@wVhHqmBhGoXxHahAxA_SnAoMv@iKvAeJxAyHxAgHdBsHdCsJ|CyJtAeEzBiGnC{GtCqG`C_FxCyF`@s@tBqDjDwFlEoGvEkGxBoC|CqDjDyDnDoDbEsDnEwDpEmDhFoDjFgDxEkCrE}BnGkCnGcCnFcB|HwBjGsAhIuAnH}@|C]pFc@rAIpEQvDIzCEtGEpjACbv@Bvp@Dtt@Ntz@Y~eCzBtzAAfXKhk@QrzBP|gAEbk@AbQFnLCfLGlGMvJ[tIe@hLw@bKy@`NsAxM}AxMsBpJmBbI_B~HeBzLoCbLsCdYoIv_@eMz]aM|`@aNxg@aRnDmAvE}A~Bs@zBs@lF{AjCs@vDaAxEkAlBe@nGwA~Bc@bFaA~E}@t@MlFw@zDg@lH{@fD]hGi@dCSbGa@tBMvH]xBI|GOnJM~JKjWOz]J~xBIjjAR|sBp@bt@Ib_AN|cAm@bwAr@r[E|k@BtfBKdR@~RS`Tc@tGSzOq@vJe@vc@_Czr@gDngAwCbIDnI^`Hv@lEp@bFdAfFvAnIpCfZ|KtJjDtGdBxGlA`Ff@dENlt@Fnc@PhEC|Iy@Xi|A?aEF_o@A}FCqv@w@mv@BuE?uDBk\\@yE@yQ@wJ@wJDy[@uDeCqCBuB}HDuAAwDHkC@uZUsKCqSGyA?gCDgADcBJsC`@gDl@oC|@gCx@oD`BaB|@gSnMke@nZkDxBoDzAkCXsDLaFzIwAjCsFpJuCpL}@~LOhH"
+      }
+    ],
+    "summary": {
+      "has_time_restrictions": false,
+      "has_toll": false,
+      "has_highway": true,
+      "has_ferry": false,
+      "min_lat": 39.725513,
+      "min_lon": -104.99029,
+      "max_lat": 39.778293,
+      "max_lon": -104.819404,
+      "time": 2124.43,
+      "length": 27.831,
+      "cost": 4082.833
+    },
+    "status_message": "Found route between points",
+    "status": 0,
+    "units": "kilometers",
+    "language": "en-US"
+  }
+}

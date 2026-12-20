@@ -298,8 +298,50 @@ public record TransportationOpportunityAssessmentResponse(
                 );
             }
 
-            var temporal =
-                    planningAssessment.temporalAssessment();
+            return fromTemporal(
+                    assessment,
+                    planningAssessment.temporalAssessment()
+            );
+        }
+
+        public static SequenceResponse from(
+
+                ShipmentTransportationOpportunityAssessment
+                        .SequenceAssessment assessment,
+
+                com.charron.api.planning.domain
+                        .ShipmentSequenceRoadTemporalAssessment
+                        roadAssessment
+
+        ) {
+
+            Objects.requireNonNull(assessment);
+            Objects.requireNonNull(roadAssessment);
+
+            if (!assessment.operationalContext()
+                    .sequence()
+                    .equals(roadAssessment.sequence())) {
+
+                throw new IllegalArgumentException(
+                        "Road temporal assessment must belong "
+                                + "to the transportation sequence"
+                );
+            }
+
+            return fromTemporal(
+                    assessment,
+                    roadAssessment.refinedAssessment()
+            );
+        }
+
+        private static SequenceResponse fromTemporal(
+
+                ShipmentTransportationOpportunityAssessment
+                        .SequenceAssessment assessment,
+
+                TemporalPlanningRangeAssessment temporal
+
+        ) {
 
             var request =
                     temporal.request();
