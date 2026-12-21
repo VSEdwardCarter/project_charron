@@ -65,6 +65,7 @@ export type Section =
     | 'movements'
     | 'dispatch'
     | 'operations'
+    | 'freight-intelligence'
 
 export interface NavigationItem {
     id: Section
@@ -140,7 +141,11 @@ export const navigationGroups: NavigationGroup[] = [
     {
         label: 'Business Intelligence',
         items: [
-            { id: 'operations', label: 'Demand Analysis' }
+            { id: 'operations', label: 'Demand Analysis' },
+            {
+                id: 'freight-intelligence',
+                label: 'Freight Market Intelligence'
+            }
         ]
     },
     {
@@ -200,6 +205,7 @@ export const titles: Record<Section, string> = {
     movements: 'Movements',
     dispatch: 'Dispatch',
     operations: 'Demand Analysis',
+    'freight-intelligence': 'Freight Market Intelligence',
 }
 
 export const descriptions: Record<Section, string> = {
@@ -234,4 +240,6 @@ export const descriptions: Record<Section, string> = {
     movements: 'Prepare movements, assign equipment, and manage loading and manifests.',
     dispatch: 'Review readiness, authorize dispatch, and manage movement execution.',
     operations: 'Analyze geographic demand and operational opportunities.',
+    'freight-intelligence':
+        'Explore seasonal freight, directional balances, market conditions and international gateways.',
 }

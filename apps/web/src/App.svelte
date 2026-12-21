@@ -884,7 +884,8 @@
                      activeSection === 'locations' ||
                      activeSection === 'movements' ||
                      activeSection === 'dispatch' ||
-                     activeSection === 'operations'
+                     activeSection === 'operations' ||
+                     activeSection === 'freight-intelligence'
                     ? 'mx-auto w-full max-w-none'
                     : 'mx-auto max-w-6xl'}
       >
@@ -1189,6 +1190,21 @@
           {:else if activeSection === 'dispatch'}
             {#key sandbox?.sessionId ?? organization?.id}
               <MovementsPage dispatchMode={true} />
+            {/key}
+
+          {:else if activeSection === 'freight-intelligence'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              {#await import('./features/intelligence/FreightIntelligencePage.svelte')}
+                <p role="status" class="text-content-secondary">
+                  Loading Freight Market Intelligence…
+                </p>
+              {:then module}
+                <module.default />
+              {:catch}
+                <p role="alert" class="text-sm text-red-300">
+                  Unable to load Freight Market Intelligence.
+                </p>
+              {/await}
             {/key}
 
           {:else if activeSection === 'operations'}

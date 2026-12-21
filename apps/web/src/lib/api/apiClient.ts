@@ -141,12 +141,17 @@ export class ApiClient {
             method === 'GET' &&
             /^\/api\/spatial-demand(?:\?|$)/.test(path)
 
+        const freightIntelligenceRequest =
+            method === 'GET' &&
+            /^\/api\/intelligence\/freight\/(publication|seasonal|directional|market-pressure|gateways)$/.test(path)
+
         const transportManagementRequest =
             /^\/api\/(locations|shipments|geographic-compatibility-policy|handling-duration-profile|travel-estimation-policy|commercial)(?:\/|$|\?)/.test(path)
 
         const operationalRequest =
             syntheticPopulationRequest ||
             spatialDemandRequest ||
+            freightIntelligenceRequest ||
             transportManagementRequest ||
             /^\/api\/(equipment|cargo|movements|loading-plans|loading|vehicles)(?:\/|$|\?)/.test(path)
 
@@ -176,7 +181,9 @@ export class ApiClient {
         }
 
         if (
-            (spatialDemandRequest || transportManagementRequest) &&
+            (spatialDemandRequest ||
+                freightIntelligenceRequest ||
+                transportManagementRequest) &&
             !context
         ) {
 
@@ -188,7 +195,7 @@ export class ApiClient {
         }
 
         const operationalPath =
-            spatialDemandRequest &&
+            (spatialDemandRequest || freightIntelligenceRequest) &&
             context?.mode !== 'SANDBOX'
                 ? `/operations${path.slice(4)}`
                 : path.slice(4)
