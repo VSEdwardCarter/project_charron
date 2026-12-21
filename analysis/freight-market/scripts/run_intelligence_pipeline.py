@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from intelligence_recipe import DEFAULT_RECIPE
+
 from validate_intelligence_release import (
     ASSESSMENTS,
     MODEL_VERSION,
@@ -28,16 +30,16 @@ from validate_intelligence_release import (
 )
 
 
-PIPELINE_VERSION = "1.0.0"
+PIPELINE_VERSION = "1.0.1"
 
-RECIPE = "freight-intelligence-2023-2025"
+RECIPE = DEFAULT_RECIPE.name
 
-RECENT_START_YEAR = 2023
-BASELINE_END_YEAR = 2025
-PRICE_REFERENCE_YEAR = 2023
+RECENT_START_YEAR = DEFAULT_RECIPE.recent_start_year
+BASELINE_END_YEAR = DEFAULT_RECIPE.baseline_end_year
+PRICE_REFERENCE_YEAR = DEFAULT_RECIPE.price_reference_year
 
-THROUGH_YEAR = 2026
-THROUGH_MONTH = 11
+THROUGH_YEAR = DEFAULT_RECIPE.market_through_year
+THROUGH_MONTH = DEFAULT_RECIPE.market_through_month
 
 
 @dataclass(frozen=True)
@@ -882,6 +884,8 @@ def run_locked_pipeline(
     report = {
         "pipeline_version": PIPELINE_VERSION,
         "recipe": RECIPE,
+        "recipe_fingerprint": DEFAULT_RECIPE.fingerprint(),
+        "recipe_configuration": DEFAULT_RECIPE.snapshot(),
         "catalog_id": catalog_id,
         "started_at": utc_now(),
         "status": "RUNNING",

@@ -13,22 +13,24 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
+from intelligence_recipe import DEFAULT_RECIPE
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
-RELEASE_CONTRACT_VERSION = "1.0.0"
-VALIDATOR_VERSION = "1.0.0"
+RELEASE_CONTRACT_VERSION = "1.1.0"
+VALIDATOR_VERSION = "1.0.1"
 
 MODEL_VERSION = "1.1.0"
 
-RECENT_START_YEAR = 2023
-BASELINE_END_YEAR = 2025
+RECENT_START_YEAR = DEFAULT_RECIPE.recent_start_year
+BASELINE_END_YEAR = DEFAULT_RECIPE.baseline_end_year
 
 EXPECTED_PRODUCTS = 79
 
 ASSESSMENTS = {
     "agricultural_volume": (
-        "recent-2023-2025-v1.0.0",
+        DEFAULT_RECIPE.assessment_version("agricultural_volume"),
         """
         annual_volume_coverage
         monthly_commodity_volume
@@ -38,7 +40,7 @@ ASSESSMENTS = {
         """,
     ),
     "agricultural_rates": (
-        "v1.0.0",
+        DEFAULT_RECIPE.assessment_version("agricultural_rates"),
         """
         weekly_rate_observations
         monthly_corridor_rates
@@ -47,7 +49,7 @@ ASSESSMENTS = {
         """,
     ),
     "structural_freight": (
-        "v1.0.0",
+        DEFAULT_RECIPE.assessment_version("structural_freight"),
         """
         state_commodity_flows
         national_commodity_flows
@@ -57,7 +59,7 @@ ASSESSMENTS = {
         """,
     ),
     "international_gateways": (
-        "v1.0.0",
+        DEFAULT_RECIPE.assessment_version("international_gateways"),
         """
         international_gateway_flows
         international_mode_totals
@@ -67,7 +69,7 @@ ASSESSMENTS = {
         """,
     ),
     "cross_border": (
-        "recent-2023-2025-v1.0.0",
+        DEFAULT_RECIPE.assessment_version("cross_border"),
         """
         monthly_port_crossings
         monthly_border_crossings
@@ -83,7 +85,7 @@ ASSESSMENTS = {
         """,
     ),
     "market_indicators": (
-        "reference-2023-v1.0.0",
+        DEFAULT_RECIPE.assessment_version("market_indicators"),
         """
         market_indicator_observations
         annual_indicator_summaries
@@ -93,7 +95,7 @@ ASSESSMENTS = {
         """,
     ),
     "agricultural_evidence": (
-        "recent-2023-2025-v1.0.1",
+        DEFAULT_RECIPE.assessment_version("agricultural_evidence"),
         """
         agricultural_geography_crosswalk
         regional_seasonal_calendar
@@ -104,7 +106,7 @@ ASSESSMENTS = {
         """,
     ),
     "cross_border_agriculture": (
-        "recent-2023-2025-v1.0.0",
+        DEFAULT_RECIPE.assessment_version("cross_border_agriculture"),
         """
         agricultural_gateway_crosswalk
         monthly_district_commodity_volume
@@ -116,7 +118,7 @@ ASSESSMENTS = {
         """,
     ),
     "directional_freight": (
-        "v1.0.0",
+        DEFAULT_RECIPE.assessment_version("directional_freight"),
         """
         corridor_commodity_directions
         annual_corridor_balance
@@ -126,7 +128,7 @@ ASSESSMENTS = {
         """,
     ),
     "market_pressure": (
-        "recent-2023-2025-through-2026-11-v1.0.0",
+        DEFAULT_RECIPE.assessment_version("market_pressure"),
         """
         matched_corridor_price_changes
         matched_origin_price_changes
@@ -145,7 +147,7 @@ ASSESSMENTS = {
         """,
     ),
     "seasonal_reliability": (
-        "recent-2023-2025-v1.0.0",
+        DEFAULT_RECIPE.assessment_version("seasonal_reliability"),
         """
         regional_monthly_reporting
         regional_annual_coverage
@@ -560,7 +562,7 @@ class IntelligenceReleaseValidator:
         )
 
         require(
-            catalog["analytical_start_year"] == 2020,
+            catalog["analytical_start_year"] == DEFAULT_RECIPE.historical_start_year,
             "Unexpected historical start year.",
         )
 
@@ -1315,8 +1317,8 @@ class IntelligenceReleaseValidator:
         ]["manifest"]["parameters"]
 
         require(
-            pressure["through_year"] == 2026
-            and pressure["through_month"] == 11,
+            pressure["through_year"] == DEFAULT_RECIPE.market_through_year
+            and pressure["through_month"] == DEFAULT_RECIPE.market_through_month,
             "Unexpected market pressure cutoff.",
         )
 
@@ -1325,13 +1327,38 @@ class IntelligenceReleaseValidator:
         ]["manifest"]["parameters"]
 
         require(
-            structural["reference_dataset"] == "FAF5"
-            and structural["benchmark_dataset"] == "FAF6"
-            and structural["benchmark_year"] == 2022
-            and structural["recent_start_year"] == 2023
-            and structural["recent_end_year"] == 2024,
+            structural["reference_dataset"] == DEFAULT_RECIPE.structural_reference_dataset
+            and structural["benchmark_dataset"] == DEFAULT_RECIPE.structural_benchmark_dataset
+            and structural["benchmark_year"] == DEFAULT_RECIPE.structural_benchmark_year
+            and structural["recent_start_year"] == DEFAULT_RECIPE.structural_recent_start_year
+            and structural["recent_end_year"] == DEFAULT_RECIPE.structural_recent_end_year,
             "Structural comparison contract mismatch.",
         )
+
+        indicators = self.assessment_manifests[
+            "market_indicators"
+        ]["manifest"]
+
+        require(
+            indicators["price_reference_year"]
+            == DEFAULT_RECIPE.price_reference_year,
+            "Price reference year mismatch.",
+        )
+
+        for assessment in [
+            "agricultural_evidence",
+            "seasonal_reliability",
+        ]:
+
+            parameters = self.assessment_manifests[
+                assessment
+            ]["manifest"]["parameters"]
+
+            require(
+                parameters["minimum_baseline_years"]
+                == DEFAULT_RECIPE.minimum_baseline_years,
+                f"Minimum baseline year mismatch: {assessment}",
+            )
 
         self.passed(
             "Compatible baseline and reporting periods"
@@ -1837,7 +1864,7 @@ class IntelligenceReleaseValidator:
             (region, year, month)
             for region in regions
             for year in range(
-                2020,
+                DEFAULT_RECIPE.historical_start_year,
                 BASELINE_END_YEAR + 1,
             )
             for month in range(1, 13)
@@ -1974,6 +2001,11 @@ class IntelligenceReleaseValidator:
             / "validate_intelligence_release.py"
         )
 
+        paths.append(
+            Path("scripts")
+            / "intelligence_recipe.py"
+        )
+
         for path in paths:
 
             self.registry.register(
@@ -2028,6 +2060,10 @@ class IntelligenceReleaseValidator:
             "validator_version": VALIDATOR_VERSION,
             "catalog_id": self.catalog_id,
             "model_version": MODEL_VERSION,
+            "recipe": {
+                "fingerprint": DEFAULT_RECIPE.fingerprint(),
+                **DEFAULT_RECIPE.snapshot(),
+            },
             "status": "PASS",
             "baseline": {
                 "start_year": RECENT_START_YEAR,
