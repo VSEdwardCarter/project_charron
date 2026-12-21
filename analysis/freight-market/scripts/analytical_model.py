@@ -4,7 +4,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 
-MODEL_VERSION = "1.0.0"
+MODEL_VERSION = "1.1.0"
 
 
 def required(name, data_type):
@@ -153,13 +153,14 @@ DIM_INDICATOR = dimension(
 
 FACT_AGRICULTURAL_VOLUME = fact(
     "fact_agricultural_volume",
-    "One reported daily origin-district commodity observation",
+    "One reported daily origin-district commodity observation by marketing season",
     [
         required("observation_date", DATE),
         required("week_ending_date", DATE),
         required("origin_geography_id", STRING),
         required("commodity_id", STRING),
         required("transportation_mode", STRING),
+        required("source_marketing_season", INTEGER),
         optional("source_volume_tenkunits", DOUBLE),
     ],
 )

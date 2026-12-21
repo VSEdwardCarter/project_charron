@@ -282,6 +282,26 @@ def normalize_volume(
         "SOURCE_REPORTING_YEAR_DIFFERS",
     )
 
+    marketing_seasons = pd.to_numeric(
+        df["season"],
+        errors="raise",
+    )
+
+    invalid_seasons = (
+        marketing_seasons.isna()
+        | ~marketing_seasons.between(1, 9999)
+        | marketing_seasons.mod(1).ne(0)
+    )
+
+    if invalid_seasons.any():
+
+        raise RuntimeError(
+            f"Invalid source marketing seasons: "
+            f"{int(invalid_seasons.sum()):,}"
+        )
+
+    marketing_seasons = marketing_seasons.astype("int32")
+
     duplicate_keys = df.duplicated(
         subset=[
             "date",
@@ -290,6 +310,7 @@ def normalize_volume(
             "district",
             "commodity",
             "mode",
+            "season",
         ],
         keep=False,
     )
@@ -306,6 +327,7 @@ def normalize_volume(
         "origin_geography_id": origin_ids,
         "commodity_id": commodities,
         "transportation_mode": df["mode"],
+        "source_marketing_season": marketing_seasons,
         "source_volume_tenkunits": values,
         **lineage(
             path,
