@@ -1,8 +1,13 @@
 import argparse
+import json
+
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from intelligence_recipe import DEFAULT_RECIPE
 
 from assess_agricultural_evidence import (
     checksum,
@@ -13,18 +18,16 @@ from assess_agricultural_evidence import (
 
 ROOT = Path(__file__).resolve().parents[1]
 
-METHODOLOGY_VERSION = "1.0.0"
+METHODOLOGY_VERSION = DEFAULT_RECIPE.methodology(
+    "market_pressure"
+)
 
-BASELINE_START = 2023
-BASELINE_END = 2025
 
 MINIMUM_RATE_RECORDS = 2
 MINIMUM_USABLE_WEEKS = 2
 MINIMUM_MATCHED_CORRIDORS = 20
 MINIMUM_ASSOCIATION_MONTHS = 12
 
-THROUGH_YEAR = 2026
-THROUGH_MONTH = 11
 
 PERIOD_KEYS = ["year", "month"]
 
@@ -42,28 +45,46 @@ ORIGIN_KEYS = [
     "transportation_mode",
 ]
 
-INPUTS = {
-    "rates": (
-        "agricultural_rates/v1.0.0/"
-        "monthly_corridor_rates.parquet"
-    ),
-    "availability": (
-        "agricultural_rates/v1.0.0/"
-        "monthly_origin_availability.parquet"
-    ),
-    "volume": (
-        "agricultural_volume/recent-2023-2025-v1.0.0/"
-        "monthly_regional_volume.parquet"
-    ),
-    "indicators": (
-        "market_indicators/reference-2023-v1.0.0/"
-        "market_indicator_observations.parquet"
-    ),
-    "border": (
-        "cross_border/recent-2023-2025-v1.0.0/"
-        "monthly_port_crossings.parquet"
-    ),
-}
+def input_paths(recipe):
+
+    rates = recipe.assessment_version(
+        "agricultural_rates"
+    )
+
+    volume = recipe.assessment_version(
+        "agricultural_volume"
+    )
+
+    indicators = recipe.assessment_version(
+        "market_indicators"
+    )
+
+    border = recipe.assessment_version(
+        "cross_border"
+    )
+
+    return {
+        "rates": (
+            f"agricultural_rates/{rates}/"
+            "monthly_corridor_rates.parquet"
+        ),
+        "availability": (
+            f"agricultural_rates/{rates}/"
+            "monthly_origin_availability.parquet"
+        ),
+        "volume": (
+            f"agricultural_volume/{volume}/"
+            "monthly_regional_volume.parquet"
+        ),
+        "indicators": (
+            f"market_indicators/{indicators}/"
+            "market_indicator_observations.parquet"
+        ),
+        "border": (
+            f"cross_border/{border}/"
+            "monthly_port_crossings.parquet"
+        ),
+    }
 
 SERIES_NAMES = {
     "EMD_EPD2D_PTE_NUS_DPG":
@@ -109,7 +130,7 @@ SERIES_NAMES = {
 # ============================================================
 
 
-def load_inputs(catalog_id):
+def load_inputs(catalog_id, *, recipe=DEFAULT_RECIPE):
 
     base = (
         ROOT
@@ -121,7 +142,7 @@ def load_inputs(catalog_id):
     inputs = {}
     dependencies = []
 
-    for name, relative in INPUTS.items():
+    for name, relative in input_paths(recipe).items():
 
         path = base / relative
 
@@ -181,7 +202,7 @@ def validate_unique(table, keys, name):
         )
 
 
-def prepare_periods(table):
+def prepare_periods(table, *, recipe=DEFAULT_RECIPE):
 
     table = table.copy()
 
@@ -212,13 +233,13 @@ def prepare_periods(table):
     )
 
     maximum = (
-        THROUGH_YEAR * 12
-        + THROUGH_MONTH
+        recipe.market_through_year * 12
+        + recipe.market_through_month
         - 1
     )
 
     return table.loc[
-        table["year"].ge(BASELINE_START)
+        table["year"].ge(recipe.recent_start_year)
         & table["period"].le(maximum)
     ].copy()
 
@@ -278,7 +299,7 @@ def match_previous_year(table, keys, fields):
 # ============================================================
 
 
-def prepare_rates(table):
+def prepare_rates(table, *, recipe=DEFAULT_RECIPE):
 
     require_fields(
         table,
@@ -293,7 +314,7 @@ def prepare_rates(table):
         "Agricultural rates",
     )
 
-    table = prepare_periods(table)
+    table = prepare_periods(table, recipe=recipe)
 
     return table.loc[
         table["median_rpm"].gt(0)
@@ -474,14 +495,14 @@ def build_threshold_sensitivity(rates):
 # ============================================================
 
 
-def build_common_cohort(rates):
+def build_common_cohort(rates, *, recipe=DEFAULT_RECIPE):
 
     eligible = rates.loc[
         rates["year"].between(
-            BASELINE_END - 1,
-            THROUGH_YEAR,
+            recipe.market_through_year - 2,
+            recipe.market_through_year,
         )
-        & rates["month"].le(THROUGH_MONTH)
+        & rates["month"].le(recipe.market_through_month)
         & rates["valid_rpm_records"].ge(
             MINIMUM_RATE_RECORDS
         )
@@ -497,9 +518,9 @@ def build_common_cohort(rates):
     )
 
     years = [
-        THROUGH_YEAR - 2,
-        THROUGH_YEAR - 1,
-        THROUGH_YEAR,
+        recipe.market_through_year - 2,
+        recipe.market_through_year - 1,
+        recipe.market_through_year,
     ]
 
     cohort = eligible.pivot(
@@ -571,7 +592,7 @@ def build_common_cohort(rates):
     # Preserve months without a qualifying common cohort.
 
     calendar = pd.DataFrame({
-        "month": range(1, THROUGH_MONTH + 1)
+        "month": range(1, recipe.market_through_month + 1)
     })
 
     summary = calendar.merge(
@@ -606,9 +627,9 @@ def build_common_cohort(rates):
 # ============================================================
 
 
-def build_availability(table):
+def build_availability(table, *, recipe=DEFAULT_RECIPE):
 
-    table = prepare_periods(table)
+    table = prepare_periods(table, recipe=recipe)
 
     usable = table.loc[
         table["usable_weeks"].ge(
@@ -775,9 +796,9 @@ def build_direct_evidence(origin_rates, availability):
 # ============================================================
 
 
-def build_demand(table):
+def build_demand(table, *, recipe=DEFAULT_RECIPE):
 
-    table = prepare_periods(table)
+    table = prepare_periods(table, recipe=recipe)
 
     regional = table.loc[
         table["scope"].eq("region")
@@ -824,9 +845,9 @@ def build_demand(table):
 # ============================================================
 
 
-def build_market_indicators(table):
+def build_market_indicators(table, *, recipe=DEFAULT_RECIPE):
 
-    table = prepare_periods(table)
+    table = prepare_periods(table, recipe=recipe)
 
     selected = table.loc[
         table["source_series_id"].isin(SERIES_NAMES)
@@ -877,9 +898,9 @@ def build_market_indicators(table):
 # ============================================================
 
 
-def build_border_activity(table):
+def build_border_activity(table, *, recipe=DEFAULT_RECIPE):
 
-    table = prepare_periods(table)
+    table = prepare_periods(table, recipe=recipe)
 
     ports = table.loc[
         table["valid_observation"].eq(True)
@@ -940,13 +961,13 @@ def build_border_activity(table):
 # ============================================================
 
 
-def build_panel(tables):
+def build_panel(tables, *, recipe=DEFAULT_RECIPE):
 
-    first_period = (BASELINE_START + 1) * 12
+    first_period = (recipe.recent_start_year + 1) * 12
 
     last_period = (
-        THROUGH_YEAR * 12
-        + THROUGH_MONTH
+        recipe.market_through_year * 12
+        + recipe.market_through_month
         - 1
     )
 
@@ -980,7 +1001,7 @@ def build_panel(tables):
     )
 
     panel["assessment_period"] = np.where(
-        panel["year"].le(BASELINE_END),
+        panel["year"].le(recipe.baseline_end_year),
         "recent_baseline",
         "current_monitoring",
     )
@@ -999,12 +1020,7 @@ def build_panel(tables):
 # ============================================================
 
 
-def calculate_association(
-    panel,
-    target,
-    feature,
-    lag,
-):
+def calculate_association(panel, target, feature, lag, *, recipe=DEFAULT_RECIPE):
 
     response = panel[
         ["period", target, "matched_corridors"]
@@ -1060,8 +1076,8 @@ def calculate_association(
         "qualified": qualified,
         "pearson": pearson,
         "spearman": spearman,
-        "baseline_start_year": BASELINE_START,
-        "baseline_end_year": BASELINE_END,
+        "baseline_start_year": recipe.recent_start_year,
+        "baseline_end_year": recipe.baseline_end_year,
         "first_response_period": (
             int(paired["period"].min())
             if count else None
@@ -1073,12 +1089,12 @@ def calculate_association(
     }
 
 
-def build_associations(panel):
+def build_associations(panel, *, recipe=DEFAULT_RECIPE):
 
     baseline = panel.loc[
         panel["year"].between(
-            BASELINE_START + 1,
-            BASELINE_END,
+            recipe.recent_start_year + 1,
+            recipe.baseline_end_year,
         )
     ].copy()
 
@@ -1114,7 +1130,7 @@ def build_associations(panel):
                         baseline,
                         target,
                         feature,
-                        lag,
+                        lag, recipe=recipe,
                     )
                 )
 
@@ -1369,24 +1385,105 @@ def main():
         required=True,
     )
 
+    parser.add_argument(
+        "--through-year",
+        type=int,
+        default=DEFAULT_RECIPE.market_through_year,
+    )
+
+    parser.add_argument(
+        "--through-month",
+        type=int,
+        default=DEFAULT_RECIPE.market_through_month,
+    )
+
+    parser.add_argument(
+        "--verify-existing",
+        action="store_true",
+        help=(
+            "Recompute and compare an existing "
+            "assessment without writing products."
+        ),
+    )
+
     args = parser.parse_args()
+
+    try:
+
+        recipe = replace(
+            DEFAULT_RECIPE,
+            market_through_year=args.through_year,
+            market_through_month=args.through_month,
+        )
+
+    except ValueError as error:
+
+        parser.error(str(error))
+
+    if recipe.market_through_year <= recipe.baseline_end_year:
+
+        parser.error(
+            "Market monitoring must extend beyond "
+            "the completed seasonal baseline."
+        )
+
+    output = (
+        ROOT
+        / "results"
+        / "assessments"
+        / args.catalog_id
+        / "market_pressure"
+        / recipe.assessment_version("market_pressure")
+    )
+
+    if args.verify_existing:
+
+        if not output.is_dir():
+
+            raise FileNotFoundError(
+                f"Existing assessment not found: {output}"
+            )
+
+    elif output.exists():
+
+        raise FileExistsError(
+            f"Refusing to overwrite assessment: {output}"
+        )
 
     print("===== FREIGHT MARKET PRESSURE INTELLIGENCE =====")
     print(f"Methodology: {METHODOLOGY_VERSION}")
     print(f"Catalog: {args.catalog_id}")
-    print(f"Baseline: {BASELINE_START}-{BASELINE_END}")
+    print(f"Baseline: {recipe.recent_start_year}-{recipe.baseline_end_year}")
     print(
         f"Monitoring through: "
-        f"{THROUGH_YEAR}-{THROUGH_MONTH:02d}"
+        f"{recipe.market_through_year}-{recipe.market_through_month:02d}"
     )
 
     print("\n===== LOAD ANALYTICAL INPUTS =====")
 
-    inputs, dependencies = load_inputs(args.catalog_id)
+    inputs, dependencies = load_inputs(args.catalog_id, recipe=recipe)
+
+    cutoff_observed = inputs["rates"].loc[
+        inputs["rates"]["year"].eq(
+            recipe.market_through_year
+        )
+        & inputs["rates"]["month"].eq(
+            recipe.market_through_month
+        )
+        & inputs["rates"]["valid_rpm_records"].gt(0)
+    ]
+
+    if cutoff_observed.empty:
+
+        raise RuntimeError(
+            "No valid corridor rate observations "
+            f"at the requested reporting cutoff: "
+            f"{recipe.market_cutoff}"
+        )
 
     print("\n===== BUILD MATCHED RATE OBSERVATIONS =====")
 
-    rates = prepare_rates(inputs["rates"])
+    rates = prepare_rates(inputs["rates"], recipe=recipe)
 
     matched_rates = match_rates(
         rates,
@@ -1410,7 +1507,7 @@ def main():
     print("\n===== BUILD COMMON CORRIDOR COHORT =====")
 
     cohort, cohort_summary = build_common_cohort(
-        rates
+        rates, recipe=recipe
     )
 
     print(f"Common corridor-month groups: {len(cohort):,}")
@@ -1418,7 +1515,7 @@ def main():
     print("\n===== BUILD AVAILABILITY COMPARISONS =====")
 
     availability, monthly_availability = (
-        build_availability(inputs["availability"])
+        build_availability(inputs["availability"], recipe=recipe)
     )
 
     print("\n===== BUILD DIRECT MARKET EVIDENCE =====")
@@ -1433,19 +1530,19 @@ def main():
     print("\n===== BUILD AGRICULTURAL DEMAND =====")
 
     demand, monthly_demand = build_demand(
-        inputs["volume"]
+        inputs["volume"], recipe=recipe
     )
 
     print("\n===== BUILD MARKET INDICATOR COMPARISONS =====")
 
     market, monthly_market = build_market_indicators(
-        inputs["indicators"]
+        inputs["indicators"], recipe=recipe
     )
 
     print("\n===== BUILD BORDER ACTIVITY COMPARISONS =====")
 
     border, monthly_border = build_border_activity(
-        inputs["border"]
+        inputs["border"], recipe=recipe
     )
 
     print("\n===== BUILD INTEGRATED MONTHLY PANEL =====")
@@ -1457,11 +1554,11 @@ def main():
         monthly_demand,
         monthly_market,
         monthly_border,
-    ])
+    ], recipe=recipe)
 
     print("\n===== BUILD MARKET ASSOCIATIONS =====")
 
-    associations = build_associations(panel)
+    associations = build_associations(panel, recipe=recipe)
 
     print("\n===== PRODUCT RECONCILIATION =====")
 
@@ -1501,18 +1598,6 @@ def main():
         "market_indicator_associations": associations,
     }
 
-    output = (
-        ROOT
-        / "results"
-        / "assessments"
-        / args.catalog_id
-        / "market_pressure"
-        / (
-            f"recent-{BASELINE_START}-{BASELINE_END}"
-            f"-through-{THROUGH_YEAR}-{THROUGH_MONTH:02d}"
-            f"-v{METHODOLOGY_VERSION}"
-        )
-    )
 
     manifest = {
         "assessment": "market_pressure",
@@ -1520,10 +1605,10 @@ def main():
         "catalog_id": args.catalog_id,
         "dependencies": dependencies,
         "parameters": {
-            "baseline_start_year": BASELINE_START,
-            "baseline_end_year": BASELINE_END,
-            "through_year": THROUGH_YEAR,
-            "through_month": THROUGH_MONTH,
+            "baseline_start_year": recipe.recent_start_year,
+            "baseline_end_year": recipe.baseline_end_year,
+            "through_year": recipe.market_through_year,
+            "through_month": recipe.market_through_month,
             "minimum_rate_records": MINIMUM_RATE_RECORDS,
             "minimum_usable_weeks": MINIMUM_USABLE_WEEKS,
             "minimum_matched_corridors": (
@@ -1606,8 +1691,8 @@ def main():
             "No statistical significance or causal "
             "interpretation is assigned to associations.",
 
-            "December 2026 is excluded because reporting "
-            "is incomplete.",
+            f"Observations after {recipe.market_cutoff} "
+            "are excluded by the selected reporting cutoff.",
 
             "Driver regulations and licensing effects are "
             "not isolated by this assessment.",
@@ -1616,11 +1701,91 @@ def main():
 
     print("\n===== WRITE ANALYTICAL PRODUCTS =====")
 
-    write_products(
-        products,
-        output,
-        manifest,
-    )
+    if args.verify_existing:
+
+        existing = json.loads(
+            (output / "manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+
+        for key in [
+            "catalog_id",
+            "assessment",
+            "methodology_version",
+            "parameters",
+            "methodology",
+            "dependencies",
+        ]:
+
+            if existing[key] != manifest[key]:
+
+                raise RuntimeError(
+                    f"Existing assessment contract mismatch: {key}"
+                )
+
+        inventory = {
+            item["name"]: item
+            for item in existing["products"]
+        }
+
+        if (
+            len(inventory) != len(existing["products"])
+            or set(inventory) != set(products)
+        ):
+
+            raise RuntimeError(
+                "Existing assessment inventory mismatch."
+            )
+
+        for name, table in products.items():
+
+            item = inventory[name]
+
+            if item["file"] != f"{name}.parquet":
+
+                raise RuntimeError(
+                    f"Unexpected product filename: {name}"
+                )
+
+            product_path = output / item["file"]
+
+            if checksum(product_path) != item["sha256"]:
+
+                raise RuntimeError(
+                    f"Existing product checksum mismatch: {name}"
+                )
+
+            previous = read_product(
+                product_path
+            )
+
+            pd.testing.assert_frame_equal(
+                table.reset_index(drop=True),
+                previous.reset_index(drop=True),
+                check_dtype=False,
+                check_exact=True,
+            )
+
+            print(
+                f"PASS | Recomputed product: {name}"
+            )
+
+        print(
+            "PASS | All existing analytical products reproduced"
+        )
+
+        print(
+            "Verification-only mode: no products written."
+        )
+
+    else:
+
+        write_products(
+            products,
+            output,
+            manifest,
+        )
 
     print(f"\nOutput: {output}")
 
