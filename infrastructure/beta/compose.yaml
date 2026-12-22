@@ -72,6 +72,10 @@ services:
       CHARRON_FREIGHT_PUBLICATION_DIRECTORY: "${CHARRON_FREIGHT_PUBLICATION_DIRECTORY:-}"
       CHARRON_FREIGHT_MANIFEST_SHA256: "${CHARRON_FREIGHT_MANIFEST_SHA256:-}"
 
+      # Validated fuel intelligence publication
+      CHARRON_FUEL_PUBLICATION_DIRECTORY: "${CHARRON_FUEL_PUBLICATION_DIRECTORY:-}"
+      CHARRON_FUEL_MANIFEST_SHA256: "${CHARRON_FUEL_MANIFEST_SHA256:-}"
+
       # Self-hosted road routing
       CHARRON_ROUTING_VALHALLA_ENABLED: "${CHARRON_ROUTING_VALHALLA_ENABLED:-true}"
       CHARRON_ROUTING_VALHALLA_ENDPOINT: "http://valhalla:8002/route"
@@ -102,6 +106,13 @@ services:
       - type: bind
         source: ${CHARRON_FREIGHT_HOST_DIRECTORY:-/home/ubuntu/charron-freight-intelligence}
         target: /opt/charron/freight-intelligence
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ${CHARRON_FUEL_HOST_DIRECTORY:-/home/ubuntu/charron-fuel-intelligence}
+        target: /opt/charron/fuel-intelligence
         read_only: true
         bind:
           create_host_path: false
