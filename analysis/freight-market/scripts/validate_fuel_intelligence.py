@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 
 from acquire_fuel_prices import (
     EXPECTED_SERIES,
+    MONTHLY_SERIES,
 )
 
 from analytical_model import (
@@ -21,6 +22,7 @@ from indicator_dimension import indicator_id
 from normalize_fuel_prices import (
     CONTRACT_VERSION,
     DESTINATION,
+    MONTHLY_DESTINATION,
     ROOT,
     build_source_release,
     load_snapshot,
@@ -47,14 +49,29 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def read_release(normalization_id):
+def read_release(
+    normalization_id,
+    *,
+    frequency="weekly",
+):
+
+    require(
+        frequency in {"weekly", "monthly"},
+        "Unsupported validation frequency",
+    )
 
     require(
         re.fullmatch(r"[0-9a-f]{64}", normalization_id),
         "Invalid normalization identifier",
     )
 
-    directory = DESTINATION / normalization_id
+    output = (
+        MONTHLY_DESTINATION
+        if frequency == "monthly"
+        else DESTINATION
+    )
+
+    directory = output / normalization_id
 
     manifest = json.loads(
         (directory / "manifest.json").read_text(
@@ -227,12 +244,26 @@ def validate_relationships(tables):
     return sources, indicators
 
 
-def validate_lineage(manifest, tables, sources, indicators):
+def validate_lineage(
+    manifest,
+    tables,
+    sources,
+    indicators,
+    *,
+    frequency="weekly",
+):
 
     identity = manifest["identity"]
 
     snapshot, source_manifest = load_snapshot(
-        identity["source_snapshot_id"]
+        identity["source_snapshot_id"],
+        frequency=frequency,
+    )
+
+    expected_series = (
+        MONTHLY_SERIES
+        if frequency == "monthly"
+        else EXPECTED_SERIES
     )
 
     require(
@@ -275,6 +306,14 @@ def validate_lineage(manifest, tables, sources, indicators):
 
     from datetime import date
 
+    requested_start = date.fromisoformat(
+        source_manifest["identity"]["requested_start"]
+    )
+
+    requested_end = date.fromisoformat(
+        source_manifest["identity"]["requested_end"]
+    )
+
     facts = tables["fact_fuel_price"]
 
     for row in facts:
@@ -310,18 +349,45 @@ def validate_lineage(manifest, tables, sources, indicators):
 
         raw = pages[filename][index]
 
-        period = date.fromisoformat(raw["period"])
+        if frequency == "monthly":
+
+            require(
+                isinstance(raw["period"], str)
+                and len(raw["period"]) == 7,
+                "Invalid monthly source period",
+            )
+
+            period = date.fromisoformat(
+                raw["period"] + "-01"
+            )
+
+        else:
+
+            period = date.fromisoformat(
+                raw["period"]
+            )
+
+        require(
+            requested_start <= period <= requested_end,
+            "Observation outside requested source coverage",
+        )
+
+        require(
+            raw["process"] == "PTE"
+            and raw["units"] == "$/GAL",
+            "Unexpected source measurement semantics",
+        )
 
         series = raw["series"]
         area = raw["duoarea"]
 
         require(
-            series in EXPECTED_SERIES,
+            series in expected_series,
             "Unexpected fuel series",
         )
 
         require(
-            EXPECTED_SERIES[series]
+            expected_series[series]
             == (raw["product"], area),
             "Source series classification mismatch",
         )
@@ -335,7 +401,7 @@ def validate_lineage(manifest, tables, sources, indicators):
         expected_indicator = indicator_id(
             "EIA",
             series,
-            "weekly",
+            frequency,
         )
 
         price = (
@@ -346,7 +412,7 @@ def validate_lineage(manifest, tables, sources, indicators):
 
         require(
             row["observation_date"] == period
-            and row["frequency"] == "weekly",
+            and row["frequency"] == frequency,
             "Observation period mismatch",
         )
 
@@ -364,7 +430,7 @@ def validate_lineage(manifest, tables, sources, indicators):
 
         require(
             indicator["source_series_id"] == series
-            and indicator["frequency"] == "weekly"
+            and indicator["frequency"] == frequency
             and indicator["unit"] == "usd_per_gallon",
             "Fuel indicator metadata mismatch",
         )
@@ -388,10 +454,19 @@ def validate_lineage(manifest, tables, sources, indicators):
             "Observation source release mismatch",
         )
 
-        require(
-            period.weekday() == 0,
-            "Non-Monday weekly fuel observation",
-        )
+        if frequency == "monthly":
+
+            require(
+                period.day == 1,
+                "Invalid monthly observation alignment",
+            )
+
+        else:
+
+            require(
+                period.weekday() == 0,
+                "Non-Monday weekly fuel observation",
+            )
 
         series_periods[series].add(period)
 
@@ -423,6 +498,29 @@ def validate_lineage(manifest, tables, sources, indicators):
         "Observed series count mismatch",
     )
 
+    if frequency == "monthly":
+
+        expected_months = (
+            (requested_end.year - requested_start.year) * 12
+            + requested_end.month
+            - requested_start.month
+            + 1
+        )
+
+        require(
+            set(series_periods) == set(expected_series),
+            "Monthly release missing required national series",
+        )
+
+        for series, periods in series_periods.items():
+
+            require(
+                len(periods) == expected_months
+                and min(periods) == requested_start
+                and max(periods) == requested_end,
+                f"Incomplete monthly coverage: {series}",
+            )
+
     expected_source["coverage_start"] = min(
         row["observation_date"]
         for row in facts
@@ -448,7 +546,23 @@ def validate_lineage(manifest, tables, sources, indicators):
     return series_periods, missing_prices
 
 
-def validate_continuity(series_periods, require_all_series):
+def validate_continuity(
+    series_periods,
+    require_all_series,
+    *,
+    frequency="weekly",
+):
+
+    require(
+        frequency in {"weekly", "monthly"},
+        "Unsupported continuity frequency",
+    )
+
+    expected_series = (
+        MONTHLY_SERIES
+        if frequency == "monthly"
+        else EXPECTED_SERIES
+    )
 
     missing_periods = 0
 
@@ -470,15 +584,32 @@ def validate_continuity(series_periods, require_all_series):
                     f"{current}"
                 )
 
-            current += timedelta(days=7)
+            if frequency == "monthly":
+
+                if current.month == 12:
+
+                    current = current.replace(
+                        year=current.year + 1,
+                        month=1,
+                    )
+
+                else:
+
+                    current = current.replace(
+                        month=current.month + 1,
+                    )
+
+            else:
+
+                current += timedelta(days=7)
 
     absent_series = sorted(
-        set(EXPECTED_SERIES) - set(series_periods)
+        set(expected_series) - set(series_periods)
     )
 
     require(
         missing_periods == 0,
-        "Missing weekly reporting periods detected",
+        f"Missing {frequency} reporting periods detected",
     )
 
     if require_all_series:
@@ -498,10 +629,16 @@ def validate_continuity(series_periods, require_all_series):
         print(f"  {series}")
 
 
-def validate(normalization_id, require_all_series):
+def validate(
+    normalization_id,
+    require_all_series,
+    *,
+    frequency="weekly",
+):
 
     manifest, tables = read_release(
-        normalization_id
+        normalization_id,
+        frequency=frequency,
     )
 
     sources, indicators = validate_relationships(
@@ -513,11 +650,13 @@ def validate(normalization_id, require_all_series):
         tables,
         sources,
         indicators,
+        frequency=frequency,
     )
 
     validate_continuity(
         periods,
         require_all_series,
+        frequency=frequency,
     )
 
     facts = tables["fact_fuel_price"]
@@ -525,6 +664,7 @@ def validate(normalization_id, require_all_series):
     print("\n===== FUEL INTELLIGENCE VALIDATION SUMMARY =====")
 
     print(f"Normalization ID: {normalization_id}")
+    print(f"Frequency: {frequency}")
     print(f"Observations: {len(facts):,}")
     print(f"Valid prices: {len(facts) - missing_prices:,}")
     print(f"Missing prices: {missing_prices:,}")
@@ -552,11 +692,19 @@ def main():
         action="store_true",
     )
 
+    parser.add_argument(
+        "--frequency",
+        choices=["weekly", "monthly"],
+        default="weekly",
+        help="Reporting frequency; defaults to weekly.",
+    )
+
     args = parser.parse_args()
 
     validate(
         args.normalization_id,
         args.require_all_series,
+        frequency=args.frequency,
     )
 
 

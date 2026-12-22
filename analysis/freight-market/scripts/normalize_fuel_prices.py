@@ -13,6 +13,7 @@ import pyarrow.parquet as pq
 from acquire_fuel_prices import (
     CONTRACT_VERSION as ACQUISITION_VERSION,
     DESTINATION as RAW_SNAPSHOTS,
+    MONTHLY_DESTINATION as MONTHLY_RAW_SNAPSHOTS,
     ENDPOINT,
     validate_observation,
     verify_existing_snapshot,
@@ -49,6 +50,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 DESTINATION = ROOT / "processed" / "fuel-prices"
 
+MONTHLY_DESTINATION = (
+    ROOT / "processed" / "fuel-prices-monthly"
+)
+
 CONTRACT_VERSION = "1.0.0"
 
 STATE_NAMES = {
@@ -82,14 +87,25 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def load_snapshot(snapshot_id):
+def load_snapshot(snapshot_id, *, frequency="weekly"):
+
+    require(
+        frequency in {"weekly", "monthly"},
+        "Unsupported normalization frequency",
+    )
 
     require(
         re.fullmatch(r"[0-9a-f]{64}", snapshot_id),
         "Invalid snapshot identifier",
     )
 
-    snapshot = RAW_SNAPSHOTS / snapshot_id
+    raw_root = (
+        MONTHLY_RAW_SNAPSHOTS
+        if frequency == "monthly"
+        else RAW_SNAPSHOTS
+    )
+
+    snapshot = raw_root / snapshot_id
 
     manifest = json.loads(
         (snapshot / "manifest.json").read_text(
@@ -107,7 +123,7 @@ def load_snapshot(snapshot_id):
     require(
         identity["source"] == "EIA"
         and identity["endpoint"] == ENDPOINT
-        and identity["frequency"] == "weekly",
+        and identity["frequency"] == frequency,
         "Unsupported fuel source identity",
     )
 
@@ -129,7 +145,8 @@ def build_source_release(snapshot, manifest):
     selection = {
         "source_name": "EIA",
         "dataset_name": (
-            "Weekly Retail Gasoline and Diesel Prices"
+            manifest["identity"]["frequency"].capitalize()
+            + " Retail Gasoline and Diesel Prices"
         ),
         "source_version": None,
         "source_uri": ENDPOINT,
@@ -216,6 +233,13 @@ def normalize_observations(
 
     identity = manifest["identity"]
 
+    frequency = identity["frequency"]
+
+    require(
+        frequency in {"weekly", "monthly"},
+        "Unsupported source observation frequency",
+    )
+
     start = date.fromisoformat(
         identity["requested_start"]
     )
@@ -262,6 +286,7 @@ def normalize_observations(
                     row,
                     start,
                     end,
+                    frequency=frequency,
                 )
             )
 
@@ -316,7 +341,7 @@ def normalize_observations(
                 description=description,
                 measurement_type="fuel_price",
                 unit="usd_per_gallon",
-                frequency="weekly",
+                frequency=frequency,
                 seasonally_adjusted=False,
                 aggregation_rule="nonadditive",
             )
@@ -338,12 +363,12 @@ def normalize_observations(
 
             records.append({
                 "observation_date": period,
-                "frequency": "weekly",
+                "frequency": frequency,
                 "geography_id": region_id,
                 "indicator_id": indicator_id(
                     "EIA",
                     series,
-                    "weekly",
+                    frequency,
                 ),
                 "price_usd_per_gallon": value,
                 "source_release_id":
@@ -472,9 +497,12 @@ def validate_release(directory, identity, tables):
         )
 
 
-def normalize(snapshot_id):
+def normalize(snapshot_id, *, frequency="weekly"):
 
-    snapshot, manifest = load_snapshot(snapshot_id)
+    snapshot, manifest = load_snapshot(
+        snapshot_id,
+        frequency=frequency,
+    )
 
     source = build_source_release(
         snapshot,
@@ -537,12 +565,18 @@ def normalize(snapshot_id):
 
     normalization_id = fingerprint(identity)
 
-    DESTINATION.mkdir(
+    output = (
+        MONTHLY_DESTINATION
+        if frequency == "monthly"
+        else DESTINATION
+    )
+
+    output.mkdir(
         parents=True,
         exist_ok=True,
     )
 
-    destination = DESTINATION / normalization_id
+    destination = output / normalization_id
 
     if destination.exists():
 
@@ -558,7 +592,7 @@ def normalize(snapshot_id):
 
         with tempfile.TemporaryDirectory(
             prefix=".fuel-normalization-",
-            dir=DESTINATION,
+            dir=output,
         ) as temporary:
 
             staging = Path(temporary) / "release"
@@ -638,9 +672,19 @@ def main():
         required=True,
     )
 
+    parser.add_argument(
+        "--frequency",
+        choices=["weekly", "monthly"],
+        default="weekly",
+        help="Reporting frequency; defaults to weekly.",
+    )
+
     args = parser.parse_args()
 
-    normalize(args.snapshot_id)
+    normalize(
+        args.snapshot_id,
+        frequency=args.frequency,
+    )
 
 
 if __name__ == "__main__":

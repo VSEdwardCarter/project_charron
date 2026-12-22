@@ -15,6 +15,10 @@ from source_catalog import checksum, fingerprint
 ROOT = Path(__file__).resolve().parents[1]
 DESTINATION = ROOT / "raw" / "eia" / "fuel-prices"
 
+MONTHLY_DESTINATION = (
+    ROOT / "raw" / "eia" / "fuel-prices-monthly"
+)
+
 ENDPOINT = "https://api.eia.gov/v2/petroleum/pri/gnd/data/"
 
 CONTRACT_VERSION = "1.0.0"
@@ -66,6 +70,13 @@ EXPECTED_SERIES.update({
 })
 
 
+MONTHLY_SERIES = {
+    series: definition
+    for series, definition in EXPECTED_SERIES.items()
+    if definition[1] == "NUS"
+}
+
+
 def require(condition, message):
 
     if not condition:
@@ -90,15 +101,35 @@ def write_json(path, value):
     )
 
 
-def request_page(session, key, start, end, offset):
+def request_page(
+    session,
+    key,
+    start,
+    end,
+    offset,
+    *,
+    frequency="weekly",
+):
+
+    require(
+        frequency in {"weekly", "monthly"},
+        "Unsupported EIA acquisition frequency",
+    )
 
     params = {
         "api_key": key,
-        "frequency": "weekly",
+        "frequency": frequency,
         "data[0]": "value",
-        "facets[product][]": ["EPD2D", "EPMR"],
-        "start": start.isoformat(),
-        "end": end.isoformat(),
+        "start": (
+            start.strftime("%Y-%m")
+            if frequency == "monthly"
+            else start.isoformat()
+        ),
+        "end": (
+            end.strftime("%Y-%m")
+            if frequency == "monthly"
+            else end.isoformat()
+        ),
         "sort[0][column]": "period",
         "sort[0][direction]": "asc",
         "sort[1][column]": "series",
@@ -106,6 +137,19 @@ def request_page(session, key, start, end, offset):
         "offset": offset,
         "length": PAGE_SIZE,
     }
+
+    if frequency == "monthly":
+
+        params["facets[series][]"] = sorted(
+            MONTHLY_SERIES
+        )
+
+    else:
+
+        params["facets[product][]"] = [
+            "EPD2D",
+            "EPMR",
+        ]
 
     try:
 
@@ -145,7 +189,7 @@ def request_page(session, key, start, end, offset):
     )
 
     require(
-        response.get("frequency") == "weekly",
+        response.get("frequency") == frequency,
         "Unexpected EIA reporting frequency",
     )
 
@@ -162,7 +206,18 @@ def request_page(session, key, start, end, offset):
     return total, rows
 
 
-def validate_observation(row, start, end):
+def validate_observation(
+    row,
+    start,
+    end,
+    *,
+    frequency="weekly",
+):
+
+    require(
+        frequency in {"weekly", "monthly"},
+        "Unsupported EIA observation frequency",
+    )
 
     require(
         isinstance(row, dict),
@@ -187,7 +242,11 @@ def validate_observation(row, start, end):
     series = row["series"]
 
     require(
-        series in EXPECTED_SERIES,
+        series in (
+            MONTHLY_SERIES
+            if frequency == "monthly"
+            else EXPECTED_SERIES
+        ),
         "Unexpected fuel price series",
     )
 
@@ -215,7 +274,23 @@ def validate_observation(row, start, end):
 
     try:
 
-        period = date.fromisoformat(row["period"])
+        raw_period = row["period"]
+
+        if frequency == "monthly":
+
+            require(
+                isinstance(raw_period, str)
+                and len(raw_period) == 7,
+                "Invalid monthly EIA observation period",
+            )
+
+            period = date.fromisoformat(
+                raw_period + "-01"
+            )
+
+        else:
+
+            period = date.fromisoformat(raw_period)
 
     except (TypeError, ValueError):
 
@@ -317,7 +392,13 @@ def verify_existing_snapshot(destination, identity, *, staged=False):
         )
 
 
-def acquire(start, end, require_all_series):
+def acquire(
+    start,
+    end,
+    require_all_series,
+    *,
+    frequency="weekly",
+):
 
     key = os.environ.get("EIA_API_KEY")
 
@@ -331,7 +412,34 @@ def acquire(start, end, require_all_series):
         "Start date must not follow end date",
     )
 
-    DESTINATION.mkdir(
+    require(
+        frequency in {"weekly", "monthly"},
+        "Unsupported acquisition frequency",
+    )
+
+    if frequency == "monthly":
+
+        require(
+            start.day == 1 and end.day == 1,
+            "Monthly boundaries must be first-of-month dates",
+        )
+
+        require(
+            end < date.today().replace(day=1),
+            "Incomplete current month is not eligible",
+        )
+
+        expected_series = MONTHLY_SERIES
+
+        output = MONTHLY_DESTINATION
+
+    else:
+
+        expected_series = EXPECTED_SERIES
+
+        output = DESTINATION
+
+    output.mkdir(
         parents=True,
         exist_ok=True,
     )
@@ -340,7 +448,7 @@ def acquire(start, end, require_all_series):
 
     with tempfile.TemporaryDirectory(
         prefix=".fuel-acquisition-",
-        dir=DESTINATION,
+        dir=output,
     ) as temporary:
 
         staging = Path(temporary) / "snapshot"
@@ -368,6 +476,7 @@ def acquire(start, end, require_all_series):
                     start,
                     end,
                     received,
+                    frequency=frequency,
                 )
 
                 if expected_total is None:
@@ -396,6 +505,7 @@ def acquire(start, end, require_all_series):
                             row,
                             start,
                             end,
+                            frequency=frequency,
                         )
                     )
 
@@ -473,8 +583,36 @@ def acquire(start, end, require_all_series):
         )
 
         absent_series = sorted(
-            set(EXPECTED_SERIES) - set(coverage)
+            set(expected_series) - set(coverage)
         )
+
+        if frequency == "monthly":
+
+            expected_months = (
+                (end.year - start.year) * 12
+                + end.month
+                - start.month
+                + 1
+            )
+
+            require(
+                not absent_series,
+                "Required monthly fuel series is absent",
+            )
+
+            require(
+                received
+                == expected_months * len(expected_series),
+                "Incomplete monthly fuel price coverage",
+            )
+
+            for series in expected_series:
+
+                require(
+                    coverage[series]["observations"]
+                    == expected_months,
+                    "Missing monthly reporting periods",
+                )
 
         if require_all_series:
 
@@ -487,9 +625,9 @@ def acquire(start, end, require_all_series):
             "contract_version": CONTRACT_VERSION,
             "source": "EIA",
             "endpoint": ENDPOINT,
-            "frequency": "weekly",
+            "frequency": frequency,
             "products": ["EPD2D", "EPMR"],
-            "expected_series": sorted(EXPECTED_SERIES),
+            "expected_series": sorted(expected_series),
             "requested_start": start.isoformat(),
             "requested_end": end.isoformat(),
             "observations": received,
@@ -514,7 +652,7 @@ def acquire(start, end, require_all_series):
             manifest,
         )
 
-        destination = DESTINATION / snapshot_id
+        destination = output / snapshot_id
 
         verify_existing_snapshot(
             destination=staging,
@@ -545,7 +683,7 @@ def acquire(start, end, require_all_series):
         print("\n===== FUEL ACQUISITION SUMMARY =====")
         print(f"Snapshot ID: {snapshot_id}")
         print(f"Observations: {received:,}")
-        print(f"Expected series: {len(EXPECTED_SERIES)}")
+        print(f"Expected series: {len(expected_series)}")
         print(f"Observed series: {len(coverage)}")
         print(f"Missing prices: {missing_prices}")
         print(f"Source artifacts: {len(artifacts)}")
@@ -566,7 +704,7 @@ def parse_args():
 
     parser = argparse.ArgumentParser(
         description=(
-            "Acquire immutable EIA weekly fuel price snapshots"
+            "Acquire immutable EIA fuel price snapshots"
         ),
     )
 
@@ -580,6 +718,13 @@ def parse_args():
         "--end",
         type=date.fromisoformat,
         required=True,
+    )
+
+    parser.add_argument(
+        "--frequency",
+        choices=["weekly", "monthly"],
+        default="weekly",
+        help="Reporting frequency; defaults to weekly.",
     )
 
     parser.add_argument(
@@ -599,6 +744,7 @@ def main():
         start=args.start,
         end=args.end,
         require_all_series=args.require_all_series,
+        frequency=args.frequency,
     )
 
 
