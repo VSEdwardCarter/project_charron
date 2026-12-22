@@ -70,6 +70,7 @@ export type Section =
     | 'freight-directional'
     | 'freight-market-pressure'
     | 'freight-gateways'
+    | 'fuel-intelligence'
 
 export interface NavigationItem {
     id: Section
@@ -167,6 +168,10 @@ export const navigationGroups: NavigationGroup[] = [
                         label: 'International Gateways'
                     }
                 ]
+            },
+            {
+                id: 'fuel-intelligence',
+                label: 'Fuel Intelligence'
             }
         ]
     },
@@ -232,6 +237,7 @@ export const titles: Record<Section, string> = {
     'freight-directional': 'Directional Freight',
     'freight-market-pressure': 'Market Pressure',
     'freight-gateways': 'International Gateways',
+    'fuel-intelligence': 'Fuel Intelligence',
 }
 
 export const descriptions: Record<Section, string> = {
@@ -276,4 +282,6 @@ export const descriptions: Record<Section, string> = {
         'Compare freight pricing, fuel, capacity and demand trends.',
     'freight-gateways':
         'Explore international gateway and cross-border freight activity.',
+    'fuel-intelligence':
+        'Explore nationwide fuel prices, historical trends, and future price estimates.',
 }

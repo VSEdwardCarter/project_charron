@@ -889,7 +889,8 @@
                      activeSection === 'freight-seasonal' ||
                      activeSection === 'freight-directional' ||
                      activeSection === 'freight-market-pressure' ||
-                     activeSection === 'freight-gateways'
+                     activeSection === 'freight-gateways' ||
+                     activeSection === 'fuel-intelligence'
                     ? 'mx-auto w-full max-w-none'
                     : 'mx-auto max-w-6xl'}
       >
@@ -1288,6 +1289,21 @@
               {:catch}
                 <p role="alert" class="text-sm text-red-300">
                   Unable to load Freight Market Intelligence.
+                </p>
+              {/await}
+            {/key}
+
+          {:else if activeSection === 'fuel-intelligence'}
+            {#key sandbox?.sessionId ?? organization?.id}
+              {#await import('./features/intelligence/FuelIntelligencePage.svelte')}
+                <p role="status" class="text-content-secondary">
+                  Loading Fuel Intelligence…
+                </p>
+              {:then module}
+                <module.default />
+              {:catch}
+                <p role="alert" class="text-sm text-red-300">
+                  Unable to load Fuel Intelligence.
                 </p>
               {/await}
             {/key}
