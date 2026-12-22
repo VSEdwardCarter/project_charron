@@ -68,6 +68,10 @@ services:
       CHARRON_DB_ISSUER_USER: ${CHARRON_DB_ISSUER_USER}
       CHARRON_DB_ISSUER_PASSWORD: ${CHARRON_DB_ISSUER_PASSWORD}
 
+      # Validated freight intelligence publication
+      CHARRON_FREIGHT_PUBLICATION_DIRECTORY: "${CHARRON_FREIGHT_PUBLICATION_DIRECTORY:-}"
+      CHARRON_FREIGHT_MANIFEST_SHA256: "${CHARRON_FREIGHT_MANIFEST_SHA256:-}"
+
       # Self-hosted road routing
       CHARRON_ROUTING_VALHALLA_ENABLED: "${CHARRON_ROUTING_VALHALLA_ENABLED:-true}"
       CHARRON_ROUTING_VALHALLA_ENDPOINT: "http://valhalla:8002/route"
@@ -93,6 +97,14 @@ services:
       CHARRON_GOOGLE_CLIENT_SECRET: ${CHARRON_GOOGLE_CLIENT_SECRET}
       CHARRON_AUTH_OAUTH_SUCCESS_URL: "https://beta-api.vsfootage.com/"
       SERVER_FORWARD_HEADERS_STRATEGY: "framework"
+
+    volumes:
+      - type: bind
+        source: ${CHARRON_FREIGHT_HOST_DIRECTORY:-/home/ubuntu/charron-freight-intelligence}
+        target: /opt/charron/freight-intelligence
+        read_only: true
+        bind:
+          create_host_path: false
 
     mem_limit: 896m
 

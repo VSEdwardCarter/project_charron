@@ -66,6 +66,181 @@ class FreightIntelligenceServiceTest {
     }
 
     @Test
+    void commodityPublicationProvidesEveryResource()
+            throws Exception {
+
+        FreightIntelligenceService service =
+                new FreightIntelligenceService(
+                        directory.toString(),
+                        createPublication(
+                                "1.1.0",
+                                "1.1.0",
+                                true
+                        )
+                );
+
+        for (String resource : List.of(
+                "publication",
+                "seasonal",
+                "directional",
+                "market-pressure",
+                "gateways"
+        )) {
+
+            assertTrue(
+                    service.findResource(resource)
+                            .isPresent(),
+                    resource
+            );
+        }
+    }
+
+    @Test
+    void geographicPublicationProvidesEveryResource()
+            throws Exception {
+
+        FreightIntelligenceService service =
+                new FreightIntelligenceService(
+                        directory.toString(),
+                        createPublication(
+                                "1.2.0",
+                                "1.2.0",
+                                true
+                        )
+                );
+
+        for (String resource : List.of(
+                "publication",
+                "seasonal",
+                "directional",
+                "market-pressure",
+                "gateways"
+        )) {
+
+            assertTrue(
+                    service.findResource(resource)
+                            .isPresent(),
+                    resource
+            );
+        }
+    }
+
+    @Test
+    void incompleteGeographicPublicationIsRejected()
+            throws Exception {
+
+        FreightIntelligenceService service =
+                new FreightIntelligenceService(
+                        directory.toString(),
+                        createPublication(
+                                "1.2.0",
+                                "1.2.0",
+                                false
+                        )
+                );
+
+        assertTrue(
+                service.findResource("directional")
+                        .isEmpty()
+        );
+
+        assertTrue(
+                service.findResource("publication")
+                        .isEmpty()
+        );
+    }
+
+    @Test
+    void unsupportedPublicationVersionIsRejected()
+            throws Exception {
+
+        FreightIntelligenceService service =
+                new FreightIntelligenceService(
+                        directory.toString(),
+                        createPublication(
+                                "2.0.0",
+                                "2.0.0",
+                                true
+                        )
+                );
+
+        assertTrue(
+                service.findResource("publication")
+                        .isEmpty()
+        );
+    }
+
+    @Test
+    void mixedPublicationVersionsAreRejected()
+            throws Exception {
+
+        FreightIntelligenceService service =
+                new FreightIntelligenceService(
+                        directory.toString(),
+                        createPublication(
+                                "1.1.0",
+                                "1.0.0",
+                                true
+                        )
+                );
+
+        assertTrue(
+                service.findResource("publication")
+                        .isEmpty()
+        );
+
+        assertTrue(
+                service.findResource("seasonal")
+                        .isEmpty()
+        );
+    }
+
+    @Test
+    void commodityPublicationRequiresAdditionalDatasets()
+            throws Exception {
+
+        FreightIntelligenceService service =
+                new FreightIntelligenceService(
+                        directory.toString(),
+                        createPublication(
+                                "1.1.0",
+                                "1.1.0",
+                                false
+                        )
+                );
+
+        assertTrue(
+                service.findResource("publication")
+                        .isEmpty()
+        );
+
+        assertTrue(
+                service.findResource("directional")
+                        .isEmpty()
+        );
+    }
+
+    @Test
+    void legacyPublicationRejectsUnexpectedDatasets()
+            throws Exception {
+
+        FreightIntelligenceService service =
+                new FreightIntelligenceService(
+                        directory.toString(),
+                        createPublication(
+                                "1.0.0",
+                                "1.0.0",
+                                true
+                        )
+                );
+
+        assertTrue(
+                service.findResource("publication")
+                        .isEmpty()
+        );
+    }
+
+    @Test
     void unknownResourcesAreRejected()
             throws Exception {
 
@@ -211,9 +386,24 @@ class FreightIntelligenceServiceTest {
     private String createPublication()
             throws Exception {
 
+        return createPublication(
+                "1.0.0",
+                "1.0.0",
+                false
+        );
+    }
+
+    private String createPublication(
+            String manifestVersion,
+            String sectionVersion,
+            boolean commodityDatasets
+    ) throws Exception {
+
         Map<String, Integer> sections = Map.of(
-                "seasonal", 4,
-                "directional", 2,
+                "seasonal", commodityDatasets ? 5 : 4,
+                "directional", commodityDatasets
+                        ? ("1.2.0".equals(manifestVersion) ? 4 : 3)
+                        : 2,
                 "market_pressure", 1,
                 "gateways", 4
         );
@@ -258,7 +448,7 @@ class FreightIntelligenceServiceTest {
 
             String document = """
                     {
-                        "publication_version": "1.0.0",
+                        "publication_version": "%s",
                         "catalog_id": "%s",
                         "release_id": "%s",
                         "section": "%s",
@@ -267,6 +457,7 @@ class FreightIntelligenceServiceTest {
                         }
                     }
                     """.formatted(
+                    sectionVersion,
                     IDENTIFIER,
                     IDENTIFIER,
                     section,
@@ -311,7 +502,7 @@ class FreightIntelligenceServiceTest {
 
         String manifest = """
                 {
-                    "publication_version": "1.0.0",
+                    "publication_version": "%s",
                     "publication_id": "%s",
                     "catalog_id": "%s",
                     "release_id": "%s",
@@ -327,6 +518,7 @@ class FreightIntelligenceServiceTest {
                     }
                 }
                 """.formatted(
+                manifestVersion,
                 IDENTIFIER,
                 IDENTIFIER,
                 IDENTIFIER,

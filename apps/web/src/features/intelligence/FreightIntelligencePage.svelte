@@ -1,6 +1,12 @@
 <script lang="ts">
     import { onMount } from 'svelte'
 
+    import FreightBalanceMap from './FreightBalanceMap.svelte'
+    import FreightZoneHeatmap from './FreightZoneHeatmap.svelte'
+    import CommodityFreightExplorer from './CommodityFreightExplorer.svelte'
+    import SeasonalHeatmap from './SeasonalHeatmap.svelte'
+    import MarketTrendChart from './MarketTrendChart.svelte'
+
     import { apiClient } from '../../lib/api/apiClient'
 
     type Resource =
@@ -8,6 +14,19 @@
         | 'directional'
         | 'market-pressure'
         | 'gateways'
+
+    let {
+        view = 'overview'
+    }: {
+        view?: Resource | 'overview'
+    } = $props()
+
+    const defaultDatasets: Record<Resource, string> = {
+        seasonal: 'regional_profiles',
+        directional: 'state_balances',
+        'market-pressure': 'monthly_pressure',
+        gateways: 'border_port_seasonality'
+    }
 
     type Observation = Record<string, unknown>
 
@@ -64,6 +83,9 @@
     ]
 
     const datasetTitles: Record<string, string> = {
+        commodity_seasonal_profiles: 'Commodity seasonal profiles',
+        state_commodity_balances: 'State commodity balances',
+        freight_zone_balances: 'Freight zone commodity activity',
         regional_profiles: 'Regional seasonal profiles',
         shipping_windows: 'Recurring shipping windows',
         regional_reliability: 'Seasonal reliability',
@@ -86,6 +108,39 @@
     }
 
     const columnDefinitions: Record<string, Column[]> = {
+
+        commodity_seasonal_profiles: [
+            column('commodity', 'Commodity'),
+            column('region', 'Reporting region'),
+            column('month', 'Month', 'month'),
+            column('median_reported_tons', 'Median short tons', 'number'),
+            column('minimum_reported_tons', 'Minimum short tons', 'number'),
+            column('maximum_reported_tons', 'Maximum short tons', 'number'),
+            column('observed_years', 'Observed years', 'number'),
+            column('valid_years', 'Valid years', 'number'),
+            column('expected_years', 'Baseline years', 'number')
+        ],
+
+        freight_zone_balances: [
+            column('zone_name', 'Freight zone'),
+            column('commodity_name', 'Commodity'),
+            column('outbound_tons', 'Outbound short tons', 'number'),
+            column('inbound_tons', 'Inbound short tons', 'number'),
+            column('within_zone_tons', 'Local short tons', 'number'),
+            column('combined_tons', 'Combined activity', 'number'),
+            column('imbalance_index', 'Imbalance', 'percent')
+        ],
+
+        state_commodity_balances: [
+            column('commodity_code', 'SCTG code'),
+            column('commodity_name', 'Commodity'),
+            column('state', 'State'),
+            column('inbound', 'Inbound short tons', 'number'),
+            column('outbound', 'Outbound short tons', 'number'),
+            column('directional_tons', 'Total directional short tons', 'number'),
+            column('net_outbound_tons', 'Net outbound short tons', 'number'),
+            column('imbalance_index', 'Imbalance', 'percent')
+        ],
 
         regional_profiles: [
             column('region', 'Region'),
@@ -229,6 +284,13 @@
     let activeResource = $state<Resource>('seasonal')
 
     let section = $state<PublicationSection | null>(null)
+
+    let marketContext =
+        $state<PublicationSection | null>(null)
+
+    let marketContextLoading = $state(false)
+
+    let marketContextError = $state('')
 
     let selectedDataset = $state('')
 
@@ -393,6 +455,60 @@
         page = 0
     }
 
+    async function loadMarketContext(
+        controller: AbortController,
+        expected: PublicationSection
+    ) {
+
+        marketContextLoading = true
+
+        marketContextError = ''
+
+        try {
+
+            const response =
+                await apiClient.get<PublicationSection>(
+                    '/api/intelligence/freight/market-pressure',
+                    {
+                        signal: controller.signal,
+                        cache: 'no-store',
+                        fallbackMessage:
+                            'Unable to load market context.'
+                    }
+                )
+
+            if (controller.signal.aborted) return
+
+            if (
+                response.catalog_id !== expected.catalog_id ||
+                response.release_id !== expected.release_id ||
+                response.publication_version !==
+                    expected.publication_version
+            ) {
+
+                throw new Error(
+                    'Market context publication does not match the freight map.'
+                )
+            }
+
+            marketContext = response
+
+        } catch (cause) {
+
+            if (controller.signal.aborted) return
+
+            marketContextError = cause instanceof Error
+                ? cause.message
+                : 'Market context is unavailable.'
+
+        } finally {
+
+            if (!controller.signal.aborted) {
+                marketContextLoading = false
+            }
+        }
+    }
+
     async function load(resource: Resource) {
 
         request?.abort()
@@ -408,6 +524,12 @@
         error = ''
 
         section = null
+
+        marketContext = null
+
+        marketContextLoading = false
+
+        marketContextError = ''
 
         selectedDataset = ''
 
@@ -430,8 +552,33 @@
 
             section = response
 
+            const preferred =
+                view === 'directional' &&
+                'freight_zone_balances' in response.datasets
+                    ? 'freight_zone_balances'
+                    : view === 'seasonal' &&
+                'commodity_seasonal_profiles' in response.datasets
+                    ? 'commodity_seasonal_profiles'
+                    : view === 'directional' &&
+                      'state_commodity_balances' in response.datasets
+                        ? 'state_commodity_balances'
+                        : defaultDatasets[resource]
+
             selectedDataset =
-                Object.keys(response.datasets)[0] ?? ''
+                preferred in response.datasets
+                    ? preferred
+                    : Object.keys(response.datasets)[0] ?? ''
+
+            if (
+                view === 'directional' &&
+                resource === 'directional'
+            ) {
+
+                void loadMarketContext(
+                    current,
+                    response
+                )
+            }
 
         } catch (cause) {
 
@@ -451,7 +598,11 @@
 
     onMount(() => {
 
-        void load('seasonal')
+        void load(
+            view === 'overview'
+                ? 'seasonal'
+                : view
+        )
 
         return () => request?.abort()
     })
@@ -459,25 +610,31 @@
 
 <div class="space-y-6 min-w-0">
 
-    <nav
-            aria-label="Freight intelligence sections"
-            class="flex flex-wrap gap-2 border-b border-border-default pb-3"
-    >
-        {#each tabs as tab}
-            <button
-                    type="button"
-                    aria-pressed={activeResource === tab.id}
-                    onclick={() => void load(tab.id)}
-                    class={`rounded-lg px-4 py-3 text-sm font-medium border ${
-                    activeResource === tab.id
-                        ? 'bg-action-primary text-action-text border-transparent'
-                        : 'border-border-default hover:bg-surface-hover'
-                }`}
+    {#if view === 'overview'}
+
+        <label class="flex flex-col gap-2 max-w-sm">
+
+            <span class="text-xs text-content-secondary">
+                Intelligence category
+            </span>
+
+            <select
+                value={activeResource}
+                onchange={(event) =>
+                    void load(event.currentTarget.value as Resource)
+                }
+                class="rounded-lg border border-border-default px-3 py-2 text-sm"
             >
-                {tab.label}
-            </button>
-        {/each}
-    </nav>
+                {#each tabs as tab}
+                    <option value={tab.id}>
+                        {tab.label}
+                    </option>
+                {/each}
+            </select>
+
+        </label>
+
+    {/if}
 
     {#if loading}
 
@@ -504,6 +661,147 @@
         </section>
 
     {:else if section && dataset}
+
+        {#if view !== 'overview'}
+
+        {#if activeResource === 'seasonal'}
+
+            {#if section.datasets.commodity_seasonal_profiles}
+
+                <CommodityFreightExplorer
+                    mode="seasonal"
+                    records={section.datasets.commodity_seasonal_profiles.records}
+                    aggregateRecords={section.datasets.regional_profiles.records}
+                />
+
+            {:else}
+
+                <p class="text-sm text-content-secondary">
+                    Commodity-level seasonality requires
+                    publication version 1.1.0 or later.
+                </p>
+
+                <SeasonalHeatmap
+                    records={section.datasets.regional_profiles.records}
+                    identityField="region_id"
+                    labelField="region"
+                    title="Agricultural freight seasonality"
+                    description="Compare historical shipping intensity by region and calendar month."
+                />
+
+            {/if}
+
+        {:else if activeResource === 'directional'}
+
+            {#if section.datasets.freight_zone_balances}
+
+                <FreightZoneHeatmap
+                    records={section.datasets.freight_zone_balances.records}
+                />
+
+            {:else if section.datasets.state_commodity_balances}
+
+                <CommodityFreightExplorer
+                    mode="directional"
+                    records={section.datasets.state_commodity_balances.records}
+                />
+
+            {:else}
+
+                <p class="text-sm text-content-secondary">
+                    Commodity-level geographic freight requires
+                    publication version 1.1.0 or later.
+                </p>
+
+                <FreightBalanceMap
+                    records={section.datasets.state_balances.records}
+                />
+
+            {/if}
+
+            <details class="rounded-xl border border-border-default p-4">
+
+                <summary class="cursor-pointer font-medium text-sm">
+
+                    Market Pressure
+
+                    {#if marketContext?.through_year &&
+                         marketContext?.through_month}
+
+                        <span class="ml-2 text-xs text-content-secondary">
+
+                            Through
+                            {months[marketContext.through_month - 1]}
+                            {marketContext.through_year}
+
+                        </span>
+
+                    {/if}
+
+                </summary>
+
+                <div class="mt-4 space-y-4">
+
+                    <p class="text-xs text-content-secondary">
+
+                        National and matched-market pricing,
+                        capacity, agricultural demand and fuel trends.
+                        These indicators are not specific to the
+                        selected geographic freight zone or commodity.
+
+                    </p>
+
+                    {#if marketContextLoading}
+
+                        <p role="status" class="text-sm text-content-secondary">
+                            Loading market context…
+                        </p>
+
+                    {:else if marketContextError}
+
+                        <p role="alert" class="text-sm text-amber-300">
+                            {marketContextError}
+                        </p>
+
+                    {:else if marketContext?.datasets.monthly_pressure}
+
+                        <MarketTrendChart
+                            records={marketContext.datasets.monthly_pressure.records}
+                        />
+
+                    {:else}
+
+                        <p class="text-sm text-content-secondary">
+                            Market context is unavailable.
+                        </p>
+
+                    {/if}
+
+                </div>
+
+            </details>
+
+        {:else if activeResource === 'market-pressure'}
+
+            <MarketTrendChart
+                records={section.datasets.monthly_pressure.records}
+            />
+
+        {:else if activeResource === 'gateways'}
+
+            <SeasonalHeatmap
+                records={section.datasets.border_port_seasonality.records}
+                identityField="port_geography_id"
+                labelField="port"
+                title="Border crossing seasonality"
+                description="Compare historical inbound truck crossing intensity by port and calendar month."
+            />
+
+        {/if}
+
+        {/if}
+
+        {#if view === 'overview'}
 
         <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
 
@@ -798,6 +1096,8 @@
 
         </section>
 
+        {/if}
+
         <details class="rounded-xl border border-border-default p-4">
 
             <summary class="cursor-pointer font-medium text-sm">
@@ -839,3 +1139,17 @@
     {/if}
 
 </div>
+
+<style>
+
+    select {
+        color-scheme: dark;
+        background-color: #0d1e30;
+        color: #e2e8f0;
+    }
+
+    select option {
+        background-color: #0d1e30;
+        color: #e2e8f0;
+    }
+</style>

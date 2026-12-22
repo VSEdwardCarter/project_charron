@@ -71,6 +71,26 @@
                 'Configure geographic compatibility criteria, organization-wide travel estimation policies, and organization or location-specific handling durations. CHARRON provides system defaults for travel and handling estimates and preserves the provenance of assessment inputs.'
         },
         {
+            title: 'Directional Freight Intelligence',
+            description:
+                'Explore nationwide commodity-specific freight activity using interactive geographic heat maps. Compare inbound, outbound, and local freight activity across freight analysis zones and inspect geographic concentrations and commodity composition.'
+        },
+        {
+            title: 'Seasonal Freight Intelligence',
+            description:
+                'Explore historical agricultural shipping patterns, recurring seasonal activity, regional shipping intensity, and commodity-specific shipping periods to support transportation business planning.'
+        },
+        {
+            title: 'Freight Market Pressure',
+            description:
+                'Compare observed refrigerated freight rate changes, fuel prices, transportation cost indicators, reported equipment availability, agricultural demand, and transportation activity to understand broader market conditions.'
+        },
+        {
+            title: 'International Gateway Intelligence',
+            description:
+                'Explore historical cross-border truck activity, gateway reporting patterns, seasonal international transportation activity, and agricultural shipment relationships involving Canada and Mexico.'
+        },
+        {
             title: 'Secure Organizational Workspaces',
             description:
                 'Maintain separate organizational environments with authenticated access, role-based permissions, and isolated operational data.'
@@ -86,12 +106,12 @@
         {
             title: 'Independent Operators',
             description:
-                'Manage equipment, cargo, loading requirements, and individual transportation movements.'
+                'Manage equipment, cargo, and transportation movements while exploring geographic freight activity, seasonal shipping patterns, and potential business opportunities.'
         },
         {
             title: 'Small & Growing Businesses',
             description:
-                'Coordinate multiple resources and movements while establishing consistent operational processes.'
+                'Coordinate resources and transportation movements, evaluate geographic demand, explore freight markets, and establish consistent operational processes.'
         },
         {
             title: 'Enterprise Organizations',
@@ -125,11 +145,12 @@
         </p>
 
         <p class="max-w-4xl text-lg leading-relaxed">
-            A unified logistics management, operational decision-support,
-            and resource orchestration platform for understanding shipment
-            demand, discovering transportation opportunities, assessing
-            preliminary schedules, coordinating resources, validating loads,
-            and executing the movement of cargo.
+            A unified logistics management, business intelligence,
+            operational decision-support, and resource orchestration
+            platform for understanding freight markets, discovering
+            transportation opportunities, assessing schedules,
+            coordinating resources, validating loads, and executing
+            the movement of cargo.
         </p>
     </section>
 
@@ -156,6 +177,15 @@
             delivery windows, what resources are available, how cargo
             can be arranged, and whether a movement satisfies
             established dispatch requirements.
+        </p>
+
+        <p class="leading-relaxed opacity-85">
+            Freight Market Intelligence complements organizational
+            shipment data with published transportation and agricultural
+            evidence. Businesses can explore geographic freight
+            concentrations, commodity movement patterns, seasonal
+            shipping activity, market conditions, and international
+            gateways when evaluating potential business opportunities.
         </p>
 
         <p class="leading-relaxed opacity-85">
@@ -282,8 +312,9 @@
         </ul>
 
         <p class="text-sm opacity-70">
-            Geographic discovery and preliminary transportation
-            assessment are already available. Integrated resource
+            Geographic discovery, preliminary transportation
+            assessment, and historical freight market intelligence
+            are already available. Integrated resource
             feasibility, automated route optimization, transportation
             cost estimation, and contract feasibility remain planned
             capabilities. Refer to the Overview roadmap for
@@ -323,6 +354,16 @@
             suitability, authorize dispatch, or replace professional
             judgment, physical inspections, load securement requirements,
             or applicable transportation regulations.
+        </p>
+
+        <p class="text-sm leading-relaxed">
+            Freight market intelligence is derived from published
+            historical observations and estimates. Geographic heat
+            maps represent relative freight activity at freight-zone
+            representative locations, not individual shipment origins
+            or destinations. Historical activity and market indicators
+            do not establish live load availability, future rates,
+            guaranteed revenue, or profitability.
         </p>
     </section>
 

@@ -66,6 +66,10 @@ export type Section =
     | 'dispatch'
     | 'operations'
     | 'freight-intelligence'
+    | 'freight-seasonal'
+    | 'freight-directional'
+    | 'freight-market-pressure'
+    | 'freight-gateways'
 
 export interface NavigationItem {
     id: Section
@@ -144,7 +148,25 @@ export const navigationGroups: NavigationGroup[] = [
             { id: 'operations', label: 'Demand Analysis' },
             {
                 id: 'freight-intelligence',
-                label: 'Freight Market Intelligence'
+                label: 'Freight Market Intelligence',
+                children: [
+                    {
+                        id: 'freight-seasonal',
+                        label: 'Seasonal Freight'
+                    },
+                    {
+                        id: 'freight-directional',
+                        label: 'Directional Freight'
+                    },
+                    {
+                        id: 'freight-market-pressure',
+                        label: 'Market Pressure'
+                    },
+                    {
+                        id: 'freight-gateways',
+                        label: 'International Gateways'
+                    }
+                ]
             }
         ]
     },
@@ -206,6 +228,10 @@ export const titles: Record<Section, string> = {
     dispatch: 'Dispatch',
     operations: 'Demand Analysis',
     'freight-intelligence': 'Freight Market Intelligence',
+    'freight-seasonal': 'Seasonal Freight',
+    'freight-directional': 'Directional Freight',
+    'freight-market-pressure': 'Market Pressure',
+    'freight-gateways': 'International Gateways',
 }
 
 export const descriptions: Record<Section, string> = {
@@ -241,5 +267,13 @@ export const descriptions: Record<Section, string> = {
     dispatch: 'Review readiness, authorize dispatch, and manage movement execution.',
     operations: 'Analyze geographic demand and operational opportunities.',
     'freight-intelligence':
-        'Explore seasonal freight, directional balances, market conditions and international gateways.',
+        'Explore published freight intelligence and supporting analytical evidence.',
+    'freight-seasonal':
+        'Explore historical shipping intensity and seasonal freight activity.',
+    'freight-directional':
+        'Explore inbound and outbound freight patterns across geographic areas.',
+    'freight-market-pressure':
+        'Compare freight pricing, fuel, capacity and demand trends.',
+    'freight-gateways':
+        'Explore international gateway and cross-border freight activity.',
 }

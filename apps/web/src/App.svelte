@@ -885,7 +885,11 @@
                      activeSection === 'movements' ||
                      activeSection === 'dispatch' ||
                      activeSection === 'operations' ||
-                     activeSection === 'freight-intelligence'
+                     activeSection === 'freight-intelligence' ||
+                     activeSection === 'freight-seasonal' ||
+                     activeSection === 'freight-directional' ||
+                     activeSection === 'freight-market-pressure' ||
+                     activeSection === 'freight-gateways'
                     ? 'mx-auto w-full max-w-none'
                     : 'mx-auto max-w-6xl'}
       >
@@ -916,12 +920,11 @@
               </p>
 
               <p class="max-w-4xl leading-relaxed text-content-secondary">
-                CHARRON is a unified logistics management, operational
-                decision-support, and resource orchestration platform
-                designed to help organizations understand shipment demand,
-                discover transportation opportunities, assess preliminary
-                schedules, coordinate resources, and execute the
-                movement of cargo.
+                CHARRON is a unified logistics management, business
+                intelligence, and operational decision-support platform
+                designed to help transportation businesses understand
+                freight markets, discover opportunities, assess schedules,
+                coordinate resources, and execute the movement of cargo.
               </p>
 
               <p class="max-w-4xl leading-relaxed text-content-secondary">
@@ -958,6 +961,72 @@
                 Explore transportation planning
                 <span aria-hidden="true">→</span>
               </button>
+
+              <section
+                      class="mt-6 space-y-4 rounded-xl border
+                             border-border-default bg-surface-base p-6"
+              >
+                <div class="space-y-2">
+                  <h3 class="text-xl font-semibold">
+                    Freight Market Intelligence
+                  </h3>
+
+                  <p class="max-w-4xl text-sm leading-relaxed
+                            text-content-secondary">
+                    Understand where freight moves, when shipping
+                    activity increases, and how broader transportation
+                    market conditions change.
+                  </p>
+                </div>
+
+                <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {#each [
+                    {
+                      title: 'Directional Freight',
+                      description: 'Explore commodity-specific geographic freight activity through interactive nationwide heat maps.'
+                    },
+                    {
+                      title: 'Seasonal Freight',
+                      description: 'Identify recurring agricultural shipping patterns and seasonal freight concentrations.'
+                    },
+                    {
+                      title: 'Market Pressure',
+                      description: 'Compare freight rates, fuel prices, capacity indicators, and transportation demand.'
+                    },
+                    {
+                      title: 'International Gateways',
+                      description: 'Examine historical cross-border transportation activity and gateway shipping patterns.'
+                    }
+                  ] as capability (capability.title)}
+                    <article
+                            class="space-y-2 rounded-lg border
+                                   border-border-default p-4"
+                    >
+                      <h4 class="text-sm font-semibold">
+                        {capability.title}
+                      </h4>
+
+                      <p class="text-sm leading-relaxed
+                                text-content-secondary">
+                        {capability.description}
+                      </p>
+                    </article>
+                  {/each}
+                </div>
+
+                <button
+                        type="button"
+                        onclick={() => navigate('freight-intelligence')}
+                        class="inline-flex items-center gap-2
+                               rounded-lg border border-action-primary/30
+                               bg-action-primary/10 px-4 py-2
+                               text-sm font-medium text-action-accent
+                               hover:bg-action-primary/20"
+                >
+                  Explore Freight Market Intelligence
+                  <span aria-hidden="true">→</span>
+                </button>
+              </section>
             </section>
 
             {#if sandbox}
@@ -1192,14 +1261,30 @@
               <MovementsPage dispatchMode={true} />
             {/key}
 
-          {:else if activeSection === 'freight-intelligence'}
-            {#key sandbox?.sessionId ?? organization?.id}
+          {:else if activeSection === 'freight-intelligence' ||
+                    activeSection === 'freight-seasonal' ||
+                    activeSection === 'freight-directional' ||
+                    activeSection === 'freight-market-pressure' ||
+                    activeSection === 'freight-gateways'}
+            {#key `${sandbox?.sessionId ?? organization?.id}:${activeSection}`}
               {#await import('./features/intelligence/FreightIntelligencePage.svelte')}
                 <p role="status" class="text-content-secondary">
                   Loading Freight Market Intelligence…
                 </p>
               {:then module}
-                <module.default />
+                <module.default
+                    view={
+                        activeSection === 'freight-seasonal'
+                            ? 'seasonal'
+                            : activeSection === 'freight-directional'
+                                ? 'directional'
+                                : activeSection === 'freight-market-pressure'
+                                    ? 'market-pressure'
+                                    : activeSection === 'freight-gateways'
+                                        ? 'gateways'
+                                        : 'overview'
+                    }
+                />
               {:catch}
                 <p role="alert" class="text-sm text-red-300">
                   Unable to load Freight Market Intelligence.

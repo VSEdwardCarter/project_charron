@@ -32,8 +32,12 @@ public class FreightIntelligenceService {
                     FreightIntelligenceService.class
             );
 
-    private static final String PUBLICATION_VERSION =
-            "1.0.0";
+    private static final Set<String> SUPPORTED_PUBLICATION_VERSIONS =
+            Set.of(
+                    "1.0.0",
+                    "1.1.0",
+                    "1.2.0"
+            );
 
     private static final int MAX_FILE_BYTES =
             8 * 1024 * 1024;
@@ -46,12 +50,26 @@ public class FreightIntelligenceService {
                     "gateways", "gateways.json"
             );
 
-    private static final Map<String, Integer> DATASET_COUNTS =
-            Map.of(
-                    "seasonal", 4,
-                    "directional", 2,
-                    "market_pressure", 1,
-                    "gateways", 4
+    private static final Map<String, Map<String, Integer>>
+            VERSION_DATASET_COUNTS = Map.of(
+                    "1.0.0", Map.of(
+                            "seasonal", 4,
+                            "directional", 2,
+                            "market_pressure", 1,
+                            "gateways", 4
+                    ),
+                    "1.1.0", Map.of(
+                            "seasonal", 5,
+                            "directional", 3,
+                            "market_pressure", 1,
+                            "gateways", 4
+                    ),
+                    "1.2.0", Map.of(
+                            "seasonal", 5,
+                            "directional", 4,
+                            "market_pressure", 1,
+                            "gateways", 4
+                    )
             );
 
     private static final Set<String> AVAILABLE_RESOURCES =
@@ -195,14 +213,22 @@ public class FreightIntelligenceService {
                 "Invalid publication manifest"
         );
 
+        String publicationVersion = requiredText(
+                manifest,
+                "publication_version"
+        );
+
         require(
-                PUBLICATION_VERSION.equals(
-                        manifest.path(
-                                "publication_version"
-                        ).asText()
+                SUPPORTED_PUBLICATION_VERSIONS.contains(
+                        publicationVersion
                 ),
                 "Unsupported publication version"
         );
+
+        Map<String, Integer> expectedDatasetCounts =
+                VERSION_DATASET_COUNTS.get(
+                        publicationVersion
+                );
 
         String publicationId = requiredText(
                 manifest,
@@ -334,7 +360,7 @@ public class FreightIntelligenceService {
             );
 
             require(
-                    PUBLICATION_VERSION.equals(
+                    publicationVersion.equals(
                             requiredText(
                                     document,
                                     "publication_version"
@@ -384,7 +410,7 @@ public class FreightIntelligenceService {
 
             require(
                     datasets.size()
-                            == DATASET_COUNTS.get(section),
+                            == expectedDatasetCounts.get(section),
                     "Unexpected section dataset count"
             );
 

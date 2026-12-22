@@ -6,6 +6,11 @@ import re
 import shutil
 import tempfile
 
+from collections import defaultdict
+
+from build_freight_zone_balances import build_zone_balances
+from statistics import median
+
 from pathlib import Path
 
 import pyarrow as pa
@@ -14,7 +19,7 @@ import pyarrow.parquet as pq
 
 ROOT = Path(__file__).resolve().parents[1]
 
-PUBLICATION_VERSION = "1.0.0"
+PUBLICATION_VERSION = "1.2.0"
 
 SECTION_FILES = {
     "seasonal": "seasonal.json",
@@ -299,7 +304,416 @@ class ReleaseProducts:
         }
 
 
-def build_sections(release):
+def build_commodity_seasonality(
+    products,
+    recent_start,
+    baseline_end,
+):
+
+    dataset = products.read(
+        "agricultural_volume",
+        "monthly_commodity_volume",
+        unique_keys=[
+            "year",
+            "month",
+            "region_id",
+            "origin_geography_id",
+            "commodity_id",
+            "source_marketing_season",
+        ],
+    )
+
+    records = [
+        record
+        for record in dataset["records"]
+        if recent_start <= record["year"] <= baseline_end
+    ]
+
+    require(
+        bool(records),
+        "No recent commodity volume observations.",
+    )
+
+    # Aggregate within calendar year and month before
+    # comparing the same month across different years.
+
+    monthly = defaultdict(
+        lambda: {
+            "weights": [],
+            "source_records": 0,
+            "valid_records": 0,
+        }
+    )
+
+    for record in records:
+
+        value = record["reported_short_tons"]
+
+        valid_records = record["valid_records"]
+
+        geographies = [
+            (
+                "region",
+                record["region_id"],
+                record["region"],
+            ),
+            (
+                "all_reported",
+                None,
+                "All reporting regions",
+            ),
+        ]
+
+        for scope, region_id, region in geographies:
+
+            key = (
+                record["commodity_id"],
+                record["commodity"],
+                scope,
+                region_id,
+                region,
+                record["year"],
+                record["month"],
+            )
+
+            observation = monthly[key]
+
+            observation["source_records"] += (
+                record["records"]
+            )
+
+            observation["valid_records"] += valid_records
+
+            if valid_records > 0:
+
+                require(
+                    value is not None
+                    and math.isfinite(value),
+                    "Valid commodity volume is missing.",
+                )
+
+                observation["weights"].append(value)
+
+    profiles = defaultdict(
+        lambda: {
+            "annual_values": [],
+            "observed_years": 0,
+            "source_records": 0,
+            "valid_records": 0,
+        }
+    )
+
+    for key, observation in monthly.items():
+
+        (
+            commodity_id,
+            commodity,
+            scope,
+            region_id,
+            region,
+            year,
+            month,
+        ) = key
+
+        profile_key = (
+            commodity_id,
+            commodity,
+            scope,
+            region_id,
+            region,
+            month,
+        )
+
+        profile = profiles[profile_key]
+
+        profile["observed_years"] += 1
+
+        profile["source_records"] += (
+            observation["source_records"]
+        )
+
+        profile["valid_records"] += (
+            observation["valid_records"]
+        )
+
+        if observation["weights"]:
+
+            profile["annual_values"].append(
+                math.fsum(observation["weights"])
+            )
+
+    expected_years = (
+        baseline_end - recent_start + 1
+    )
+
+    published = []
+
+    for key, profile in sorted(
+        profiles.items(),
+        key=lambda item: str(item[0]),
+    ):
+
+        (
+            commodity_id,
+            commodity,
+            scope,
+            region_id,
+            region,
+            month,
+        ) = key
+
+        values = profile["annual_values"]
+
+        valid_years = len(values)
+
+        require(
+            valid_years
+            <= profile["observed_years"]
+            <= expected_years,
+            "Invalid commodity reporting coverage.",
+        )
+
+        published.append({
+            "commodity_id": commodity_id,
+            "commodity": commodity,
+            "scope": scope,
+            "region_id": region_id,
+            "region": region,
+            "month": month,
+            "observed_years": profile["observed_years"],
+            "valid_years": valid_years,
+            "expected_years": expected_years,
+            "median_reported_tons": (
+                median(values)
+                if values else None
+            ),
+            "minimum_reported_tons": (
+                min(values)
+                if values else None
+            ),
+            "maximum_reported_tons": (
+                max(values)
+                if values else None
+            ),
+            "source_records": profile["source_records"],
+            "valid_records": profile["valid_records"],
+            "baseline_start_year": recent_start,
+            "baseline_end_year": baseline_end,
+        })
+
+    national = [
+        record
+        for record in published
+        if record["scope"] == "all_reported"
+    ]
+
+    regional = [
+        record
+        for record in published
+        if record["scope"] == "region"
+    ]
+
+    require(
+        sum(
+            record["source_records"]
+            for record in national
+        )
+        == sum(record["records"] for record in records),
+        "National commodity record reconciliation failed.",
+    )
+
+    require(
+        sum(
+            record["source_records"]
+            for record in regional
+        )
+        == sum(record["records"] for record in records),
+        "Regional commodity record reconciliation failed.",
+    )
+
+    dataset["records"] = published
+
+    dataset["published_records"] = len(published)
+
+    dataset["selected_source_records"] = len(records)
+
+    dataset["filters"] = {
+        "baseline_start_year": recent_start,
+        "baseline_end_year": baseline_end,
+    }
+
+    dataset["interpretation"] = (
+        "Commodity-specific median monthly reported "
+        "short tons across observed calendar years. "
+        "All-reporting-region totals are calculated "
+        "before taking historical monthly medians."
+    )
+
+    dataset["limitations"] = [
+        *dataset.get("limitations", []),
+        "Absent monthly observations are not zero freight.",
+        "Monthly medians use valid observed years only.",
+        "Incomplete reporting remains visible through "
+        "observed and valid year counts.",
+        "National and regional scopes overlap and "
+        "must not be summed together.",
+        "All reporting regions include import regions.",
+        "Negative source corrections are retained.",
+        "Calendar-year seasonality is distinct from "
+        "the source marketing-season designation.",
+    ]
+
+    print(
+        f"PASS | Commodity seasonal profiles: "
+        f"{len(published):,} records"
+    )
+
+    print(
+        f"PASS | Represented commodities: "
+        f"{len({row['commodity_id'] for row in published})}"
+    )
+
+    return dataset
+
+
+
+def build_freight_zone_dataset(
+    section,
+    catalog_id,
+    release_id,
+):
+
+    existing = section["datasets"]["state_commodity_balances"]
+
+    years = {
+        record["year"]
+        for record in existing["records"]
+    }
+
+    if len(years) != 1:
+
+        raise RuntimeError(
+            "Expected one structural comparison year."
+        )
+
+    year = int(next(iter(years)))
+
+    result = build_zone_balances(
+        catalog_id,
+        release_id,
+        year,
+    )
+
+    frame = result["records"]
+
+    fields = [
+        "zone_code",
+        "zone_name",
+        "commodity_code",
+        "commodity_name",
+        "year",
+        "faf_version",
+        "outbound_tons",
+        "inbound_tons",
+        "within_zone_tons",
+        "combined_tons",
+        "net_outbound_tons",
+        "imbalance_index",
+        "outbound_tons_reported",
+        "inbound_tons_reported",
+        "within_zone_tons_reported",
+    ]
+
+    records = json.loads(
+        frame[fields].to_json(
+            orient="records",
+            double_precision=15,
+        )
+    )
+
+    zone_codes = {
+        record["zone_code"]
+        for record in records
+    }
+
+    geography_path = (
+        Path(__file__).resolve().parents[3]
+        / "apps/web/public/geography"
+        / "faf5-zone-points.geojson"
+    )
+
+    geographic_reference = json.loads(
+        geography_path.read_text(encoding="utf-8")
+    )
+
+    geographic_codes = {
+        feature["properties"]["zone_code"]
+        for feature in geographic_reference["features"]
+    }
+
+    if zone_codes != geographic_codes:
+
+        raise RuntimeError(
+            "Published freight zones do not match "
+            "the geographic reference."
+        )
+
+    print("PASS | Published freight zone geography")
+
+    print(
+        f"PASS | Geographic freight observations: "
+        f"{len(records):,}"
+    )
+
+    return {
+        "assessment": "freight_zone_balances",
+        "product": "freight_zone_balances",
+        "assessment_version": "v1.0.0",
+        "methodology_version": "1.0.0",
+        "source_path": result["source_path"],
+        "source_sha256": result["source_sha256"],
+        "source_records": result["source_records"],
+        "selected_source_records": (
+            result["selected_source_records"]
+        ),
+        "published_records": len(records),
+        "dependencies": result["dependencies"],
+        "geographic_reference": {
+            "file": "geography/faf5-zone-points.geojson",
+            "source": geographic_reference["source"],
+            "source_version": (
+                geographic_reference["source_version"]
+            ),
+            "source_sha256": (
+                geographic_reference["source_sha256"]
+            ),
+        },
+        "filters": {
+            "faf_version": result["faf_version"],
+            "year": year,
+            "trade_type_code": 1,
+            "domestic_mode_code": 1,
+        },
+        "interpretation": (
+            "Annual estimated domestic truck freight "
+            "activity by FAF5 zone and commodity. "
+            "Inbound and outbound measure interzone flows. "
+            "Local freight measures within-zone flows."
+        ),
+        "limitations": [
+            "Annual estimates, not live freight demand.",
+            "Zone representative points are not shipment locations.",
+            "Combined activity counts interzone freight at both endpoints.",
+            "Within-zone freight is counted once within its zone.",
+            "Unrepresented directions retain source presence indicators.",
+            "Geographic smoothing does not establish street-level activity.",
+            "Freight weight estimates do not establish available loads.",
+        ],
+        "records": records,
+    }
+
+
+def build_sections(release, catalog_id, release_id):
 
     products = ReleaseProducts(release)
 
@@ -507,6 +921,43 @@ def build_sections(release):
         },
     }
 
+    sections["seasonal"]["datasets"][
+        "commodity_seasonal_profiles"
+    ] = build_commodity_seasonality(
+        products,
+        recent_start,
+        baseline_end,
+    )
+
+    sections["directional"]["datasets"][
+        "state_commodity_balances"
+    ] = products.read(
+        "structural_freight",
+        "state_commodity_balances",
+        filters={
+            **structural_filters,
+            "trade_type_code": 1,
+        },
+        unique_keys=[
+            "state_code",
+            "commodity_code",
+        ],
+        interpretation=(
+            "Domestic state freight balances for "
+            "individual FAF commodity classifications. "
+            "Freight weight estimates do not establish "
+            "currently available transportation capacity."
+        ),
+    )
+
+    sections["directional"]["datasets"][
+        "freight_zone_balances"
+    ] = build_freight_zone_dataset(
+        sections["directional"],
+        catalog_id,
+        release_id,
+    )
+
     return sections
 
 
@@ -541,6 +992,12 @@ def create_publication(release, sections):
 
         payload = canonical_json(document)
 
+        require(
+            len(payload) <= 8 * 1024 * 1024,
+            f"Application section exceeds API size limit: "
+            f"{filename}",
+        )
+
         files[filename] = payload
 
         inventory.append({
@@ -557,7 +1014,7 @@ def create_publication(release, sections):
         published_records += records
 
     require(
-        source_products == 11,
+        source_products == 14,
         "Unexpected publication product count.",
     )
 
@@ -719,7 +1176,11 @@ def main():
 
     print("\n===== SELECT APPLICATION PRODUCTS =====")
 
-    sections = build_sections(release)
+    sections = build_sections(
+        release,
+        args.catalog_id,
+        args.release_id,
+    )
 
     print("\n===== BUILD APPLICATION PUBLICATION =====")
 

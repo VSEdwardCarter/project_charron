@@ -92,6 +92,95 @@ export CHARRON_SANDBOX_RECOVERY_ENABLED=true
 
 echo "Sandbox configuration loaded."
 
+# Configure the selected local freight intelligence publication.
+configure_freight_intelligence() {
+
+    local catalog_id="${CHARRON_FREIGHT_CATALOG_ID:-}"
+    local publication_id="${CHARRON_FREIGHT_PUBLICATION_ID:-}"
+
+    if [[ -z "$catalog_id" && -z "$publication_id" ]]; then
+
+        if [[ -n "${CHARRON_FREIGHT_PUBLICATION_DIRECTORY:-}" ]]; then
+            echo "Freight intelligence: externally configured publication."
+        else
+            echo "Freight intelligence: not configured."
+        fi
+
+        return 0
+    fi
+
+    echo
+    echo "Checking freight intelligence publication..."
+
+    : "${CHARRON_FREIGHT_CATALOG_ID:?Missing freight catalog ID}"
+    : "${CHARRON_FREIGHT_PUBLICATION_ID:?Missing freight publication ID}"
+    : "${CHARRON_FREIGHT_MANIFEST_SHA256:?Missing freight manifest checksum}"
+
+    if [[ ! "$catalog_id" =~ ^[a-f0-9]{64}$ ]]; then
+        echo "Invalid freight catalog ID." >&2
+        return 1
+    fi
+
+    if [[ ! "$publication_id" =~ ^[a-f0-9]{64}$ ]]; then
+        echo "Invalid freight publication ID." >&2
+        return 1
+    fi
+
+    if [[ ! "$CHARRON_FREIGHT_MANIFEST_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+        echo "Invalid freight manifest checksum." >&2
+        return 1
+    fi
+
+    local publication_root
+    publication_root="$ROOT_DIR/analysis/freight-market/results/publications"
+
+    export CHARRON_FREIGHT_PUBLICATION_DIRECTORY="$publication_root/$catalog_id/$publication_id"
+
+    local manifest
+    manifest="$CHARRON_FREIGHT_PUBLICATION_DIRECTORY/publication.json"
+
+    if [[ ! -f "$manifest" ]]; then
+        echo "Freight intelligence publication manifest unavailable." >&2
+        echo "Expected: $manifest" >&2
+        return 1
+    fi
+
+    local actual_checksum
+
+    actual_checksum="$(sha256sum "$manifest")"
+    actual_checksum="${actual_checksum%% *}"
+
+    if [[ "$actual_checksum" != "$CHARRON_FREIGHT_MANIFEST_SHA256" ]]; then
+        echo "Freight intelligence manifest checksum mismatch." >&2
+        return 1
+    fi
+
+    local filename
+
+    for filename in \
+        seasonal.json \
+        directional.json \
+        market-pressure.json \
+        gateways.json
+    do
+
+        if [[ ! -f "$CHARRON_FREIGHT_PUBLICATION_DIRECTORY/$filename" ]]; then
+            echo "Missing freight publication file: $filename" >&2
+            return 1
+        fi
+    done
+
+    export CHARRON_FREIGHT_MANIFEST_SHA256
+
+    echo "PASS | Freight publication manifest checksum"
+    echo "PASS | Freight publication file inventory"
+    echo "Catalog: $catalog_id"
+    echo "Publication: $publication_id"
+    echo "Freight intelligence configuration loaded."
+}
+
+configure_freight_intelligence
+
 # Load Node.js through NVM.
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 source "$NVM_DIR/nvm.sh"

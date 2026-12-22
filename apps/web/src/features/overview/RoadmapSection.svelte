@@ -8,6 +8,13 @@
 
     const availableCapabilities: RoadmapCapability[] = [
         {
+            title: 'Freight Market Intelligence',
+            description:
+                'Explore nationwide commodity-specific freight activity through interactive heat maps, inspect geographic freight zones, evaluate historical seasonal shipping patterns, compare freight market pressure indicators, and examine international gateway activity.',
+            release: 'Current Beta',
+            workspace: 'Freight Market Intelligence'
+        },
+        {
             title: 'Geographic Operations & Shipment Intelligence',
             description:
                 'Explore shipment demand through interactive geographic visualization, identify concentrations of delivery activity, and evaluate inbound and outbound shipment demand across operational locations.',
