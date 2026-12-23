@@ -5,6 +5,12 @@
     import FuelPriceTrendChart
         from './FuelPriceTrendChart.svelte'
 
+    import FuelCostEstimator
+        from './FuelCostEstimator.svelte'
+
+    import FuelPriceMap
+        from './FuelPriceMap.svelte'
+
     import {
         loadFuelIntelligence,
         type FuelIntelligenceData,
@@ -464,10 +470,35 @@
 
         </section>
 
-        <FuelPriceTrendChart
-                observations={history}
-                label={`${fuelLabels[selectedFuel]} · ${geographyName}`}
-        />
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+
+            <div class="min-w-0">
+
+                <FuelPriceMap
+                        records={data.statePrices}
+                        fuel={selectedFuel}
+                        onInspectSource={sourceSeriesId =>
+                            selectedSeries = sourceSeriesId}
+                />
+
+            </div>
+
+            <div class="min-w-0 space-y-4">
+
+                <FuelPriceTrendChart
+                        observations={history}
+                        label={`${fuelLabels[selectedFuel]} · ${geographyName}`}
+                />
+
+                <FuelCostEstimator
+                        reportedPrice={latestPrice}
+                        reportingArea={`${fuelLabels[selectedFuel]} · ${geographyName}`}
+                        observationDate={activeSeries?.latest_observation.date ?? null}
+                />
+
+            </div>
+
+        </div>
 
         <section class="rounded-xl border border-border-default p-4 space-y-4">
 

@@ -133,6 +133,60 @@ export interface FuelForecast {
     source_publication_date: string | null
 }
 
+export type StateFuelBasis =
+    | 'STATE_AVERAGE'
+    | 'REGIONAL_ESTIMATE'
+    | 'UNAVAILABLE'
+
+export interface StateFuelResolution {
+
+    basis: StateFuelBasis
+
+    source_code: string | null
+
+    source_series_id: string | null
+
+    source_geography_id: string | null
+
+    source_area_name: string | null
+
+    source_release_id: string | null
+
+    unavailable_reason:
+        | 'OUTSIDE_SURVEY_COVERAGE'
+        | 'NO_AVAILABLE_REPORTING_SERIES'
+        | null
+}
+
+export interface StateFuelObservation
+    extends StateFuelResolution {
+
+    observation_date: string | null
+
+    price_usd_per_gallon: number | null
+}
+
+export interface StateFuelForecast
+    extends StateFuelResolution {
+
+    horizon_weeks: number
+
+    target_date: string | null
+
+    forecast: FuelForecast | null
+}
+
+export interface StateFuelPrice {
+
+    state_code: string
+
+    fuel_type: FuelType
+
+    observation: StateFuelObservation
+
+    forecasts: StateFuelForecast[]
+}
+
 export interface FuelPublication {
 
     publication_version: string
@@ -249,6 +303,21 @@ interface FuelForecastSection extends FuelSection {
     forecasts: FuelForecast[]
 }
 
+interface FuelStateSection extends FuelSection {
+
+    source_publication_id: string
+
+    resolution_version: string
+
+    geographic_reference_uri: string
+
+    latest_weekly_observation: string | null
+
+    jurisdictions: number
+
+    states: StateFuelPrice[]
+}
+
 export interface FuelIntelligenceData {
 
     publication: FuelPublication
@@ -258,6 +327,8 @@ export interface FuelIntelligenceData {
     series: FuelPriceSeries[]
 
     forecasts: FuelForecast[]
+
+    statePrices: StateFuelPrice[]
 }
 
 const BASE_PATH = '/api/intelligence/fuel'
@@ -314,7 +385,8 @@ export async function loadFuelIntelligence(
     const [
         geographies,
         observations,
-        forecasts
+        forecasts,
+        states
     ] = await Promise.all([
 
         apiClient.get<FuelGeographySection>(
@@ -329,6 +401,11 @@ export async function loadFuelIntelligence(
 
         apiClient.get<FuelForecastSection>(
             `${BASE_PATH}/forecasts`,
+            options
+        ),
+
+        apiClient.get<FuelStateSection>(
+            `${BASE_PATH}/states`,
             options
         )
     ])
@@ -351,6 +428,42 @@ export async function loadFuelIntelligence(
         'forecasts'
     )
 
+    validateSection(
+        states,
+        publication,
+        'states'
+    )
+
+    if (
+        states.source_publication_id !==
+            publication.publication_id ||
+        states.resolution_version !== '1.0.0' ||
+        states.jurisdictions !== 51 ||
+        states.records !== 102 ||
+        states.states.length !== states.records ||
+        states.latest_weekly_observation !==
+            publication.freshness.latest_weekly_observation
+    ) {
+
+        throw new Error(
+            'Invalid nationwide fuel price resolution.'
+        )
+    }
+
+    const stateKeys = new Set(
+        states.states.map(
+            record =>
+                `${record.state_code}:${record.fuel_type}`
+        )
+    )
+
+    if (stateKeys.size !== states.records) {
+
+        throw new Error(
+            'Duplicate state fuel price records.'
+        )
+    }
+
     return {
 
         publication,
@@ -362,6 +475,9 @@ export async function loadFuelIntelligence(
         observations.series,
 
         forecasts:
-        forecasts.forecasts
+        forecasts.forecasts,
+
+        statePrices:
+        states.states
     }
 }

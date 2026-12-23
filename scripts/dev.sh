@@ -181,6 +181,93 @@ configure_freight_intelligence() {
 
 configure_freight_intelligence
 
+# Configure the selected local fuel intelligence publication.
+configure_fuel_intelligence() {
+
+    local publication_id="${CHARRON_FUEL_PUBLICATION_ID:-}"
+    local publication_directory="${CHARRON_FUEL_PUBLICATION_DIRECTORY:-}"
+    local expected_checksum="${CHARRON_FUEL_MANIFEST_SHA256:-}"
+
+    if [[ -z "$publication_id" && -z "$publication_directory" && -z "$expected_checksum" ]]; then
+        echo "Fuel intelligence: not configured."
+        return 0
+    fi
+
+    echo
+    echo "Checking fuel intelligence publication..."
+
+    if [[ ! "$expected_checksum" =~ ^[a-f0-9]{64}$ ]]; then
+        echo "Missing or invalid fuel manifest checksum." >&2
+        return 1
+    fi
+
+    if [[ -n "$publication_id" ]]; then
+
+        if [[ ! "$publication_id" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "Invalid fuel publication ID." >&2
+            return 1
+        fi
+
+        local resolved_directory
+        resolved_directory="$ROOT_DIR/analysis/freight-market/results/fuel-publications/$publication_id"
+
+        if [[ -n "$publication_directory" && "$publication_directory" != "$resolved_directory" ]]; then
+            echo "Conflicting fuel publication configuration." >&2
+            return 1
+        fi
+
+        publication_directory="$resolved_directory"
+    fi
+
+    if [[ -z "$publication_directory" ]]; then
+        echo "Missing fuel publication directory." >&2
+        return 1
+    fi
+
+    local manifest
+    manifest="$publication_directory/publication.json"
+
+    if [[ ! -f "$manifest" ]]; then
+        echo "Fuel intelligence publication manifest unavailable." >&2
+        echo "Expected: $manifest" >&2
+        return 1
+    fi
+
+    local actual_checksum
+
+    actual_checksum="$(sha256sum "$manifest")"
+    actual_checksum="${actual_checksum%% *}"
+
+    if [[ "$actual_checksum" != "$expected_checksum" ]]; then
+        echo "Fuel intelligence manifest checksum mismatch." >&2
+        return 1
+    fi
+
+    local filename
+
+    for filename in \
+        geographies.json \
+        observations.json \
+        forecasts.json
+    do
+
+        if [[ ! -f "$publication_directory/$filename" ]]; then
+            echo "Missing fuel publication file: $filename" >&2
+            return 1
+        fi
+    done
+
+    export CHARRON_FUEL_PUBLICATION_DIRECTORY="$publication_directory"
+    export CHARRON_FUEL_MANIFEST_SHA256="$expected_checksum"
+
+    echo "PASS | Fuel publication manifest checksum"
+    echo "PASS | Fuel publication file inventory"
+    echo "Publication directory: $publication_directory"
+    echo "Fuel intelligence configuration loaded."
+}
+
+configure_fuel_intelligence
+
 # Load Node.js through NVM.
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 source "$NVM_DIR/nvm.sh"
