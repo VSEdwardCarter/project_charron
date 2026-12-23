@@ -147,7 +147,7 @@ export class ApiClient {
 
         const fuelIntelligenceRequest =
             method === 'GET' &&
-            /^\/api\/intelligence\/fuel\/(publication|geographies|observations|forecasts)$/.test(path)
+            /^\/api\/intelligence\/fuel\/(publication|geographies|observations|forecasts|states)$/.test(path)
 
         const transportManagementRequest =
             /^\/api\/(locations|shipments|geographic-compatibility-policy|handling-duration-profile|travel-estimation-policy|commercial)(?:\/|$|\?)/.test(path)

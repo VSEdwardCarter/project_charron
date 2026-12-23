@@ -53,7 +53,8 @@ public class FuelIntelligenceService {
                     "publication",
                     "geographies",
                     "observations",
-                    "forecasts"
+                    "forecasts",
+                    "states"
             );
 
     private final String publicationDirectory;
@@ -391,13 +392,37 @@ public class FuelIntelligenceService {
         );
 
         require(
-                resources.keySet().equals(AVAILABLE_RESOURCES),
+                resources.size() == SECTION_FILES.size() + 1
+                        && resources.containsKey("publication")
+                        && resources.keySet().containsAll(
+                                SECTION_FILES.keySet()
+                        ),
                 "Incomplete fuel publication"
         );
 
         validateDocuments(
                 documents,
                 summary
+        );
+
+        byte[] stateIntelligence =
+                mapper.writeValueAsBytes(
+                        StateFuelIntelligenceBuilder.build(
+                                manifest,
+                                documents
+                        )
+                );
+
+        require(
+                stateIntelligence.length <= MAX_FILE_BYTES,
+                "Derived state intelligence exceeds size limit"
+        );
+
+        resources.put("states", stateIntelligence);
+
+        require(
+                resources.keySet().equals(AVAILABLE_RESOURCES),
+                "Incomplete fuel intelligence resources"
         );
 
         LOGGER.info(

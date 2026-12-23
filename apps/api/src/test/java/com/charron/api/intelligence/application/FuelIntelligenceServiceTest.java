@@ -39,7 +39,8 @@ class FuelIntelligenceServiceTest {
                     "publication",
                     "geographies",
                     "observations",
-                    "forecasts"
+                    "forecasts",
+                    "states"
             );
 
     private final JsonMapper mapper = new JsonMapper();
@@ -129,6 +130,60 @@ class FuelIntelligenceServiceTest {
         );
 
         assertUnavailable(service);
+    }
+
+    @Test
+    void derivedStateResourceIncludesEveryJurisdiction()
+            throws Exception {
+
+        var service = new FuelIntelligenceService(
+                directory.toString(),
+                createPublication()
+        );
+
+        var document = mapper.readTree(
+                service.findResource("states")
+                        .orElseThrow()
+        );
+
+        assertEquals(
+                51,
+                document.path("jurisdictions").asInt()
+        );
+
+        assertEquals(
+                102,
+                document.path("records").asInt()
+        );
+
+        assertEquals(
+                102,
+                document.path("states").size()
+        );
+
+        for (var state : document.path("states")) {
+
+            assertEquals(
+                    4,
+                    state.path("forecasts").size()
+            );
+
+            // The fixture contains national data only.
+            // No artificial state or regional prices
+            // should be generated.
+
+            assertEquals(
+                    "UNAVAILABLE",
+                    state.path("observation")
+                            .path("basis").asText()
+            );
+
+            assertTrue(
+                    state.path("observation")
+                            .path("price_usd_per_gallon")
+                            .isNull()
+            );
+        }
     }
 
     @Test
@@ -234,6 +289,231 @@ class FuelIntelligenceServiceTest {
                     resource
             );
         }
+
+        var states = mapper.readTree(
+                service.findResource("states")
+                        .orElseThrow()
+        );
+
+        var observations = mapper.readTree(
+                service.findResource("observations")
+                        .orElseThrow()
+        );
+
+        var forecasts = mapper.readTree(
+                service.findResource("forecasts")
+                        .orElseThrow()
+        );
+
+        assertEquals(
+                51,
+                states.path("jurisdictions").asInt()
+        );
+
+        assertEquals(
+                102,
+                states.path("records").asInt()
+        );
+
+        Map<String, tools.jackson.databind.JsonNode>
+                observationIndex = new HashMap<>();
+
+        for (var series : observations.path("series")) {
+
+            if ("weekly".equals(
+                    series.path("frequency").asText()
+            )) {
+
+                observationIndex.put(
+                        series.path("source_series_id").asText(),
+                        series
+                );
+            }
+        }
+
+        Map<String, tools.jackson.databind.JsonNode>
+                forecastIndex = new HashMap<>();
+
+        for (var forecast : forecasts.path("forecasts")) {
+
+            if ("weekly".equals(
+                    forecast.path("frequency").asText()
+            )) {
+
+                forecastIndex.put(
+                        forecast.path("source_series_id").asText()
+                                + ":"
+                                + forecast.path("horizon").asInt(),
+                        forecast
+                );
+            }
+        }
+
+        Map<String, Integer> coverage = new HashMap<>();
+
+        int reconciledObservations = 0;
+
+        int reconciledForecasts = 0;
+
+        int unavailableForecasts = 0;
+
+        for (var state : states.path("states")) {
+
+            String product =
+                    state.path("fuel_type").asText();
+
+            var observation = state.path("observation");
+
+            String basis = observation.path("basis").asText();
+
+            coverage.merge(
+                    product + ":" + basis,
+                    1,
+                    Integer::sum
+            );
+
+            assertEquals(
+                    4,
+                    state.path("forecasts").size()
+            );
+
+            if ("UNAVAILABLE".equals(basis)) {
+
+                assertTrue(
+                        observation.path(
+                                "price_usd_per_gallon"
+                        ).isNull()
+                );
+
+            } else {
+
+                var series = observationIndex.get(
+                        observation.path("source_series_id")
+                                .asText()
+                );
+
+                assertNotNull(series);
+
+                assertEquals(
+                        product,
+                        series.path("fuel_type").asText()
+                );
+
+                String observationDate =
+                        observation.path("observation_date")
+                                .asText();
+
+                boolean matched = false;
+
+                for (var original : series.path("observations")) {
+
+                    if (observationDate.equals(
+                            original.get(0).asText()
+                    )) {
+
+                        assertFalse(original.get(1).isNull());
+
+                        assertEquals(
+                                original.get(1).asDouble(),
+                                observation.path(
+                                        "price_usd_per_gallon"
+                                ).asDouble(),
+                                1e-9
+                        );
+
+                        matched = true;
+
+                        break;
+                    }
+                }
+
+                assertTrue(matched);
+
+                reconciledObservations++;
+            }
+
+            for (var forecast : state.path("forecasts")) {
+
+                if ("UNAVAILABLE".equals(
+                        forecast.path("basis").asText()
+                )) {
+
+                    assertTrue(
+                            forecast.path("forecast").isNull()
+                    );
+
+                    unavailableForecasts++;
+
+                    continue;
+                }
+
+                String key =
+                        forecast.path("source_series_id").asText()
+                                + ":"
+                                + forecast.path("horizon_weeks")
+                                        .asInt();
+
+                var original = forecastIndex.get(key);
+
+                assertNotNull(original);
+
+                assertEquals(
+                        product,
+                        original.path("fuel_type").asText()
+                );
+
+                assertEquals(
+                        original.path("target_date").asText(),
+                        forecast.path("target_date").asText()
+                );
+
+                assertEquals(
+                        original,
+                        forecast.path("forecast")
+                );
+
+                reconciledForecasts++;
+            }
+
+            if ("diesel".equals(product)
+                    && List.of("AK", "HI").contains(
+                            state.path("state_code").asText()
+                    )) {
+
+                assertEquals("UNAVAILABLE", basis);
+
+                assertEquals(
+                        "OUTSIDE_SURVEY_COVERAGE",
+                        observation.path("unavailable_reason")
+                                .asText()
+                );
+
+                for (var forecast : state.path("forecasts")) {
+
+                    assertEquals(
+                            "UNAVAILABLE",
+                            forecast.path("basis").asText()
+                    );
+                }
+            }
+        }
+
+        assertEquals(
+                Map.of(
+                        "diesel:STATE_AVERAGE", 1,
+                        "diesel:REGIONAL_ESTIMATE", 48,
+                        "diesel:UNAVAILABLE", 2,
+                        "regular_gasoline:STATE_AVERAGE", 9,
+                        "regular_gasoline:REGIONAL_ESTIMATE", 42
+                ),
+                coverage
+        );
+
+        assertEquals(100, reconciledObservations);
+
+        assertEquals(400, reconciledForecasts);
+
+        assertEquals(8, unavailableForecasts);
     }
 
     private static void assertUnavailable(
