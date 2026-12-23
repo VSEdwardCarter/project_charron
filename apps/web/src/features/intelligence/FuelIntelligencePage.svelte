@@ -30,12 +30,12 @@
     ]
 
     const modelLabels: Record<string, string> = {
-        naive: 'Last observed price',
-        eia_steo: 'EIA short-term outlook',
+        naive: 'Most Recent Price',
+        eia_steo: 'EIA Short-Term Forecast',
         moving_average_4: '4-week moving average',
         moving_average_12: '12-week moving average',
-        'exponential_smoothing_0.2': 'Exponential smoothing',
-        'exponential_smoothing_0.5': 'Exponential smoothing',
+        'exponential_smoothing_0.2': 'Weighted Historical Average',
+        'exponential_smoothing_0.5': 'Weighted Historical Average',
         seasonal_naive_52: 'Historical seasonal price',
         moving_average_3m: '3-month moving average',
         moving_average_6m: '6-month moving average',
@@ -495,8 +495,8 @@
 
                             <th class="p-3">Horizon</th>
                             <th class="p-3">Target date</th>
-                            <th class="p-3">Forecast / gallon</th>
-                            <th class="p-3">Historical MAE</th>
+                            <th class="p-3">Estimated Price / Gallon</th>
+                            <th class="p-3">Average Forecast Error</th>
                             <th class="p-3">Forecast model</th>
 
                         </tr>
@@ -589,8 +589,8 @@
 
                             <th class="p-3">Horizon</th>
                             <th class="p-3">Target month</th>
-                            <th class="p-3">Forecast / gallon</th>
-                            <th class="p-3">Historical MAE</th>
+                            <th class="p-3">Estimated Price / Gallon</th>
+                            <th class="p-3">Average Forecast Error</th>
                             <th class="p-3">Forecast model</th>
 
                         </tr>
@@ -677,7 +677,7 @@
 
                 <div>
                     <dt class="text-content-secondary text-xs">
-                        Historical observations
+                        Historical Price Records
                     </dt>
                     <dd>
                         {data.publication.summary.total_observations.toLocaleString()}
@@ -688,8 +688,7 @@
 
             <p class="text-xs text-content-secondary">
                 Forecasts are planning estimates.
-                Historical MAE measures past forecast error,
-                not guaranteed future accuracy.
+                Average forecast error indicates how far previous estimates differed from actual fuel prices, on average. Future prices may vary by more or less than this amount.
                 Prediction intervals are not published.
             </p>
 
